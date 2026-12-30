@@ -134,7 +134,7 @@ TEST_CASE("export groups lists the automatic groups with labels", "[cli][export]
 
     const auto structure = GroupedSample::group(outcome, "structure");
     CHECK(structure.at("name") == "Walls");
-    CHECK(structure.at("file") == "flat_Walls.fbx");
+    CHECK(structure.at("file") == "flat_Walls.glb");
     CHECK(structure.at("rest") == true);
     CHECK(structure.at("automatic") == true);
     CHECK(GroupedSample::hasMember(structure, "walls", "f1"));
@@ -162,7 +162,7 @@ TEST_CASE("group edits change the answer and keep export-options.json valid", "[
     REQUIRE(renamed.exitCode == kExitOk);
     CHECK(renamed.answer.at("command") == "export groups rename");
     CHECK(GroupedSample::group(renamed, "furniture_r1").at("name") == "Lounge props");
-    CHECK(GroupedSample::group(renamed, "furniture_r1").at("file") == "flat_Lounge_props.fbx");
+    CHECK(GroupedSample::group(renamed, "furniture_r1").at("file") == "flat_Lounge_props.glb");
     REQUIRE(fs::exists(flat.optionsFile()));
     requireSchema("export-options.schema.json", nlohmann::json::parse(readFile(flat.optionsFile())));
 

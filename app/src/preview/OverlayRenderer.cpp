@@ -76,7 +76,8 @@ void OverlayRenderer::render(const QUrl& model, const plynth::Plan& plan, double
             draw(drawing);
     });
     const std::filesystem::path glb = model.toLocalFile().toStdWString();
-    reader->start([drawing, plan, floorId, glb](std::stop_token stop, const std::function<void(const QString&, int)>&) {
+    const long long graphicsMemory = graphicsMemoryBytes();
+    reader->start([drawing, plan, floorId, glb, graphicsMemory](std::stop_token stop, const std::function<void(const QString&, int)>&) {
         PreviewView::buildingBounds(plan, &drawing->low, &drawing->high);
         for (size_t i = 0; i < plan.floors.size(); ++i)
             if (!floorId.isEmpty() && plan.floors[i].id == floorId.toStdString())
@@ -89,6 +90,7 @@ void OverlayRenderer::render(const QUrl& model, const plynth::Plan& plan, double
         }
         plynth::ViewSceneOptions options;
         options.textureCache = glb.parent_path() / "view_textures";
+        options.graphicsMemory = graphicsMemory;
         drawing->loaded = plynth::loadViewScene(glb, options, stop);
         return QVariant(drawing->loaded.status.ok());
     });
@@ -134,7 +136,7 @@ void OverlayRenderer::draw(const std::shared_ptr<Drawing>& drawing)
         view->setPartFilter(false, drawing->cut, boxLow, QVector3D(boxHigh.x(), drawing->cutTop, boxHigh.z()), {});
     QTimer::singleShot(kTimeoutMs, view, [this, view]() {
         if (view_ == view)
-            finish(false);
+            finish(view->state() == ModelView::State::Ready);
     });
 }
 

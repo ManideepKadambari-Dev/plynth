@@ -5,14 +5,14 @@ namespace plynth {
 
 namespace {
 
-// One FBX file for each automatic group: walls, floors and one for furniture per room.
+// One GLB file for each automatic group: walls, floors and one for furniture per room.
 class GroupedExporter final : public Exporter {
 public:
     std::string_view id() const override { return kGroupedExporterId; }
-    std::string_view name() const override { return "Grouped FBX"; }
+    std::string_view name() const override { return "Grouped GLB"; }
     std::string_view description() const override
     {
-        return "One FBX file each for walls, windows and doors, floors, and the furniture of each room, all at the building origin.";
+        return "One GLB file each for walls, windows and doors, floors, and the furniture of each room, all at the building origin.";
     }
     bool reviewable() const override { return true; }
 

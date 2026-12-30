@@ -84,7 +84,7 @@ ModelView::ModelView(bool interactive, bool shadows, QWidget* parent, double ort
             QTimer::singleShot(0, this, &ModelView::continueHold);
             return;
         }
-        if (state_ == State::Ready && framesSinceLoad_ < kFramesAfterLoad && ++framesSinceLoad_ == kFramesAfterLoad)
+        if (state_ == State::Ready && settled() && framesSinceLoad_ < kFramesAfterLoad && ++framesSinceLoad_ == kFramesAfterLoad)
             emit pictureDrawn();
     });
     // PLYNTH_DEV_SCENE can name a BuildScene.qml on disk, so the 3D view can be tuned without a rebuild.
@@ -389,12 +389,15 @@ void ModelView::setShowOnly(const QStringList& names)
     showOnly_ = names;
     showOnlyMatched_ = -1;
     emit showOnlyChanged();
-    // The native building has no named nodes yet, so showing only an item is not available.
-    if (nativeActive() && !names.isEmpty())
-        reportShowOnly(0);
+    if (!nativeActive())
+        return;
+    const int matched = native_->setShowOnly(names);
+    if (state_ == State::Ready)
+        startFrameCount();
+    reportShowOnly(names.isEmpty() ? -1 : matched);
 }
 
-// Takes the count of matching nodes from the scene.
+// Keeps how many objects carry one of the names.
 void ModelView::reportShowOnly(int matched)
 {
     showOnlyMatched_ = matched;
@@ -438,6 +441,9 @@ void ModelView::setNativeModel(std::shared_ptr<const plynth::ViewScene> view, co
     emit partsChanged();
     native_->setFilter(showRoofs_, cutFloorIndex_, hiddenFloors_);
     native_->setScene(std::move(view));
+    const int matched = native_->setShowOnly(showOnly_);
+    if (!showOnly_.isEmpty())
+        reportShowOnly(matched);
 }
 
 QAbstractItemModel* ModelView::nativeBatches() const
@@ -450,19 +456,14 @@ QVariantList ModelView::nativeMaterials() const
     return native_ != nullptr && nativeShown_ ? native_->materials() : QVariantList();
 }
 
-bool ModelView::nativeClose() const
-{
-    return native_ != nullptr && native_->close();
-}
-
 bool ModelView::nativeInside() const
 {
     return native_ != nullptr && nativeShown_ && native_->inside();
 }
 
-QStringList ModelView::nativeCloseMaterials() const
+QStringList ModelView::nativeFullMaps() const
 {
-    return native_ != nullptr && nativeShown_ ? native_->closeMaterials() : QStringList();
+    return native_ != nullptr && nativeShown_ ? native_->fullMaps() : QStringList();
 }
 
 QVariantList ModelView::nativeLights() const
@@ -476,8 +477,9 @@ void ModelView::reportNativeBusy(bool busy)
     if (busy == nativeBusy_)
         return;
     nativeBusy_ = busy;
-    if (busy)
-        framesSinceLoad_ = 0;
+    framesSinceLoad_ = 0;
+    if (state_ == State::Ready)
+        startFrameCount();
 }
 
 QString ModelView::nativeWarning() const
@@ -498,10 +500,15 @@ void ModelView::fit()
     emit fitRequested();
 }
 
+bool ModelView::settled() const
+{
+    return !nativeBusy_ && !(nativeActive() && native_->pending());
+}
+
 // Ready once the model has been drawn a few times, or when there is nothing to wait for.
 bool ModelView::pictureReady() const
 {
-    if (state_ == State::Loading || nativeBusy_)
+    if (state_ == State::Loading || !settled())
         return false;
     if (state_ == State::Ready)
         return framesSinceLoad_ >= kFramesAfterLoad;

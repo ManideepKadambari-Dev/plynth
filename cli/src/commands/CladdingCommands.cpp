@@ -311,7 +311,7 @@ std::vector<CommandSpec> claddingCommands() {
     CommandSpec add;
     add.words = {"cladding", "add"};
     add.description = "Cover part of one face of a wall with its own material, such as wood battens or stone. Louvers "
-                      "and fins are not cladding: place the louvers generator with 'place --generator louvers'.";
+                      "and fins are not cladding: stand slats in front of the wall with 'slat-screen add'.";
     add.setup = [](CLI::App& sub) -> Handler {
         auto options = std::make_shared<AddOptions>();
         addProjectOption(sub, options->project);

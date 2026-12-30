@@ -16,6 +16,10 @@ void chooseGraphicsAdapter();
 // The name of the card the 3D view draws with, empty when not known.
 std::string chosenAdapterName();
 
+// How much memory the card the 3D view draws with can give this program now, in bytes: its own memory, or less when
+// Windows allows less. 0 when it is not known.
+long long graphicsMemoryBytes();
+
 // The probe made at start and kept for the whole run.
 const plynth::GraphicsProbe& appGraphics();
 

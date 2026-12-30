@@ -22,6 +22,7 @@
 #include <cmath>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <system_error>
 #include <thread>
 #include <unordered_map>
@@ -36,17 +37,38 @@ constexpr std::size_t kMinLodTriangles = 200;
 constexpr unsigned kTextureThreads = 4;               // threads that scale display textures when no count is asked for
 constexpr double kFarFactor = 1.5;                    // the far version shows beyond this many building sizes
 constexpr long long kDefaultBudget = 2LL * 1024 * 1024 * 1024;
-constexpr long long kMostBudget = 5LL * 512 * 1024 * 1024;  // 2.5 GB: the view never plans for more, however much is free
+constexpr long long kMostGroups = 5LL * 512 * 1024 * 1024;  // 2.5 GB: groups never fill more, however large the card is
+constexpr long long kMostRam = 4LL * 1024 * 1024 * 1024;
+constexpr long long kLeastCard = 1024LL * 1024 * 1024;       // a chip with less memory of its own shares the PC's
+constexpr int kLargestFullMap = 4096;  // a bigger map stays at the display size: decoding it holds the window too long
+constexpr double kPatchRadius = 2.0;   // a mesh up to this radius in metres gets one patch for each submesh
+constexpr std::size_t kPatchTriangles = 16;
+constexpr double kKeepFull = 0.75;     // a map at full size already counts as this much nearer
 
-// How much of the PC's free memory the view may use when no budget is given.
-long long defaultBudget() {
+// The PC's free memory, or 0 when it is not known.
+long long freeRam() {
 #ifdef _WIN32
     MEMORYSTATUSEX status{};
     status.dwLength = sizeof(status);
     if (GlobalMemoryStatusEx(&status))
-        return std::min(static_cast<long long>(status.ullAvailPhys / 4), kMostBudget);
+        return static_cast<long long>(status.ullAvailPhys);
 #endif
-    return kDefaultBudget;
+    return 0;
+}
+
+// The graphics memory the view may use: half of what the card gives, so the renderer, the window and other programs keep
+// theirs. When the card is not known it is judged by the PC's free memory.
+long long graphicsBudget(long long card) {
+    if (card >= kLeastCard)
+        return card / 2;
+    const long long ram = freeRam();
+    return ram > 0 ? std::min(ram / 4, kMostGroups) : kDefaultBudget;
+}
+
+// The RAM the view may use, with what the scene holds already counted as free.
+long long ramBudgetFor(long long held) {
+    const long long ram = freeRam();
+    return ram > 0 ? std::min((ram + held) / 4, kMostRam) : kDefaultBudget;
 }
 
 // Runs fn(i) for i below count on several threads. Stops handing out work when stop is asked for.
@@ -82,20 +104,32 @@ void parallelFor(std::size_t count, unsigned threads, const std::stop_token& sto
         t.join();
 }
 
-// The memory a mesh's buffers take on the GPU, the view LODs included.
-long long bufferBytes(const NativeMesh& mesh, const std::vector<ViewLod>& lods) {
-    long long bytes = static_cast<long long>(mesh.positions.size()) * 12 + static_cast<long long>(mesh.normals.size()) * 12 +
-                      static_cast<long long>(mesh.tangents.size()) * 16 + static_cast<long long>(mesh.indices.size()) * 4 +
-                      static_cast<long long>(mesh.weathering.size()) * 16;
-    for (const auto& uv : mesh.uvs)
-        bytes += static_cast<long long>(uv.size()) * 8;
-    for (const auto& lod : lods)
-        bytes += static_cast<long long>(lod.indices.size()) * 4;
-    return bytes;
+// The buffers the view makes for a mesh: position, normal, UV and, when the mesh has them, tangent and binormal for each
+// vertex, four more numbers for each vertex of a mesh with painted weathering, and the indices. A simpler level only makes the indices shorter.
+long long bufferBytes(const NativeMesh& mesh) {
+    const long long floats = !mesh.tangents.empty() && mesh.tangents.size() == mesh.positions.size() ? 14 : 8;
+    const long long paint = mesh.weathering.empty() ? 0 : 4;
+    return static_cast<long long>(mesh.positions.size()) * (floats + paint) * 4 + static_cast<long long>(mesh.indices.size()) * 4;
+}
+
+// The RAM a scene's meshes and placements hold.
+long long sceneRam(const NativeScene& scene) {
+    std::size_t bytes = scene.instances.size() * sizeof(NativeInstance);
+    for (const NativeMesh& mesh : scene.meshes) {
+        bytes += mesh.positions.size() * sizeof(Float3) + mesh.normals.size() * sizeof(Float3) +
+                 mesh.tangents.size() * sizeof(Float4) + mesh.colours.size() * sizeof(Float4) +
+                 mesh.weathering.size() * (sizeof(Float4) + sizeof(Float3)) +
+                 mesh.indices.size() * sizeof(std::uint32_t);
+        for (const auto& uv : mesh.uvs)
+            bytes += uv.size() * sizeof(Float2);
+        for (const auto& lod : mesh.lods)
+            bytes += lod.indices.size() * sizeof(std::uint32_t);
+    }
+    return static_cast<long long>(bytes);
 }
 
 // Works out how the painted meshes show their weathering, from the materials the first batch of each mesh has.
-void shadePaintedMeshes(ViewScene& view, const std::unordered_map<std::string, const NativeMaterial*>& materialByKey, unsigned threads,
+void shadePaintedMeshes(ViewScene& view, const std::unordered_map<std::string, std::size_t>& materialByKey, unsigned threads,
                         const std::stop_token& stop) {
     const NativeScene& scene = *view.scene;
     std::unordered_map<std::size_t, const ViewBatch*> batchOf;
@@ -111,7 +145,7 @@ void shadePaintedMeshes(ViewScene& view, const std::unordered_map<std::string, c
             for (const std::string& key : batch.materials) {
                 const auto found = materialByKey.find(key);
                 if (meanOf.emplace(key, materials.size()).second)
-                    materials.push_back(found != materialByKey.end() ? found->second : nullptr);
+                    materials.push_back(found != materialByKey.end() ? &scene.materials[found->second] : nullptr);
             }
         }
     }
@@ -192,6 +226,46 @@ std::vector<ViewLod> makeLods(const NativeMesh& mesh) {
         out.push_back(std::move(lod));
     }
     return out;
+}
+
+// The boxes of a mesh's triangles, a few neighbours in each. A small mesh gets one box for each submesh.
+std::vector<ViewPatch> makePatches(const NativeMesh& mesh) {
+    std::vector<NativeSubmesh> subs = mesh.submeshes;
+    if (subs.empty())
+        subs.push_back({0, static_cast<std::uint32_t>(mesh.indices.size()), std::string()});
+    const bool compact = meshRadius(mesh) <= kPatchRadius;
+    std::vector<ViewPatch> out;
+    for (std::size_t s = 0; s < subs.size(); ++s) {
+        const std::size_t first = subs[s].firstIndex;
+        const std::size_t end = std::min(first + subs[s].indexCount, mesh.indices.size());
+        const std::size_t step = compact ? std::max<std::size_t>(subs[s].indexCount, 1) : kPatchTriangles * 3;
+        for (std::size_t from = first; from < end; from += step) {
+            ViewPatch patch;
+            patch.submesh = static_cast<std::uint32_t>(s);
+            bool any = false;
+            for (std::size_t i = from; i < std::min(from + step, end); ++i) {
+                if (mesh.indices[i] >= mesh.positions.size())
+                    continue;
+                const Float3& p = mesh.positions[mesh.indices[i]];
+                if (!any) {
+                    patch.low = p;
+                    patch.high = p;
+                    any = true;
+                    continue;
+                }
+                patch.low = {std::min(patch.low.x, p.x), std::min(patch.low.y, p.y), std::min(patch.low.z, p.z)};
+                patch.high = {std::max(patch.high.x, p.x), std::max(patch.high.y, p.y), std::max(patch.high.z, p.z)};
+            }
+            if (any)
+                out.push_back(patch);
+        }
+    }
+    return out;
+}
+
+// The graphics memory of a picture of this size with its smaller levels, four bytes for each pixel.
+long long pictureBytes(int width, int height) {
+    return static_cast<long long>(width) * height * 4 * 4 / 3;
 }
 
 std::array<float, 16> toFloat(const NativeMatrix& m) {
@@ -290,7 +364,12 @@ struct GroupState {
 ViewScene makeViewScene(std::shared_ptr<const NativeScene> scene, const ViewSceneOptions& options, std::stop_token stop) {
     ViewScene view;
     view.scene = scene;
-    view.budget = options.memoryBudget > 0 ? options.memoryBudget : defaultBudget();
+    view.budget = options.memoryBudget > 0 ? options.memoryBudget : graphicsBudget(options.graphicsMemory);
+    view.groupBudget = view.budget - view.budget / 3;
+    if (options.memoryBudget <= 0)
+        view.groupBudget = std::min(view.groupBudget, kMostGroups);
+    const long long held = scene ? sceneRam(*scene) : 0;
+    view.ramBudget = options.ramBudget > 0 ? options.ramBudget : ramBudgetFor(held);
     if (!scene)
         return view;
     const NativeScene& s = *scene;
@@ -307,14 +386,22 @@ ViewScene makeViewScene(std::shared_ptr<const NativeScene> scene, const ViewScen
         for (ViewMesh& mesh : view.meshes)
             mesh.lods.resize(1);
     }
-    for (std::size_t i = 0; i < s.meshes.size(); ++i)
-        view.meshes[i].bytes = bufferBytes(s.meshes[i], view.meshes[i].lods);
+    parallelFor(s.meshes.size(), options.threads, stop, [&](std::size_t i) {
+        view.meshes[i].patches = makePatches(s.meshes[i]);
+    });
+    view.ramBase = held + static_cast<long long>(s.instances.size()) * (kInstanceBytes + 4);
+    for (std::size_t i = 0; i < s.meshes.size(); ++i) {
+        view.meshes[i].bytes = bufferBytes(s.meshes[i]);
+        view.ramBase += static_cast<long long>(view.meshes[i].patches.size() * sizeof(ViewPatch));
+        for (const ViewLod& lod : view.meshes[i].lods)
+            view.ramBase += static_cast<long long>(lod.indices.size()) * 4;
+    }
 
     std::unordered_map<std::string, std::string> slotKey;
-    std::unordered_map<std::string, const NativeMaterial*> materialByKey;
-    for (const auto& material : s.materials) {
-        slotKey.emplace(material.slot, material.key);
-        materialByKey.emplace(material.key, &material);
+    std::unordered_map<std::string, std::size_t> materialByKey;
+    for (std::size_t i = 0; i < s.materials.size(); ++i) {
+        slotKey.emplace(s.materials[i].slot, s.materials[i].key);
+        materialByKey.emplace(s.materials[i].key, i);
     }
 
     std::unordered_map<std::string, std::size_t> floorOrder;
@@ -330,7 +417,8 @@ ViewScene makeViewScene(std::shared_ptr<const NativeScene> scene, const ViewScen
         states[3 + i].group.floor = s.floors[i].id;
     }
 
-    for (const auto& instance : s.instances) {
+    for (std::size_t number = 0; number < s.instances.size(); ++number) {
+        const NativeInstance& instance = s.instances[number];
         if (stop.stop_requested())
             break;
         if (instance.mesh >= s.meshes.size())
@@ -388,13 +476,13 @@ ViewScene makeViewScene(std::shared_ptr<const NativeScene> scene, const ViewScen
             batch.anyTint = true;
         }
         batch.batch.tints.push_back(tint);
+        batch.batch.instances.push_back(static_cast<std::uint32_t>(number));
         state.meshes.insert(instance.mesh);
         ++state.instances;
         state.group.triangles += static_cast<long long>(mesh.indices.size() / 3);
     }
 
     // display textures: the ones the shown materials use, each once
-    std::vector<std::string> textureKeys;
     std::unordered_map<std::string, std::size_t> textureIndex;
     std::unordered_map<std::string, std::pair<int, int>> textureDims;
     std::unordered_map<std::string, int> textureLongest;
@@ -402,14 +490,21 @@ ViewScene makeViewScene(std::shared_ptr<const NativeScene> scene, const ViewScen
         std::unordered_set<std::string> used;
         for (const auto& state : states)
             used.insert(state.materials.begin(), state.materials.end());
-        for (const auto& material : s.materials) {
+        view.materialTextures.resize(s.materials.size());
+        for (std::size_t m = 0; m < s.materials.size(); ++m) {
+            const NativeMaterial& material = s.materials[m];
             if (!used.count(material.key))
                 continue;
+            std::vector<std::size_t>& maps = view.materialTextures[m];
             for (const auto& texture : material.textures) {
                 const std::string key = textureKey(texture);
-                if (textureIndex.count(key))
+                const auto known = textureIndex.find(key);
+                const std::size_t index = known != textureIndex.end() ? known->second : view.textures.size();
+                if (std::find(maps.begin(), maps.end(), index) == maps.end())
+                    maps.push_back(index);
+                if (known != textureIndex.end())
                     continue;
-                textureIndex.emplace(key, view.textures.size());
+                textureIndex.emplace(key, index);
                 const auto dims = displayDimensions(texture, textureSize);
                 textureDims.emplace(key, dims);
                 textureLongest.emplace(key, longestSide(texture));
@@ -419,6 +514,8 @@ ViewScene makeViewScene(std::shared_ptr<const NativeScene> scene, const ViewScen
                 made.display = texture.file;
                 made.displaySize = std::max(dims.first, dims.second);
                 made.fullSize = longestSide(texture);
+                made.displayBytes = pictureBytes(dims.first, dims.second);
+                made.fullBytes = pictureBytes(texture.width, texture.height);
                 if (longestSide(texture) > textureSize && !options.textureCache.empty() && !texture.hash.empty())
                     made.display = options.textureCache / (texture.hash + "_" + std::to_string(textureSize) + ".png");
                 view.textures.push_back(std::move(made));
@@ -442,24 +539,11 @@ ViewScene makeViewScene(std::shared_ptr<const NativeScene> scene, const ViewScen
             if (longest != textureLongest.end())
                 texture.displaySize = longest->second;
         }
+        if (texture.display == texture.full)
+            texture.displayBytes = texture.fullBytes;
     }
 
-    auto textureBytes = [&](const NativeMaterial& material, std::unordered_set<std::string>& seen) {
-        long long bytes = 0;
-        for (const auto& texture : material.textures) {
-            const std::string key = textureKey(texture);
-            if (!seen.insert(key).second)
-                continue;
-            const auto dims = textureDims.find(key);
-            if (dims == textureDims.end())
-                continue;
-            bytes += static_cast<long long>(dims->second.first) * dims->second.second * 4 * 4 / 3;
-        }
-        return bytes;
-    };
-
     std::unordered_set<std::size_t> allMeshes;
-    std::unordered_set<std::string> allTextures;
     for (auto& state : states) {
         if (state.batches.empty())
             continue;
@@ -468,11 +552,15 @@ ViewScene makeViewScene(std::shared_ptr<const NativeScene> scene, const ViewScen
             bytes += view.meshes[mesh].bytes;
             allMeshes.insert(mesh);
         }
-        std::unordered_set<std::string> seen;
+        state.group.ramBytes = bytes;
+        std::unordered_set<std::size_t> seen;
         for (const auto& key : state.materials) {
             const auto it = materialByKey.find(key);
-            if (it != materialByKey.end())
-                bytes += textureBytes(*it->second, seen);
+            if (it == materialByKey.end())
+                continue;
+            for (const std::size_t texture : view.materialTextures[it->second])
+                if (seen.insert(texture).second)
+                    bytes += view.textures[texture].displayBytes;
         }
         state.group.bytes = bytes;
         for (auto& b : state.batches) {
@@ -485,29 +573,23 @@ ViewScene makeViewScene(std::shared_ptr<const NativeScene> scene, const ViewScen
 
     shadePaintedMeshes(view, materialByKey, options.threads, stop);
 
-    long long total = 0;
+    std::vector<std::size_t> everyGroup(view.groups.size());
+    for (std::size_t i = 0; i < everyGroup.size(); ++i)
+        everyGroup[i] = i;
+    view.bytes = viewGroupBytes(view, everyGroup);
+    view.ramBytes = view.ramBase;
     for (const auto& group : view.groups)
         for (const auto& batch : group.batches)
-            total += static_cast<long long>(batch.transforms.size()) * kInstanceBytes;
-    for (std::size_t mesh : allMeshes)
-        total += view.meshes[mesh].bytes;
-    {
-        std::unordered_set<std::string> seen;
-        std::unordered_set<std::string> usedMaterials;
-        for (const auto& group : view.groups)
-            for (const auto& batch : group.batches)
-                usedMaterials.insert(batch.materials.begin(), batch.materials.end());
-        for (const auto& key : usedMaterials) {
-            const auto it = materialByKey.find(key);
-            if (it != materialByKey.end())
-                total += textureBytes(*it->second, seen);
-        }
-    }
-    view.bytes = total;
-    if (view.bytes > view.budget) {
-        view.warning = "This building needs about " + megabytes(view.bytes) + " to show in full, more than the view's budget of " +
-                       megabytes(view.budget) + ". Rooms load nearest first while they fit, and the rest stay unloaded until you go inside or cut to a floor.";
-    }
+            view.ramBytes += static_cast<long long>(batch.transforms.size()) * kInstanceBytes;
+    for (const std::size_t mesh : allMeshes)
+        view.ramBytes += view.meshes[mesh].bytes;
+    static const std::string kRooms = " Rooms load nearest first while they fit, and the rest stay unloaded until you go inside or cut to a floor.";
+    if (view.bytes > view.groupBudget)
+        view.warning = "This building needs about " + megabytes(view.bytes) + " of graphics memory to show in full, more than the " +
+                       megabytes(view.groupBudget) + " the 3D view may fill with it." + kRooms;
+    else if (view.ramBytes > view.ramBudget)
+        view.warning = "This building needs about " + megabytes(view.ramBytes) + " of the PC's memory to show in full, more than the " +
+                       megabytes(view.ramBudget) + " the 3D view may use." + kRooms;
     return view;
 }
 
@@ -577,11 +659,13 @@ std::vector<std::size_t> visibleViewGroups(const ViewScene& view, const ViewCame
     std::vector<std::size_t> out;
     std::vector<std::size_t> interiors;
     long long used = 0;
+    long long ram = view.ramBase;
     for (std::size_t i = 0; i < view.groups.size(); ++i) {
         const auto kind = view.groups[i].kind;
         if (kind == ViewGroupKind::Shell || kind == ViewGroupKind::Site) {
             out.push_back(i);
             used += view.groups[i].bytes;
+            ram += view.groups[i].ramBytes;
         } else if (kind == ViewGroupKind::Interior) {
             interiors.push_back(i);
         }
@@ -608,6 +692,7 @@ std::vector<std::size_t> visibleViewGroups(const ViewScene& view, const ViewCame
                 if (view.groups[i].kind == ViewGroupKind::Far) {
                     out.push_back(i);
                     used += view.groups[i].bytes;
+                    ram += view.groups[i].ramBytes;
                 }
     }
 
@@ -631,13 +716,16 @@ std::vector<std::size_t> visibleViewGroups(const ViewScene& view, const ViewCame
         const Id& floor = view.groups[i].floor;
         const bool cut = camera.cutFloor && *camera.cutFloor == floor;
         const bool inside = insideBuilding && floorHolds(floor, camera.position.z);
-        if (cut || inside) {
+        const bool needed = std::find(camera.needed.begin(), camera.needed.end(), i) != camera.needed.end();
+        if (cut || inside || needed) {
             out.push_back(i);
             used += view.groups[i].bytes;
+            ram += view.groups[i].ramBytes;
         } else {
             optional.push_back(i);
         }
     }
+    // Each floor counts in full, even what it shares with another, which also keeps the number of draws low.
     // Close to the building the rooms behind the glass are wanted too, nearest floors first while the budget allows.
     const bool wantsInterior = insideBuilding || camera.cutFloor.has_value() || (!box.empty() && farDistance <= kFarFactor * std::max(buildingSize, 1.0));
     if (!wantsInterior)
@@ -647,10 +735,11 @@ std::vector<std::size_t> visibleViewGroups(const ViewScene& view, const ViewCame
                std::abs(floorMiddle(view.groups[b].floor) - camera.position.z);
     });
     for (std::size_t i : optional) {
-        if (used + view.groups[i].bytes > view.budget)
+        if (used + view.groups[i].bytes > view.groupBudget || ram + view.groups[i].ramBytes > view.ramBudget)
             break;
         out.push_back(i);
         used += view.groups[i].bytes;
+        ram += view.groups[i].ramBytes;
     }
     std::sort(out.begin(), out.end());
     return out;
@@ -662,6 +751,164 @@ std::size_t viewLodFor(const ViewMesh& mesh, double distance) {
         if (distance >= mesh.lods[i].fromDistance)
             level = i;
     return level;
+}
+
+long long viewGroupBytes(const ViewScene& view, const std::vector<std::size_t>& groups) {
+    if (!view.scene)
+        return 0;
+    std::unordered_map<std::string, std::size_t> materialByKey;
+    for (std::size_t i = 0; i < view.scene->materials.size(); ++i)
+        materialByKey.emplace(view.scene->materials[i].key, i);
+    std::unordered_set<std::size_t> meshes;
+    std::unordered_set<std::size_t> textures;
+    long long bytes = 0;
+    for (const std::size_t g : groups) {
+        if (g >= view.groups.size())
+            continue;
+        for (const ViewBatch& batch : view.groups[g].batches) {
+            bytes += static_cast<long long>(batch.transforms.size()) * kInstanceBytes;
+            if (batch.mesh < view.meshes.size() && meshes.insert(batch.mesh).second)
+                bytes += view.meshes[batch.mesh].bytes;
+            for (const std::string& key : batch.materials) {
+                const auto found = materialByKey.find(key);
+                if (found == materialByKey.end() || found->second >= view.materialTextures.size())
+                    continue;
+                for (const std::size_t texture : view.materialTextures[found->second])
+                    if (textures.insert(texture).second)
+                        bytes += view.textures[texture].displayBytes;
+            }
+        }
+    }
+    return bytes;
+}
+
+ViewShowOnly viewObjectsNamed(const ViewScene& view, const std::vector<std::string>& names) {
+    ViewShowOnly out;
+    if (!view.scene || names.empty())
+        return out;
+    const std::unordered_set<std::string> wanted(names.begin(), names.end());
+    const auto carries = [&](const NativeInstance& instance) {
+        if (wanted.count(instance.object))
+            return true;
+        // A part of an item: "<asset>_<item>_<part>" belongs to "<asset>_<item>".
+        if (instance.id.empty())
+            return false;
+        const std::string middle = "_" + instance.id + "_";
+        for (std::size_t at = instance.object.find(middle); at != std::string::npos; at = instance.object.find(middle, at + 1))
+            if (wanted.count(instance.object.substr(0, at + middle.size() - 1)))
+                return true;
+        return false;
+    };
+    const std::vector<NativeInstance>& instances = view.scene->instances;
+    out.instances.assign(instances.size(), 0);
+    for (std::size_t g = 0; g < view.groups.size(); ++g) {
+        bool any = false;
+        for (const ViewBatch& batch : view.groups[g].batches) {
+            for (const std::uint32_t i : batch.instances) {
+                if (i >= instances.size() || !carries(instances[i]))
+                    continue;
+                out.instances[i] = 1;
+                ++out.matched;
+                any = true;
+            }
+        }
+        if (any)
+            out.groups.push_back(g);
+    }
+    return out;
+}
+
+std::vector<double> viewBatchDistances(const ViewScene& view, const ViewBatch& batch, const Vec3& point, double reach,
+                                       const std::vector<char>* only) {
+    std::vector<double> out(batch.materials.size(), std::numeric_limits<double>::infinity());
+    if (!view.scene || batch.mesh >= view.meshes.size())
+        return out;
+    const ViewMesh& shown = view.meshes[batch.mesh];
+    const NativeMesh& mesh = view.scene->meshes[shown.mesh];
+    const double radius = meshRadius(mesh);
+    const double cx = 0.5 * (double(mesh.boundsMax.x) + mesh.boundsMin.x);
+    const double cy = 0.5 * (double(mesh.boundsMax.y) + mesh.boundsMin.y);
+    const double cz = 0.5 * (double(mesh.boundsMax.z) + mesh.boundsMin.z);
+    for (std::size_t n = 0; n < batch.transforms.size(); ++n) {
+        if (only && n < batch.instances.size() && batch.instances[n] < only->size() && !(*only)[batch.instances[n]])
+            continue;
+        const auto& f = batch.transforms[n];
+        const double a = f[0], b = f[4], c = f[8];
+        const double d = f[1], e = f[5], g = f[9];
+        const double h = f[2], k = f[6], l = f[10];
+        // The point seen from the placement's origin, then a sphere round the mesh that rules the far placements out.
+        const double px = point.x - f[12], py = point.y - f[13], pz = point.z - f[14];
+        const double scale = std::max({std::sqrt(a * a + d * d + h * h), std::sqrt(b * b + e * e + k * k), std::sqrt(c * c + g * g + l * l)});
+        const double ox = a * cx + b * cy + c * cz - px;
+        const double oy = d * cx + e * cy + g * cz - py;
+        const double oz = h * cx + k * cy + l * cz - pz;
+        const double limit = reach + radius * scale;
+        if (ox * ox + oy * oy + oz * oz >= limit * limit)
+            continue;
+        const double det = a * (e * l - g * k) - b * (d * l - g * h) + c * (d * k - e * h);
+        if (std::abs(det) < 1e-12)
+            continue;
+        // The point in the mesh's own frame.
+        const double x = ((e * l - g * k) * px + (c * k - b * l) * py + (b * g - c * e) * pz) / det;
+        const double y = ((g * h - d * l) * px + (a * l - c * h) * py + (c * d - a * g) * pz) / det;
+        const double z = ((d * k - e * h) * px + (b * h - a * k) * py + (a * e - b * d) * pz) / det;
+        for (const ViewPatch& patch : shown.patches) {
+            if (patch.submesh >= out.size())
+                continue;
+            const double qx = std::clamp(x, double(patch.low.x), double(patch.high.x)) - x;
+            const double qy = std::clamp(y, double(patch.low.y), double(patch.high.y)) - y;
+            const double qz = std::clamp(z, double(patch.low.z), double(patch.high.z)) - z;
+            const double wx = a * qx + b * qy + c * qz;
+            const double wy = d * qx + e * qy + g * qz;
+            const double wz = h * qx + k * qy + l * qz;
+            const double distance = std::sqrt(wx * wx + wy * wy + wz * wz);
+            if (distance < reach && distance < out[patch.submesh])
+                out[patch.submesh] = distance;
+        }
+    }
+    return out;
+}
+
+std::vector<std::size_t> fullViewTextures(const ViewScene& view, const std::vector<ViewNearMaterial>& nearby, long long used,
+                                          const std::vector<std::size_t>& now) {
+    const std::unordered_set<std::size_t> full(now.begin(), now.end());
+    struct Wish {
+        std::size_t material;
+        double rank;
+        bool kept;
+    };
+    std::vector<Wish> wishes;
+    for (const ViewNearMaterial& entry : nearby) {
+        if (entry.material >= view.materialTextures.size())
+            continue;
+        const auto& maps = view.materialTextures[entry.material];
+        const bool kept = std::any_of(maps.begin(), maps.end(), [&](std::size_t i) { return full.count(i) != 0; });
+        wishes.push_back({entry.material, kept ? entry.distance * kKeepFull : entry.distance, kept});
+    }
+    std::sort(wishes.begin(), wishes.end(), [](const Wish& a, const Wish& b) {
+        if (a.rank != b.rank)
+            return a.rank < b.rank;
+        if (a.kept != b.kept)
+            return a.kept;
+        return a.material < b.material;
+    });
+    long long room = std::max(view.budget - used, view.budget - view.groupBudget);
+    std::vector<std::size_t> out;
+    std::unordered_set<std::size_t> taken;
+    for (const Wish& wish : wishes) {
+        for (const std::size_t i : view.materialTextures[wish.material]) {
+            const ViewTexture& texture = view.textures[i];
+            if (texture.display == texture.full || texture.fullSize > kLargestFullMap || taken.count(i))
+                continue;
+            const long long more = texture.fullBytes - texture.displayBytes;
+            if (more > room)
+                continue;
+            room -= more;
+            taken.insert(i);
+            out.push_back(i);
+        }
+    }
+    return out;
 }
 
 }

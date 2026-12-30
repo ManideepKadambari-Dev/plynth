@@ -43,7 +43,7 @@ BottomPanel::BottomPanel(BuildPanel* problems, QWidget* parent)
     tabs_->addTab(tr("Problems"));
     tabs_->addTab(tr("Build log"));
     tabs_->setTabToolTip(0, tr("Problems of the last build and the last check (Ctrl+Shift+B)"));
-    tabs_->setTabToolTip(1, tr("Build log: what Blender wrote during the last build"));
+    tabs_->setTabToolTip(1, tr("Build log: the steps and messages of the last build"));
     header->addWidget(tabs_);
     header->addStretch(1);
     close_ = new QToolButton(this);

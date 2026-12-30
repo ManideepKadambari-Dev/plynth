@@ -374,7 +374,7 @@ QListWidget* FurniturePicker::addColumn(Kind kind, const QString& key)
         list->setToolTip(tr("Assets. Click one to place it, hover one to see it"));
         break;
     case Kind::Generators:
-        list->setToolTip(tr("Generators. Click one to place it, hover one to see its parameters"));
+        list->setToolTip(tr("Generators. Click one to place it, hover one to see its parameters. A build leaves generator items out"));
         break;
     }
     const int index = static_cast<int>(columns_.size());

@@ -441,18 +441,27 @@ TEST_CASE("a post or a deck under a canopy holds it up", "[core][canopies]") {
     project.plan.floors[0].canopies = {canopyOver("cn1", 6.0, 0.0, 9.0, 2.0)};
 
     Project posted = project;
-    Item post;
-    post.id = "i1";
+    Column post;
+    post.id = "cl1";
     post.x = 9.2;
     post.y = 1.0;
-    post.size = {0.2, 0.2, 2.7};
-    post.generator = GeneratorUse{"column_round", {}};
-    posted.plan.floors[0].items = {post};
+    posted.plan.floors[0].columns = {post};
     CHECK_FALSE(holds(codesFor(makeBuildPlan(posted, {}), "cn1"), "canopy_unsupported"));
 
     Project away = posted;
-    away.plan.floors[0].items[0].x = 9.5;
+    away.plan.floors[0].columns[0].x = 9.5;
     CHECK(holds(codesFor(makeBuildPlan(away, {}), "cn1"), "canopy_unsupported"));
+
+    // A generator item is not built, so it holds nothing up.
+    Project generated = project;
+    Item bracket;
+    bracket.id = "i1";
+    bracket.x = 9.2;
+    bracket.y = 1.0;
+    bracket.size = {0.2, 0.2, 2.7};
+    bracket.generator = GeneratorUse{"column_round", {}};
+    generated.plan.floors[0].items = {bracket};
+    CHECK(holds(codesFor(makeBuildPlan(generated, {}), "cn1"), "canopy_unsupported"));
 
     Project decked = project;
     Deck deck;
@@ -583,26 +592,28 @@ TEST_CASE("a canopy that reaches an upper floor's slab stops at that floor", "[c
     CHECK(areaInSlot(*part, "Soffit") == Approx(1.0));
 }
 
-TEST_CASE("canopyPosts lists the generator items within reach of the outline", "[core][canopies]") {
+TEST_CASE("canopyPosts lists the columns within reach of the outline", "[core][canopies]") {
     Floor floor = boxFloor("f1", 0.0, 0.0, 4.0, 4.0);
     const Canopy canopy = canopyOver("cn1", 6.0, 0.0, 9.0, 2.0);
-    const auto item = [](const std::string& id, double x, double y, bool generator) {
-        Item i;
-        i.id = id;
-        i.x = x;
-        i.y = y;
-        i.size = {0.2, 0.2, 2.7};
-        if (generator) i.generator = GeneratorUse{"column_round", {}};
-        else i.asset = "sofa";
-        return i;
+    const auto column = [](const std::string& id, double x, double y) {
+        Column c;
+        c.id = id;
+        c.x = x;
+        c.y = y;
+        return c;
     };
-    floor.items = {item("i1", 6.2, 0.2, true), item("i2", 9.2, 1.0, true), item("i3", 9.5, 1.0, true),
-                   item("i4", 7.0, 1.0, false), item("i5", 8.8, 1.8, true)};
-    CHECK(canopyPosts(floor, canopy) == std::vector<Id>{"i1", "i2", "i5"});
+    floor.columns = {column("cl1", 6.2, 0.2), column("cl2", 9.2, 1.0), column("cl3", 9.5, 1.0), column("cl4", 8.8, 1.8)};
+    Item generated;
+    generated.id = "i1";
+    generated.x = 7.0;
+    generated.y = 1.0;
+    generated.generator = GeneratorUse{"column_round", {}};
+    floor.items = {generated};
+    CHECK(canopyPosts(floor, canopy) == std::vector<Id>{"cl1", "cl2", "cl4"});
 
     Canopy clockwise = canopy;
     std::reverse(clockwise.outline.begin(), clockwise.outline.end());
-    CHECK(canopyPosts(floor, clockwise) == std::vector<Id>{"i1", "i2", "i5"});
+    CHECK(canopyPosts(floor, clockwise) == std::vector<Id>{"cl1", "cl2", "cl4"});
 
     Canopy broken = canopy;
     broken.outline.resize(2);

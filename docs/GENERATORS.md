@@ -64,19 +64,18 @@ The file defines `generate(gen)`. It makes the mesh around the origin, with its 
 | `gen.material(param_id)` | The Blender material of a material parameter, named after its slot in the export |
 | `gen.log(text)` | Writes a line to the build log |
 
-When the generator gives no material to a face, the first material parameter is used, or a neutral material when it has none. Everything else the generator made is removed after the build has taken the result.
+When the generator gives no material to a face, the first material parameter was used, or a neutral material when it had none.
 
 ### Rules and checks
 
 - A declaration that breaks a rule makes the file refused. `plynth generator list` names each refused file and why, and the app leaves it out.
-- An error inside `generate(gen)` is the build problem `generator_failed`, with the last line of the error.
-- A result that reaches more than 1 cm past the declared size is the warning `generator_size`.
+- `generate(gen)` is not run since 0.7.0. The build gives the warning `generator_unavailable` for each floor with generator items and leaves them out.
 - When you change a file, placed items keep their stored values. **Update** in the app, or `plynth item params <id> --fit`, keeps the values that still fit and defaults the rest.
-- A generator is code that runs inside Blender with your rights. Only use generators from people you trust.
+- A generator is code written to run inside Blender with your rights. Only use generators from people you trust.
 
 ### Trying one
 
-Copy the file into `Library\generators\`, then choose **Catalog > Reload generators** in the app, or run `plynth generator list`. `plynth generator info <id>` shows its parameters and default size, and `plynth place --generator <id> --room <room>` places it. Build to see the result.
+Copy the file into `Library\generators\`, then choose **Catalog > Reload generators** in the app, or run `plynth generator list`. `plynth generator info <id>` shows its parameters and default size, and `plynth place --generator <id> --room <room>` places it. The plan shows its footprint. A build leaves it out.
 
 ## Opening shapes
 
@@ -210,7 +209,7 @@ A roof type is one C++ file. Nothing else is edited.
 | `parapet` | Every face of the low wall round a flat roof. |
 | `glazing` | Vertical glass, as on a sawtooth roof. |
 
-The points of a face must lie on one plane, and the outline must run anticlockwise as seen from the side the face looks toward. Blender does not fix a face that is wrong. It only makes a mesh from what it is given, so keep every rule in the C++ file. `core/src/roofs/RoofParts.h` has helpers for the common work: cutting a polygon by a line, shrinking it, flat and vertical faces, a face on a plane, gable fills, and `pitchedFaces`, which makes the covering, underside, edge and gable faces of a roof made of planes. The hip roof gets its faces by letting the lowest plane win where planes meet.
+The points of a face must lie on one plane, and the outline must run anticlockwise as seen from the side the face looks toward. The build does not fix a face that is wrong. It only makes a mesh from what it is given, so keep every rule in the C++ file. `core/src/roofs/RoofParts.h` has helpers for the common work: cutting a polygon by a line, shrinking it, flat and vertical faces, a face on a plane, gable fills, and `pitchedFaces`, which makes the covering, underside, edge and gable faces of a roof made of planes. The hip roof gets its faces by letting the lowest plane win where planes meet.
 
 Add a test next to the roof tests. Check that every face is flat within 1e-6 m, that the faces cover the eaves outline, and that the type falls back as it should on a section it does not fit. Nothing else changes: the type shows up in `plynth roof types`, in the inspector, in the roof sections on the plan and in the build.
 
@@ -234,7 +233,7 @@ A stair type is one C++ file.
 
 **What `shape` returns.** A `StairShape`: a list of steps from the bottom up, and a walk line from (0, 0) to where the climb reaches the upper floor. The plan draws the walk line as an arrow.
 
-Each `StairStep` has a `part` (`step`, `landing` or `column`), an outline, a `bottom` and a `top`. The outline is one convex polygon with the points anticlockwise. Blender raises it from `bottom` to `top` as a closed solid, with no gap and no overlap. A step in a straight flight is a box from the floor up to its tread, so the stair is solid underneath. Cut curves with `arcSegmentCount`, so every type follows the same smoothness rule.
+Each `StairStep` has a `part` (`step`, `landing` or `column`), an outline, a `bottom` and a `top`. The outline is one convex polygon with the points anticlockwise. The build raises it from `bottom` to `top` as a closed solid, with no gap and no overlap. A step in a straight flight is a box from the floor up to its tread, so the stair is solid underneath. Cut curves with `arcSegmentCount`, so every type follows the same smoothness rule.
 
 The footprint of the stair, which is the hole in the slab and the ceilings, is the union of the step outlines. Add a test next to the stair tests: every outline has a positive area and is convex, the last step reaches the rise, the walk line ends at the arrival, and the number of steps matches the risers.
 
@@ -319,7 +318,7 @@ The highest score wins and ties go to the lower id, as for assets. A new importe
 
 ## Blender worker registries
 
-Blender does the heavy work in the background. Its side is Python, in `blender/plynth/`, and it follows the same idea as the C++ side: **a registry, and one file for each entry**. This section is for developers.
+Blender cleans up imported models and materials in the background and draws their thumbnails. Its side is Python, in `blender/plynth/`, and it follows the same idea as the C++ side: **a registry, and one file for each entry**. This section is for developers.
 
 ### How a file registers itself
 
@@ -447,7 +446,7 @@ Worker codes of this task: errors `import_failed`, `no_base_color`, `several_mat
 
 ### Adding a group rule
 
-A grouped export writes one file for each group. The groups are made by group rules, and each rule is one file in core. Core knows the plan, so the rules live there and not in Blender. A new rule needs no other edit.
+A grouped export writes one file for each group. The groups are made by group rules, and each rule is one file in core. Core knows the plan, so the rules live there. A new rule needs no other edit.
 
 1. Make one new file in `core/src/exporters/`, named `GroupRule<Name>.cpp`. The same glob that finds exporters builds it, so `CMakeLists.txt` stays as it is.
 2. In it, write a class that derives from `ExportGroupRule` (`core/include/plynth/core/ExportGroups.h`) and implements three functions:
@@ -498,12 +497,12 @@ The example was written for this page and has not been built.
 What to know when you write one:
 
 - **A member is a kind and a plan id.** Every built object carries a `plynth_kind` and a `plynth_id`, for example `door` and `o3`, or `item` and `i1`. A member with an empty id takes every object of that kind. `ExportGroups.h` lists the kinds as `kKind...` constants, including kinds that later releases make (`generator`, `light`). A member for a kind nothing has is harmless. An item has one member, never two: `item` for an asset, `generator` for an item a generator makes, both with the item's id.
-- **An object goes to one group.** The Blender side picks the group by this order: a group with the exact member, then a group with the kind as an empty id member, then the first group with no members whose `kinds` and `ids` filters take it, then the group marked `rest`. When a group is marked `rest`, a group with no members, kinds or ids is skipped in the third step, so an empty group takes nothing. If a rule gives a member that an earlier rule already has, core drops it from the later group. A group that loses all its members to earlier rules is dropped, and only one group keeps `rest`.
+- **An object goes to one group.** The export picks the group by this order: a group with the exact member, then a group with the kind as an empty id member, then the first group with no members whose `kinds` and `ids` filters take it, then the group marked `rest`. When a group is marked `rest`, a group with no members, kinds or ids is skipped in the third step, so an empty group takes nothing. If a rule gives a member that an earlier rule already has, core drops it from the later group. A group that loses all its members to earlier rules is dropped, and only one group keeps `rest`.
 - **List only what the build makes.** Give a member only for objects the plan says exist, such as a door for each door opening. Then the review shows what an export will really write.
 - **Edits come on top.** Whatever your rule makes, the user can rename, merge and move its groups, and the edits are applied to your groups by id. Keep ids stable from one build to the next, so a user's edit keeps finding its group.
 - **Collision follows its object.** Collision meshes (`<object>_Collision_<NN>`) only matter to the Unreal Engine link, which is coming. They go into the file of the object they belong to, so a rule never mentions collision.
 
-`GroupRuleStructure.cpp` and `GroupRuleFurniture.cpp` are the readable examples. The tests are `tests/core/ExportGroupsTests.cpp`. On the Blender side, the one helper that sorts objects into groups is `blender/plynth/exporting/groups.py` (`assign`). The writer and the `groups` check both call it, so they always agree.
+`GroupRuleStructure.cpp` and `GroupRuleFurniture.cpp` are the readable examples. The tests are `tests/core/ExportGroupsTests.cpp`. The step that sorts the objects into files is `core/src/native/steps/WriteGlb.cpp`.
 
 ### Testing
 

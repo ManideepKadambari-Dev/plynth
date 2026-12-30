@@ -283,9 +283,12 @@ void NativeViewModel::clearAll()
         lights_.clear();
         emit lightsChanged();
     }
-    if (!closeMaterials_.isEmpty() || close_) {
-        closeMaterials_.clear();
-        close_ = false;
+    loadedBytes_ = 0;
+    only_ = {};
+    fullTextures_.clear();
+    close_ = false;
+    if (!fullMaps_.isEmpty()) {
+        fullMaps_.clear();
         emit closeChanged();
     }
 }
@@ -302,10 +305,13 @@ void NativeViewModel::setScene(std::shared_ptr<const plynth::ViewScene> view)
         return;
     }
 
+    // A map is known by its hash, or by its file when it has none.
     std::unordered_map<std::string, const plynth::ViewTexture*> textures;
     for (const plynth::ViewTexture& texture : view_->textures)
-        textures[texture.hash] = &texture;
+        textures[texture.hash.empty() ? texture.full.generic_string() : texture.hash] = &texture;
+    std::unordered_map<std::string, std::size_t> materialIndex;
     for (const plynth::NativeMaterial& material : view_->scene->materials) {
+        materialIndex.emplace(material.key, static_cast<std::size_t>(materialList_.size()));
         QVariantMap entry;
         entry.insert(QStringLiteral("key"), QString::fromStdString(material.key));
         entry.insert(QStringLiteral("baseColor"),
@@ -343,10 +349,9 @@ void NativeViewModel::setScene(std::shared_ptr<const plynth::ViewScene> view)
                 name = QStringLiteral("emissionMap");
             else
                 continue;
-            const auto found = textures.find(texture.hash);
+            const auto found = textures.find(texture.hash.empty() ? texture.file.generic_string() : texture.hash);
             const std::filesystem::path full = found != textures.end() ? found->second->full : texture.file;
             const std::filesystem::path display = found != textures.end() ? found->second->display : texture.file;
-            entry.insert(name + QStringLiteral("FullSize"), found != textures.end() ? found->second->fullSize : 0);
             entry.insert(name + QStringLiteral("Full"), urlOf(full.empty() ? texture.file : full));
             entry.insert(name + QStringLiteral("Display"), urlOf(display.empty() ? texture.file : display));
         }
@@ -367,8 +372,11 @@ void NativeViewModel::setScene(std::shared_ptr<const plynth::ViewScene> view)
             item->mesh = source.mesh;
             item->interior_ = group.kind == plynth::ViewGroupKind::Interior;
             item->painted_ = !view_->meshes[source.mesh].shade.empty();
-            for (const std::string& key : source.materials)
+            for (const std::string& key : source.materials) {
                 item->materialKeys_.append(QString::fromStdString(key));
+                const auto known = materialIndex.find(key);
+                item->materials_.push_back(known != materialIndex.end() ? known->second : view_->scene->materials.size());
+            }
             const plynth::NativeMesh& mesh = view_->scene->meshes[view_->meshes[source.mesh].mesh];
             float low[3] = {std::numeric_limits<float>::max(), std::numeric_limits<float>::max(),
                             std::numeric_limits<float>::max()};
@@ -424,6 +432,7 @@ void NativeViewModel::setScene(std::shared_ptr<const plynth::ViewScene> view)
         }
         haveBox = true;
     }
+    findShowOnly();
     emit batchesChanged();
     // The first look is from far away until the scene reports where its camera is.
     if (!haveCamera_) {
@@ -458,6 +467,31 @@ void NativeViewModel::setFilter(bool showRoofs, int cutFloorIndex, const QSet<in
     rebuildTables();
     if (cutChanged)
         refresh();
+}
+
+// Finds the placements that carry one of the names to show alone.
+void NativeViewModel::findShowOnly()
+{
+    std::vector<std::string> names;
+    for (const QString& name : showOnly_)
+        names.push_back(name.toStdString());
+    only_ = view_ ? plynth::viewObjectsNamed(*view_, names) : plynth::ViewShowOnly{};
+    // Names that nothing carries hide nothing.
+    if (only_.matched == 0)
+        only_ = {};
+}
+
+int NativeViewModel::setShowOnly(const QStringList& names)
+{
+    if (names == showOnly_)
+        return static_cast<int>(only_.matched);
+    showOnly_ = names;
+    findShowOnly();
+    if (view_ && view_->scene) {
+        rebuildTables();
+        refresh();
+    }
+    return static_cast<int>(only_.matched);
 }
 
 // True when a batch stays visible for the roof switch, the cut floor and the hidden floors, by the floor and kind its
@@ -497,6 +531,8 @@ void NativeViewModel::buildTable(NativeBatch& batch)
     int count = 0;
     const bool visible = batchShown(source);
     for (std::size_t i = 0; i < source.transforms.size() && visible; ++i) {
+        if (only_.matched > 0 && !only_.instances[source.instances[i]])
+            continue;
         const std::array<float, 4>* tint = i < source.tints.size() ? &source.tints[i] : nullptr;
         const QQuick3DInstancing::InstanceTableEntry entry = tableEntry(source.transforms[i], tint);
         data.append(reinterpret_cast<const char*>(&entry), sizeof(entry));
@@ -566,10 +602,14 @@ void NativeViewModel::refresh()
     camera.position = camera_;
     if (cutFloor_ >= 0 && static_cast<std::size_t>(cutFloor_) < view_->scene->floors.size())
         camera.cutFloor = view_->scene->floors[static_cast<std::size_t>(cutFloor_)].id;
+    camera.needed = only_.groups;
     std::vector<bool> now(view_->groups.size(), false);
-    for (const std::size_t index : plynth::visibleViewGroups(*view_, camera))
+    const std::vector<std::size_t> groups = plynth::visibleViewGroups(*view_, camera);
+    for (const std::size_t index : groups)
         if (index < now.size())
             now[index] = true;
+    if (now != wanted_)
+        loadedBytes_ = plynth::viewGroupBytes(*view_, groups);
     for (std::size_t g = 0; g < now.size(); ++g) {
         if (now[g] == wanted_[g])
             continue;
@@ -616,35 +656,8 @@ void NativeViewModel::pump()
     applyLevels();
 }
 
-// True when the camera is within reach metres of any single instance of a batch. The batch's box only rules the far ones
-// out, since a batch of windows spans the whole building.
-bool NativeViewModel::instanceWithin(const NativeBatch& batch, double reach) const
-{
-    if (boxDistance(batch, camera_) >= reach)
-        return false;
-    const plynth::ViewBatch& source = view_->groups[batch.group].batches[batch.batch];
-    const plynth::NativeMesh& mesh = view_->scene->meshes[view_->meshes[source.mesh].mesh];
-    const double dx = static_cast<double>(mesh.boundsMax.x) - mesh.boundsMin.x;
-    const double dy = static_cast<double>(mesh.boundsMax.y) - mesh.boundsMin.y;
-    const double dz = static_cast<double>(mesh.boundsMax.z) - mesh.boundsMin.z;
-    const double radius = 0.5 * std::sqrt(dx * dx + dy * dy + dz * dz);
-    const double cx = 0.5 * (static_cast<double>(mesh.boundsMax.x) + mesh.boundsMin.x);
-    const double cy = 0.5 * (static_cast<double>(mesh.boundsMax.y) + mesh.boundsMin.y);
-    const double cz = 0.5 * (static_cast<double>(mesh.boundsMax.z) + mesh.boundsMin.z);
-    for (const std::array<float, 16>& m : source.transforms) {
-        const double sx = std::sqrt(double(m[0]) * m[0] + double(m[1]) * m[1] + double(m[2]) * m[2]);
-        const double px = m[0] * cx + m[4] * cy + m[8] * cz + m[12] - camera_.x;
-        const double py = m[1] * cx + m[5] * cy + m[9] * cz + m[13] - camera_.y;
-        const double pz = m[2] * cx + m[6] * cy + m[10] * cz + m[14] - camera_.z;
-        const double limit = reach + radius * std::max(sx, 1.0);
-        if (px * px + py * py + pz * pz < limit * limit)
-            return true;
-    }
-    return false;
-}
-
-// Swaps each loaded mesh to the level for its nearest batch and switches the textures to full size when the camera
-// is close to any batch.
+// Swaps each loaded mesh to the level for its nearest batch and chooses the maps to show at full size: the ones of the
+// materials the camera is close to, nearest first while the graphics card has room.
 void NativeViewModel::applyLevels()
 {
     std::unordered_map<std::size_t, double> nearest;
@@ -664,37 +677,50 @@ void NativeViewModel::applyLevels()
             entry.second.geometry->setLevel(static_cast<int>(plynth::viewLodFor(view_->meshes[entry.first], found->second)));
         }
     }
-    QStringList keys;
     const double reach = close_ ? kCloseFar : kCloseNear;
-    QSet<QString> seen;
+    bool close = false;
+    std::vector<double> distances(view_->scene->materials.size(), std::numeric_limits<double>::infinity());
     for (const NativeBatch* item : items_) {
-        if (!item->realized || !instanceWithin(*item, reach))
+        if (!item->realized || boxDistance(*item, camera_) >= reach)
             continue;
-        for (const QString& key : item->materialKeys_)
-            if (!seen.contains(key)) {
-                seen.insert(key);
-                keys.append(key);
-            }
+        const plynth::ViewBatch& source = view_->groups[item->group].batches[item->batch];
+        if (!batchShown(source))
+            continue;
+        const std::vector<double> found =
+            plynth::viewBatchDistances(*view_, source, camera_, reach, only_.matched > 0 ? &only_.instances : nullptr);
+        for (std::size_t i = 0; i < found.size() && i < item->materials_.size(); ++i) {
+            close = close || found[i] < reach;
+            if (item->materials_[i] < distances.size())
+                distances[item->materials_[i]] = std::min(distances[item->materials_[i]], found[i]);
+        }
     }
-    keys.sort();
+    std::vector<plynth::ViewNearMaterial> nearby;
+    for (std::size_t i = 0; i < distances.size(); ++i)
+        if (distances[i] < reach)
+            nearby.push_back({i, distances[i]});
+    const std::vector<std::size_t> full = plynth::fullViewTextures(*view_, nearby, loadedBytes_, fullTextures_);
     const bool inside = camera_.x >= insideBox_[0] && camera_.x <= insideBox_[3] && camera_.y >= insideBox_[1] &&
                         camera_.y <= insideBox_[4] && camera_.z >= insideBox_[2] && camera_.z <= insideBox_[5] &&
                         insideBox_[3] > insideBox_[0];
-    const bool close = !keys.isEmpty();
-    if (inside != inside_) {
-        inside_ = inside;
-        emit closeChanged();
-    }
-    if (close != close_ || keys != closeMaterials_) {
-        // Furniture and fittings inside only throw shadows when the camera is near enough to see them.
-        if (close != close_)
-            for (NativeBatch* item : items_)
-                if (item->interior_) {
-                    item->castsShadow_ = close;
-                    emit item->changed();
-                }
+    // Furniture and fittings inside only throw shadows when the camera is near enough to see them.
+    if (close != close_) {
         close_ = close;
-        closeMaterials_ = keys;
+        for (NativeBatch* item : items_)
+            if (item->interior_) {
+                item->castsShadow_ = close;
+                emit item->changed();
+            }
+    }
+    // The order may change with every step of the camera, but only a different set of maps means work for the scene.
+    const bool sameMaps = std::is_permutation(full.begin(), full.end(), fullTextures_.begin(), fullTextures_.end());
+    if (inside != inside_ || !sameMaps) {
+        inside_ = inside;
+        if (!sameMaps) {
+            fullTextures_ = full;
+            fullMaps_.clear();
+            for (const std::size_t i : full)
+                fullMaps_.append(urlOf(view_->textures[i].full));
+        }
         emit closeChanged();
     }
     pickLights();

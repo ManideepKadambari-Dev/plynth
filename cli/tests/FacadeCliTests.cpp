@@ -326,14 +326,14 @@ TEST_CASE("two glass walls at a corner show as corner glass, and differing heigh
     CHECK(problemObject(check, "corner_glass_mismatch") == "o1");
 }
 
-TEST_CASE("help lists the cladding commands and points to the louvers generator", "[cli][cladding]") {
+TEST_CASE("help lists the cladding commands and points to slat screens for louvers", "[cli][cladding]") {
     const auto outcome = runChecked({"help"});
     bool add = false;
     bool fill = false;
     for (const auto& command : outcome.answer.at("result").at("commands")) {
         if (command.at("command") == "cladding add") {
             add = true;
-            CHECK(command.at("description").get<std::string>().find("place --generator louvers") != std::string::npos);
+            CHECK(command.at("description").get<std::string>().find("slat-screen add") != std::string::npos);
         }
         if (command.at("command") == "opening set") {
             for (const auto& option : command.at("options")) {
