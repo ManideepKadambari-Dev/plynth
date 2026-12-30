@@ -1024,7 +1024,7 @@ TEST_CASE("a send prepares the native export, runs the script in the editor and 
 
 TEST_CASE("a send of an unchanged building keeps the export and a changed plan makes it again", "[core][link]")
 {
-    LinkFixture f("link-send-kept", 6926);
+    LinkFixture f("link-send-kept", 6961);
     f.openEditor("Cottage");
     f.request.reuse = true;
     const EngineLinkReport first = runEngineLink(f.request);
@@ -1046,7 +1046,7 @@ TEST_CASE("a send of an unchanged building keeps the export and a changed plan m
 
 TEST_CASE("a send with no build is refused and nothing runs in the editor", "[core][link]")
 {
-    LinkFixture f("link-send-nobuild", 6927);
+    LinkFixture f("link-send-nobuild", 6962);
     f.openEditor("Cottage");
     fs::remove_all(f.projectFolder / "build" / "building.glb");
     const EngineLinkReport report = runEngineLink(f.request);
