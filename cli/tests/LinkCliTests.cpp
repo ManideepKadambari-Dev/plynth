@@ -1121,7 +1121,8 @@ TEST_CASE("the link's kit uses a custom opening shape from --library", "[cli][li
     addCustomShapeDoor(flat, library / "shapes", "ghost_link_o1");
     const fs::path fresh = freshCopy(library);
     REQUIRE(flat.link({"set", "--kit", "on"}).exitCode == kExitOk);
-    REQUIRE(flat.build().exitCode == kExitOk);
+    // The build knows the shape too, or the door would be missing from it and the send refused.
+    REQUIRE(flat.build({"--library", utf8(library)}).exitCode == kExitOk);
 
     flat.openEditor("Game");
     const auto sent = flat.send({"--library", utf8(fresh)});
