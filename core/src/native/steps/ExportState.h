@@ -60,6 +60,8 @@ struct State {
     std::vector<std::string> emptyGroups;
     std::map<std::string, std::string> textureFile; // texture hash to its file inside the export folder, "Textures/x.png"
     int textureCount = 0;
+    std::vector<NativeMaterial> glbMaterials; // plain export: the scene's materials with the pictures a GLB holds, in the same order
+    bool picturesBeside = false;            // plain export: the pictures of a file were too big to go inside it
     std::filesystem::path linkBundleFile;   // final place of <Stem>_link.json
     std::string partsFileName;             // <Stem>_parts.json when the building places library assets, else empty
     long long partsPlacements = 0;

@@ -2211,10 +2211,12 @@ Everything goes into the project's `export` folder:
 
 - A single project: `<Name>.glb`, named after the project. A project called "My Flat 2" gives `My_Flat_2.glb`. Walls, floors, ceilings, slabs, stairs, roofs, doors, windows and furniture are all in it. It has no collision shapes. Light markers are not in the plain export; they go to game engines through the engine link.
 - A grouped project: one GLB for each group, named `<Name>_<Group>.glb`, for example `My_Flat_2_Walls.glb`. See "Grouped export".
-- `Textures`, only when you turn off **Textures inside the file**. A GLB holds its pictures inside by default. The names are `<Material>_<Channel>`, for example `OakPlanks_BaseColor.jpg` and `OakPlanks_Normal.png`. A surface with no material gets a plain image named after its slot.
+- `Textures`, the separate picture files the materials file names. The GLB does not need them, since it holds its own pictures. The names are `<Material>_<Channel>`, for example `OakPlanks_BaseColor.jpg` and `OakPlanks_Normal.png`. A surface with no material gets a plain image named after its slot.
 - `export_report.json`, the report of the last export. It lists the checks, the files and the time.
 
-A GLB with its textures inside is one file, so you can copy or move it anywhere. If you write the pictures out instead, keep `Textures` beside the file. No texture is larger than the game budget allows (see "Game budget"); the 3D view uses even smaller copies.
+The pictures inside a GLB are the ones the glTF format has a place for, so any viewer shows the materials right: the base colour with the opacity map in its alpha, the normal map, one picture with roughness in green and metallic in blue, the occlusion and the glow. Plynth joins the separate maps for the file without loss, with 16 bits when one of them has 16, and grey roughness maps go in as they are. An opacity map that mostly hides or shows, such as a leaf or a grating, is a cut-out; glass and a sheer curtain are blended. The separate maps stay in `Textures`, which the materials file names.
+
+A GLB with its textures inside is one file, so you can copy or move it anywhere. Only when the pictures of one file pass 4 GB, the most a GLB can hold, do they stay in `Textures`; the export then says so, and the folder has to stay beside the file. No texture is larger than the game budget allows (see "Game budget"); the 3D view uses even smaller copies.
 
 **Open folder** on the Export page, or **Build > Open export folder**, shows the folder in Explorer. The folder can be deleted at any time. A new export replaces the old files. An export that is blocked by a failed check leaves the old files exactly as they were, so check the time in the tab to know which export is on disk.
 

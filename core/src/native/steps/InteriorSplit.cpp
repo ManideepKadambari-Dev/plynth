@@ -1,4 +1,5 @@
 #include "ExportState.h"
+#include "GlbPictures.h"
 
 #include "MeshCut.h"
 #include "Zones.h"
@@ -207,7 +208,7 @@ public:
         const NativeScene& source = context.scene;
         NativeScene scene;
         scene.building = source.building;
-        scene.materials = source.materials;
+        scene.materials = state->glbMaterials.size() == source.materials.size() ? state->glbMaterials : source.materials;
         scene.floors = source.floors;
         scene.tags = source.tags;
         NativeInstance inst;
@@ -221,10 +222,7 @@ public:
         const std::string dataName = source.building + "_exterior.json";
         std::error_code ec;
         fs::create_directories(state->staging, ec);
-        GlbWriteOptions options;
-        options.embedTextures = state->embedTextures;
-        options.extras = false;
-        if (const Status written = writeGlb(scene, state->staging / pathFromUtf8(fileName), options); !written.ok()) return written;
+        if (const Status written = nativeglb::writePlainGlb(scene, state->staging / pathFromUtf8(fileName), GlbWriteOptions{}, *state); !written.ok()) return written;
         const NativeMesh& mesh = scene.meshes[0];
         nlohmann::ordered_json entry = nlohmann::ordered_json::object();
         entry["name"] = mesh.name;

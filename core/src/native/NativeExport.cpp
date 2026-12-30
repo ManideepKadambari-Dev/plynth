@@ -486,7 +486,8 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         }
         state.groups = std::move(review.groups);
         report.groupNotes = review.notes;
-        state.embedTextures = request.embedTextures ? *request.embedTextures : review.options.plain.embedTextures;
+        // A GLB always holds its pictures, whatever an older project or a script chose for FBX.
+        state.embedTextures = true;
         state.lods = request.lods ? *request.lods : review.options.plain.lods;
     } else {
         state.lods = request.lods ? *request.lods : false;
@@ -964,6 +965,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     }
     report.emptyGroups = state.emptyGroups;
     report.formatNotes = state.notes;
+    report.embedded = state.embedTextures && !state.picturesBeside;
     report.materialsFile = exportDir / pathFromUtf8(materialsName);
     if (state.textureCount > 0 || (state.interiors && state.interiors->rooms > 0)) report.texturesFolder = exportDir / "Textures";
     report.textureCount = state.textureCount;
