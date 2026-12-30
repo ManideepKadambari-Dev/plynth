@@ -441,6 +441,34 @@ void addTops(SlabBuild& slab, const Clipper2Lib::PathsD& wanted)
 
 }
 
+void cutSlabTopsAtThresholds(std::vector<FloorBuild>& floors)
+{
+    for (std::size_t i = 0; i + 1 < floors.size(); ++i) {
+        SlabBuild& slab = floors[i].slab;
+        if (slab.tops.empty()) continue;
+        Clipper2Lib::PathsD cutters;
+        for (const OpeningBuild& opening : floors[i + 1].openings) {
+            if (opening.threshold.size() < 3) continue;
+            if (std::fabs(floors[i + 1].elevation + opening.sill - slab.top) > 1e-3) continue;
+            cutters.push_back(toPath(opening.threshold));
+        }
+        if (cutters.empty()) continue;
+        std::vector<WorldPolygon> kept;
+        for (const WorldPolygon& polygon : slab.tops) {
+            Clipper2Lib::PathsD subject{toPath(polygon.outline)};
+            for (const std::vector<Vec2>& hole : polygon.holes) subject.push_back(toPath(hole));
+            for (const PlanArea& piece : collect(clipAndTidy(Clipper2Lib::ClipType::Difference, subject, cutters))) {
+                if (std::fabs(Clipper2Lib::Area(pathsOf({piece}))) < 1e-4) continue;
+                WorldPolygon part;
+                part.outline = piece.outline;
+                part.holes = piece.holes;
+                kept.push_back(std::move(part));
+            }
+        }
+        slab.tops = std::move(kept);
+    }
+}
+
 void openSlabTopsUnderGlazing(FloorBuild& build)
 {
     for (const RoofBuild& roof : build.roofs) {

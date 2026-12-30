@@ -7,6 +7,8 @@
 #include <filesystem>
 #include <map>
 #include <span>
+#include <string>
+#include <vector>
 
 namespace plynth {
 
@@ -22,6 +24,9 @@ struct GlbReadOptions {
     std::filesystem::path imageFolder;
     bool lods = true;                   // read MSFT_lod and plynth_lods levels
     bool hulls = true;                  // read collision hulls
+    // Part kinds (plynth_kind) whose meshes are not read at all, so a check that ignores them stays small on a big
+    // building. A mesh that any other part uses is still read.
+    std::vector<std::string> skipKinds;
     // Texture hashes already known, by the file's normalized path in generic form. A texture found here is not
     // read again to work its hash out. Null: every texture file is hashed.
     const std::map<std::string, std::string>* textureHashes = nullptr;

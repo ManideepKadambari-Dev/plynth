@@ -260,3 +260,32 @@ TEST_CASE("a plain GLB keeps the metallic roughness and occlusion maps in their 
     CHECK(roles.count("metallic_roughness") == 1);
     CHECK(roles.count("occlusion") == 1);
 }
+
+TEST_CASE("kinds in skipKinds are left out of the read", "[core][native][glb]") {
+    TempDir dir("glb-skip");
+    NativeScene scene;
+    scene.building = "Skip";
+    const std::size_t shell = addSceneMesh(scene, cubeMesh("SM_Shell", 2.0f));
+    const std::size_t prop = addSceneMesh(scene, cubeMesh("SM_Prop", 1.0f));
+    NativeInstance wall;
+    wall.mesh = shell;
+    wall.object = "f1_w1_Wall";
+    wall.kind = "wall";
+    wall.group = "shell";
+    NativeInstance item;
+    item.mesh = prop;
+    item.object = "sofa";
+    item.kind = "item";
+    item.group = "props";
+    scene.instances = {wall, item};
+    const fs::path file = dir.path() / "building.glb";
+    requireOk(writeGlb(scene, file));
+
+    GlbReadOptions options;
+    options.skipKinds = {"item"};
+    const GlbRead read = readGlb(file, options);
+    requireOk(read.status);
+    REQUIRE(read.scene.instances.size() == 1);
+    CHECK(read.scene.instances[0].kind == "wall");
+    CHECK(read.scene.meshes.size() == 1);
+}

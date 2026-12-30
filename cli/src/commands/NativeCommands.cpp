@@ -13,6 +13,7 @@
 #include <plynth/core/native/GlbReader.h>
 #include <plynth/core/native/LibraryGlb.h>
 #include <plynth/core/native/NativeBuild.h>
+#include <plynth/core/native/NativeOverlap.h>
 
 #include <algorithm>
 #include <chrono>
@@ -157,6 +158,53 @@ Answer libraryConvert(const RunContext& context, const ConvertOptions& options) 
     return answer;
 }
 
+
+struct OverlapsOptions {
+    std::string file;
+};
+
+// Reads a built building (building.glb) and lists the faces of different parts that lie in one plane and face one
+// way, which flicker when drawn.
+Answer overlapsRun(const RunContext& context, const OverlapsOptions& options) {
+    const std::string command = "overlaps";
+    GlbReadOptions readOptions;
+    readOptions.skipKinds = OverlapOptions{}.skipKinds;
+    const GlbRead read = readGlb(userPath(context, options.file), readOptions);
+    if (!read.status.ok()) {
+        return failure(command, read.status);
+    }
+    const OverlapReport report = findOverlaps(read.scene);
+    Json result = Json::object();
+    result["triangles"] = report.triangles;
+    result["overlapping_triangle_pairs"] = report.overlapping;
+    result["area"] = report.area;
+    std::vector<Json> kinds;
+    for (const auto& k : report.kindPairs) {
+        Json item = Json::object();
+        item["kinds"] = k.first;
+        item["area"] = k.second;
+        kinds.push_back(std::move(item));
+    }
+    result["kinds"] = Json(kinds);
+    std::vector<Json> pairs;
+    for (const OverlapPair& p : report.pairs) {
+        Json item = Json::object();
+        item["a"] = p.objectA;
+        item["kind_a"] = p.kindA;
+        item["b"] = p.objectB;
+        item["kind_b"] = p.kindB;
+        item["area"] = p.area;
+        item["height"] = p.height;
+        item["horizontal"] = p.horizontal;
+        item["normal"] = Json(std::vector<Json>(p.normal.begin(), p.normal.end()));
+        item["faces"] = p.faces;
+        item["bounds"] = Json(std::vector<Json>(p.bounds.begin(), p.bounds.end()));
+        pairs.push_back(std::move(item));
+    }
+    result["pairs"] = Json(pairs);
+    return success(command, std::move(result));
+}
+
 }
 
 std::vector<CommandSpec> nativeCommands() {
@@ -177,7 +225,18 @@ std::vector<CommandSpec> nativeCommands() {
         return [options](const RunContext& context) { return libraryConvert(context, *options); };
     };
 
-    return {convert};
+    CommandSpec overlaps;
+    overlaps.words = {"overlaps"};
+    overlaps.description =
+        "Read a built building (a building.glb) and list the faces of different parts that lie in the same plane, face "
+        "the same way and cover the same ground. Those faces flicker through each other when drawn. Answers with the "
+        "totals, the area for each pair of part kinds and the largest pairs.";
+    overlaps.setup = [](CLI::App& sub) -> Handler {
+        auto options = std::make_shared<OverlapsOptions>();
+        sub.add_option("file", options->file, "The building.glb file.")->required()->type_name("file");
+        return [options](const RunContext& context) { return overlapsRun(context, *options); };
+    };
+    return {convert, overlaps};
 }
 
 }

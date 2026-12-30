@@ -19,7 +19,7 @@ Typing `plynth` in a terminal finds `plynth.com` first. The terminal inside Plyn
 
 The first word decides what happens:
 
-- A command word (`version`, `help`, `project`, `scale`, `point`, `wall`, `opening`, `floor`, `room`, `place`, `item`, `detect`, `build`, `session`, `doctor`, `settings`, `library`, `assets`, `light`, `light-strip`, `dormer`, `trim`, `variation`, `update`, `blender`) runs the command and prints the answer. No window opens.
+- A command word (`version`, `help`, `project`, `scale`, `point`, `wall`, `opening`, `floor`, `room`, `place`, `item`, `detect`, `build`, `session`, `doctor`, `settings`, `library`, `overlaps`, `assets`, `light`, `light-strip`, `dormer`, `trim`, `variation`, `update`, `blender`) runs the command and prints the answer. No window opens.
 - A project folder or an app option (`--image`, `--screenshot`, `--size`, `--terminal`), or no argument at all, opens the window. `plynth.com` starts the window and returns at once.
 - Anything else prints an `unknown_command` answer and exits with code 2. For example `plynth bogus`.
 
@@ -6964,6 +6964,16 @@ Warnings, with the picture still saved:
 | `invalid_value` | The size is not one whole number from 64 to 4096, or the output file breaks the rules above. |
 | `bad_arguments` | An option of the other kind of picture was given. Exit 2. |
 | `cannot_write` | The picture or its folder could not be written. |
+
+### overlaps
+
+Reads a built building and lists the faces of different parts that lie in one plane, face the same way and cover the same ground. Such faces flicker through each other when drawn (z-fighting) in the 3D view and in an engine.
+
+```
+plynth overlaps D:\Plans\MyApartment\build\building.glb
+```
+
+The answer has `triangles`, `overlapping_triangle_pairs`, `area` in square metres, `kinds` (the area for each pair of part kinds, largest first) and `pairs` (the largest pairs of parts with their area, height, whether the faces are flat, and `bounds`, the box the overlapping faces lie in as min x, y, z then max x, y, z). Library items and lights are left out, since an asset is its maker's own geometry.
 
 ### build report, build cancel, export cancel
 
