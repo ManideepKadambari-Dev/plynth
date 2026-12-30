@@ -2702,7 +2702,7 @@ void PropertiesPanel::refresh()
         break;
     }
     if (page == kNothingPage || page == floorPage_ || page == wallToolPage_)
-        refreshNothing();
+        refreshNothing(page);
     if (page == furnitureToolPage_)
         furnitureMode_->setCurrentIndex(std::max(0, furnitureMode_->findData(static_cast<int>(controller_.furnitureMount()))));
 
@@ -2843,8 +2843,9 @@ void PropertiesPanel::refreshUnusedRoofEntries()
     }
 }
 
-// Fills the Project page, the Floor page and the Wall tool page.
-void PropertiesPanel::refreshNothing()
+// Fills the Project page, the Floor page or the Wall tool page. The groups are filled only on the page that shows,
+// because each edit comes through here and they go through the whole plan. Turning to a page fills it.
+void PropertiesPanel::refreshNothing(int page)
 {
     setSpin(wallCentreSpin_, document_.project().settings.defaults.wallItemCentre);
     const plynth::Plan& plan = document_.plan();
@@ -2904,7 +2905,7 @@ void PropertiesPanel::refreshNothing()
         const bool lowest = index && *index == 0;
         groundFloor_->setEnabled(floor != nullptr && !document_.isReadOnly() && !(ground && lowest));
         QStringList problems;
-        if (floor != nullptr)
+        if (floor != nullptr && page == floorPage_)
             for (const plynth::BuildProblem& problem : plynth::floorProblems(plan, *floor))
                 problems << fromCore(problem.message);
         floorProblems_->setText(problems.join(QLatin1Char('\n')));
@@ -2916,6 +2917,14 @@ void PropertiesPanel::refreshNothing()
     pointCount_->setText(QString::number(floor ? floor->points.size() : 0));
     wallCount_->setText(QString::number(floor ? floor->walls.size() : 0));
     roomCount_->setText(QString::number(floor ? floor->rooms.size() : 0));
+    setSpin(newWallSpin_, controller_.newWallThickness());
+    if (page == floorPage_) {
+        belowGroundGroup_->refresh();
+        lightWellAssets_->refresh();
+        flatsGroup_->refresh();
+    }
+    if (page != kNothingPage)
+        return;
     fillRoofEditor(roofDefault_, document_.plan().roof);
     refreshUnusedRoofEntries();
     trimGroup_->refresh();
@@ -2927,14 +2936,10 @@ void PropertiesPanel::refreshNothing()
     lookGroup_->refresh();
     foundationGroup_->refresh();
     stairCoreGroup_->refresh();
-    belowGroundGroup_->refresh();
-    lightWellAssets_->refresh();
     ruinGroup_->refresh();
     buildingInteriorStyle_->refresh();
-    flatsGroup_->refresh();
     roofShapeDefault_->refresh();
     defaultRafterAssets_->refresh();
-    setSpin(newWallSpin_, controller_.newWallThickness());
     refreshMaterialRows(kNothingPage);
 }
 

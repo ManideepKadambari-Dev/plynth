@@ -18,6 +18,7 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QResizeEvent>
+#include <QShowEvent>
 #include <QScrollArea>
 
 #include <functional>
@@ -200,7 +201,8 @@ BuildPanel::BuildPanel(QWidget* parent) : QWidget(parent)
     rebuild();
 }
 
-// Keeps the report and the check and draws the body again.
+// Keeps the report and the check and draws the body again. A hidden panel draws it when it shows, because every edit of
+// the plan comes through here and a large building has hundreds of rows. The counts are right at once either way.
 void BuildPanel::setResults(const plynth::BuildReport* report, bool stale, const plynth::BuildCheck* check, bool checkStale)
 {
     report_.reset();
@@ -211,7 +213,20 @@ void BuildPanel::setResults(const plynth::BuildReport* report, bool stale, const
     if (check != nullptr)
         check_ = *check;
     checkStale_ = checkStale;
+    if (!isVisible()) {
+        drawOnShow_ = true;
+        emit resultsChanged();
+        return;
+    }
     rebuild();
+}
+
+// Draws what was given while the panel was hidden.
+void BuildPanel::showEvent(QShowEvent* event)
+{
+    QWidget::showEvent(event);
+    if (drawOnShow_)
+        rebuild();
 }
 
 // Counts the error rows of the last check and the last build.
@@ -246,6 +261,7 @@ void BuildPanel::resizeEvent(QResizeEvent* event)
 // Draws the status line, the last check, the last build and its card, or the page for nothing yet.
 void BuildPanel::rebuild()
 {
+    drawOnShow_ = false;
     clearLayout(column_);
     clearLayout(sideColumn_);
     updateStatus();
