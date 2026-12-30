@@ -388,10 +388,11 @@ class GraphTests(unittest.TestCase):
         self.assertEqual(len(readers), 2)
         clean = []
         for reader in readers:
-            masks = [link[2] for link in recorder.links if link[0] is reader]
-            alpha = [made for made in masks if made.properties.get("a")]
-            colour = [made for made in masks if made.properties.get("r")]
+            # The first output has only the three colours, so the alpha must come from the output named A.
+            alpha = [link[2] for link in recorder.links if link[0] is reader and link[1] == "A"]
+            colour = [link[2] for link in recorder.links if link[0] is reader and link[1] == ""]
             self.assertEqual((len(alpha), len(colour)), (1, 1))
+            self.assertFalse(alpha[0].properties["a"])
             self.assertFalse(colour[0].properties["a"])
             blend = [link[2] for link in recorder.links if link[0] is alpha[0] and link[3] == "Alpha"]
             self.assertEqual(len(blend), 1)
@@ -401,7 +402,7 @@ class GraphTests(unittest.TestCase):
 
     # The graph version changed, so every project builds its master again once.
     def test_graph_version(self):
-        self.assertEqual(master_graph.GRAPH_VERSION, "master-graph-16")
+        self.assertEqual(master_graph.GRAPH_VERSION, "master-graph-17")
 
     # Glass hides the panes the second UV map marks by the PlynthLeafGlass custom data, which feeds the opacity.
     def test_leaf_panes(self):

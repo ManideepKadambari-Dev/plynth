@@ -20,7 +20,9 @@ from .parameters import (COPY_VALUE_NAMES, CUSTOM_DATA_INDEX, EXTRA_SAMPLERS, FE
 # code gets all four room words (13 gave it three and did not compile). 15: a pane's lit value is read only on a
 # component with PlynthRoomKnown, since a mesh without the pane marks gives its material UVs in their place, which lit far
 # windows in bands. 16: painted wear is blended by the vertex alpha, so a mesh without colours stays clean.
-GRAPH_VERSION = "master-graph-16"
+# 17: that alpha is read from the vertex colour's own alpha output, since its first output has only the colour (16 did not
+# compile).
+GRAPH_VERSION = "master-graph-17"
 
 # The uses every Plynth master is saved with, by the name of the engine's usage: static meshes, Nanite meshes, the
 # instanced components joined parts and kit pieces use, and baked lighting for parts a user makes static in a project
@@ -425,7 +427,7 @@ def base_color(g, coordinates, values):
 def weathered(g, color):
     mul, lerp_class = unreal.MaterialExpressionMultiply, unreal.MaterialExpressionLinearInterpolate
     colours = g.node(unreal.MaterialExpressionVertexColor)
-    painted = g.lerp(g.mask(colours, "rgb"), g.triple(0.0, 0.0, 0.0), g.mask(colours, "a"))
+    painted = g.lerp(g.mask(colours, "rgb"), g.triple(0.0, 0.0, 0.0), g.mask(colours, "r", "A"))
     dirt = g.math(mul, g.mask(painted, "r"), g.scalar("DirtStrength"))
     streak = g.math(mul, g.mask(painted, "g"), g.scalar("StreakStrength"))
     wear = g.math(mul, g.mask(painted, "b"), g.scalar("WearStrength"))
@@ -515,7 +517,7 @@ def copy_variation(g, color):
     random = per_instance(g, CUSTOM_DATA_INDEX["PlynthRandom"], custom_primitive(g, "PlynthRandom"))
     flat = g.node(unreal.MaterialExpressionConstant4Vector, constant=unreal.LinearColor(1.0, 0.5, 1.0, 1.0))
     colours = g.node(unreal.MaterialExpressionVertexColor)
-    baked = g.lerp(g.mask(colours, "rgb"), g.triple(1.0, 0.5, 1.0), g.mask(colours, "a"))
+    baked = g.lerp(g.mask(colours, "rgb"), g.triple(1.0, 0.5, 1.0), g.mask(colours, "r", "A"))
     shape = g.switch("UseShapeWear", baked, flat)
     return code(g, VARIATION_CODE, [("Color", color, ""), ("Var", tint_wear, ""), ("Dirt", dirt, ""),
                                     ("Random", random, ""), ("Seed", copy_seed(g), ""), ("Shape", shape, ""),
