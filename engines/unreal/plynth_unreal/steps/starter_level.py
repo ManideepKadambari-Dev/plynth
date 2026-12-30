@@ -54,9 +54,7 @@ def leave(ctx):
         ue.warn("could not close the open level before the send: %s" % error)
         return
     ctx.left_level = path
-    library = link_bundle.plugin_library()
-    if library is not None and hasattr(library, "release_memory"):
-        ue.log("closed %s for the send. %s" % (path, library.release_memory("/Game/Plynth")))
+    ue.log("closed %s for the send. %s" % (path, link_bundle.release_memory("/Game/Plynth")))
 
 
 # Opens the level the send left again when the building got no level of its own, such as after a send that failed.

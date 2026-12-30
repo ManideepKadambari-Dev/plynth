@@ -122,12 +122,9 @@ def check_materials(ctx, result):
 # The send is done by then, so a failure here only leaves a warning.
 def release_memory(result):
     from . import link_bundle, ue
-    library = link_bundle.plugin_library()
-    if library is None or not hasattr(library, "release_memory"):
-        return
     released = time.monotonic()
     try:
-        result.note(library.release_memory("/Game/Plynth"))
+        result.note(link_bundle.release_memory("/Game/Plynth"))
     except Exception as error:
         ue.warn("could not release the memory of the send: %s" % error)
     result.step("release_memory", (time.monotonic() - released) * 1000)

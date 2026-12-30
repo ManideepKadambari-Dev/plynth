@@ -2,6 +2,7 @@
 
 #include "DataValidationSettings.h"
 #include "MaterialEditingLibrary.h"
+#include "Engine/Blueprint.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "MaterialShared.h"
 #include "Dom/JsonObject.h"
@@ -265,6 +266,7 @@ FString UPlynthLinkLibrary::ReleaseMemory(const FString& ContentFolder)
 	FinishCompiles();
 	const FString Root = ContentFolder.EndsWith(TEXT("/")) ? ContentFolder : ContentFolder + TEXT("/");
 	TArray<UPackage*> Packages;
+	TArray<UPackage*> Holders;
 	for (TObjectIterator<UPackage> It; It; ++It)
 	{
 		UPackage* Package = *It;
@@ -272,11 +274,16 @@ FString UPlynthLinkLibrary::ReleaseMemory(const FString& ContentFolder)
 		{
 			continue;
 		}
-		// Meshes and textures hold nearly all of the memory. Blueprints, materials and levels are left alone.
+		// Meshes and textures hold nearly all of the memory, and a building's Blueprint and the material instances keep
+		// them loaded, so those go too when nothing uses them. Levels and the master material are left alone.
 		const UObject* Asset = Package->FindAssetInPackage();
 		if (Asset && (Asset->IsA<UStaticMesh>() || Asset->IsA<UTexture>()))
 		{
 			Packages.Add(Package);
+		}
+		else if (Asset && (Asset->IsA<UBlueprint>() || Asset->IsA<UMaterialInstance>()))
+		{
+			Holders.Add(Package);
 		}
 	}
 	const int32 Loaded = Packages.Num();
@@ -285,7 +292,8 @@ FString UPlynthLinkLibrary::ReleaseMemory(const FString& ContentFolder)
 	{
 		Names.Add(Package->GetName());
 	}
-	FreeUnusedAssets(Packages);
+	Holders.Append(Packages);
+	FreeUnusedAssets(Holders);
 	int32 Left = 0;
 	for (const FString& Name : Names)
 	{

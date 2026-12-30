@@ -1,3 +1,4 @@
+import gc
 import json
 import os
 
@@ -79,6 +80,16 @@ def set_materials(mesh, changed):
     if library is None or not hasattr(library, "set_mesh_materials"):
         return False
     return bool(library.set_mesh_materials(mesh, [index for index, _ in changed], [material for _, material in changed]))
+
+
+# Frees the meshes, textures, Blueprints and material instances under a folder that nothing uses, and returns what the
+# plugin says about it, or an empty text without the plugin. Python lets go of what it still holds first.
+def release_memory(folder):
+    library = plugin_library()
+    if library is None or not hasattr(library, "release_memory"):
+        return ""
+    gc.collect()
+    return str(library.release_memory(folder))
 
 
 # So many meshes are held loaded at once by a step that goes through all of them.
