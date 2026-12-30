@@ -1,10 +1,9 @@
-Plynth 0.4.0 preview
+Plynth 0.7.0 alpha
 
 Plynth turns a 2D floor plan image into a game-ready 3D building. You load a
-plan, mark walls, rooms, openings and furniture, and press Build. Blender
-builds the result in the background and Plynth exports it as FBX with
-textures, ready for Unreal Engine. Everything the app does is also a command
-on the command line.
+plan, mark walls, rooms, openings and furniture, and press Build. Plynth
+builds the building itself and exports it as GLB with textures, or sends it to
+Unreal Engine. Everything the app does is also a command on the command line.
 
 This is an alpha for Windows 10 or 11, 64-bit.
 
@@ -17,7 +16,8 @@ Starting Plynth
   not, so use the full path, or add the cli folder to your PATH yourself.
 
 What you need
-  Blender, installed on its own. Plynth does not include it.
+  Blender, installed on its own, to import models and materials. Plynth does
+  not include it. Building and exporting need no Blender.
   Plynth was developed with Blender 5.2 LTS. The setup check accepts 4.2 or
   newer.
   The Microsoft Visual C++ runtime (x64). If Plynth does not start and

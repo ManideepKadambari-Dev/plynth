@@ -542,20 +542,35 @@ QWidget* HomeScreen::buildSide()
     return side;
 }
 
-// Shows that a project is opening: the other cards stop taking clicks and the clicked one says so. An empty folder ends it.
+// Shows that a project is opening: the clicked card says so. An empty folder ends it, and the cards go back to what
+// they said when the open failed or was cancelled.
 void HomeScreen::setOpening(const QString& folder)
 {
+    if (folder == opening_)
+        return;
+    opening_ = folder;
+    if (folder.isEmpty()) {
+        unsetCursor();
+        if (isVisible())
+            fillRecent();
+        return;
+    }
+    setCursor(Qt::BusyCursor);
+    markOpening();
+}
+
+// Writes "Opening..." on the card of the project that opens.
+void HomeScreen::markOpening()
+{
+    if (opening_.isEmpty())
+        return;
     for (QWidget* card : std::as_const(cards_)) {
-        const bool mine = !folder.isEmpty() && card->property("projectFolder").toString() == folder;
-        card->setEnabled(folder.isEmpty() || mine);
-        if (!mine)
+        if (card->property("projectFolder").toString() != opening_)
             continue;
-        const QList<QLabel*> labels = card->findChildren<QLabel*>();
-        if (labels.size() > 1)
-            labels.at(1)->setText(tr("Opening..."));
+        if (auto* when = card->findChild<QLabel*>(QStringLiteral("projectWhen")))
+            when->setText(tr("Opening..."));
         card->setCursor(Qt::BusyCursor);
     }
-    setCursor(folder.isEmpty() ? Qt::ArrowCursor : Qt::BusyCursor);
 }
 
 // Reads everything shown from the settings and the setup check.
@@ -860,6 +875,7 @@ void HomeScreen::fillRecent()
         ElideLabel* when = cardLabel(missing ? (unreachable ? tr("Folder not reachable") : tr("Folder not found"))
                                              : tr("Opened %1").arg(whenText(recent.lastOpened)),
                                      TextRole::Small, card);
+        when->setObjectName(QStringLiteral("projectWhen"));
         if (missing)
             Theme::setTone(when, Tone::Warning);
         texts->addWidget(when);
@@ -933,6 +949,7 @@ void HomeScreen::fillRecent()
     placeCards();
     for (QWidget* card : std::as_const(cards_))
         card->show();
+    markOpening();
     chainTabOrder();
 }
 

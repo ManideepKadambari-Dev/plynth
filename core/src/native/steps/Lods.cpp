@@ -19,6 +19,7 @@ namespace {
 constexpr int kLodsOrder = 100;
 constexpr std::size_t kMinTriangles = 60;
 constexpr double kMinGain = 0.85;
+constexpr std::size_t kPlainMinTriangles = 200;
 constexpr float kTargetError = 0.1f;
 
 // The share of triangles each LOD keeps, nearest first: a mesh under 60 triangles gets none, up to 500 one, up to
@@ -36,6 +37,14 @@ std::vector<double> lodRatios(std::size_t triangles, int limit) {
         ratios.resize(static_cast<std::size_t>(limit));
     }
     return ratios;
+}
+
+// The share of triangles each level of a plain export keeps: a half and a quarter from 200 triangles on.
+std::vector<double> plainRatios(std::size_t triangles) {
+    if (triangles < kPlainMinTriangles) {
+        return {};
+    }
+    return {0.5, 0.25};
 }
 
 struct Result {
@@ -132,13 +141,14 @@ Result makeLevels(const NativeScene& scene, const SceneMaterials& shown, std::si
         result.mixed = true;
         return result;
     }
-    const bool wants = kind == "translucent" || !shaping.nanite;
-    if (!wants || shaping.lodCount <= 0) {
+    const bool wants = shaping.plainLods ? kind != "translucent" && kinds.count("decal") == 0
+                                         : (kind == "translucent" || !shaping.nanite) && shaping.lodCount > 0;
+    if (!wants) {
         return result;
     }
     std::size_t previous = total;
     result.entry.triangles.push_back(static_cast<long long>(total));
-    for (double ratio : lodRatios(total, shaping.lodCount)) {
+    for (double ratio : shaping.plainLods ? plainRatios(total) : lodRatios(total, shaping.lodCount)) {
         NativeLod lod = simplified(mesh, ratio);
         const std::size_t count = lod.indices.size() / 3;
         if (count == 0 || static_cast<double>(count) > static_cast<double>(previous) * kMinGain) {

@@ -53,6 +53,8 @@ add_executable(plynth WIN32
     src/canvas/OverlayBuilder.h
     src/canvas/OverlayBuilder.cpp
     src/canvas/OverlayOpenings.cpp
+    src/canvas/OverlayCut.h
+    src/canvas/OverlayCut.cpp
     src/canvas/PlanCanvas.h
     src/canvas/PlanCanvas.cpp
     src/detection/DetectionRunner.h
@@ -106,6 +108,7 @@ add_executable(plynth WIN32
     src/document/FloorFocus.cpp
     src/document/Selection.h
     src/document/Selection.cpp
+    src/document/FileStamp.h
     src/document/DocumentBridge.h
     src/document/DocumentBridge.cpp
     src/document/ProjectWatcher.h
@@ -357,6 +360,8 @@ add_executable(plynth WIN32
     src/window/WindowWork.h
     src/window/WindowWork.cpp
     src/window/WorkerThreads.h
+    src/window/OpenGuard.h
+    src/window/OpenGuard.cpp
     src/window/TaskStrip.h
     src/window/TaskStrip.cpp
     src/window/TopBar.h

@@ -7,9 +7,13 @@
 #include "plynth/core/Library.h"
 #include "plynth/core/PartSlots.h"
 #include "plynth/core/Project.h"
+#include "plynth/core/native/NativeBudget.h"
 #include "plynth/core/native/NativeKit.h"
 #include "plynth/core/native/NativeMesh.h"
 #include "plynth/core/native/LinkBundle.h"
+#include "plynth/core/native/NativeOpenings.h"
+
+#include "FarBake.h"
 
 #include <array>
 #include <filesystem>
@@ -24,6 +28,9 @@ namespace plynth::nativeexport {
 
 struct State {
     bool link = false;                      // an engine link's output folder, not a plain export
+    bool write = true;                      // false for a run that only checks: no picture is made
+    ExportBudget budget;                    // the project's budget, for the texture size limits
+    ExportShaping shaping;                  // what the engine link asks of the meshes, with the project's quality target
     bool embedTextures = false;
     bool lods = false;
     bool packOrm = false;                   // occlusion, roughness and metallic maps of a material in one image
@@ -48,11 +55,13 @@ struct State {
     NativeKitOptions kitOptions;
     std::string projectName;
     const Project* built = nullptr;         // the project with the plan of the last build, for the part slots; null when unknown
-    int maxMeshSlots = 0;                   // no mesh gets more slots than this; 0 for no limit
 
     // Results.
     std::vector<UsedPartSlot> partSlots;    // the slots of single wall faces and parts
     std::vector<PartSlot> partInfo;         // what each of them stands for
+    std::vector<std::string> notes;         // plain sentences for the report, such as a picture that could not be read
+    std::map<std::string, NativeTextureSource> textureSources; // texture hash to what a size limit found, only with a limit set
+    std::map<std::string, std::string> partKindOfMaterial; // material key to the kind of part its pictures stream as
     long long hiddenFaces = 0;              // faces nobody can see that went, for every placement
     long long hiddenTriangles = 0;          // their triangles
     std::vector<std::array<Float3, 3>> hiddenWalls; // the ones that went from walls, in the world
@@ -60,6 +69,9 @@ struct State {
     std::vector<std::string> emptyGroups;
     std::map<std::string, std::string> textureFile; // texture hash to its file inside the export folder, "Textures/x.png"
     int textureCount = 0;
+    std::vector<NativeMaterial> glbMaterials; // plain export: the scene's materials with the pictures a GLB holds, in the same order
+    std::optional<ExportFarOutput> plainFar; // plain export: the far version's own file, <Stem>_Far.glb
+    bool picturesBeside = false;            // plain export: the pictures of a file were too big to go inside it
     std::filesystem::path linkBundleFile;   // final place of <Stem>_link.json
     std::string partsFileName;             // <Stem>_parts.json when the building places library assets, else empty
     long long partsPlacements = 0;
@@ -77,6 +89,9 @@ struct State {
     int packedOrm = 0;                      // materials whose maps were packed into one ORM image
     long long ormSavedBytes = 0;            // texture memory the packed images save in an engine
     Json sheets = Json::object();           // what the atlas, trim sheets and baked wear did, by "atlas", "trim_sheet", "bake_wear"
+    std::optional<ExportFarOutput> farOutput; // link: the far version with its picture, when one was made
+    std::optional<nativefar::RoomTable> windowRooms; // link: the rooms the windows light, found before the kit takes the floors
+    NativeOpeningsGlass openingsGlass;      // link: the still copies of the leaves whose glass is in the building's glass mesh
     int meshesWritten = 0;
     int meshesKept = 0;
     bool kitWritten = false;                // the kit is in the scene and its layout is in staging

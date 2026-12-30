@@ -64,10 +64,14 @@ struct NativeMesh {
     std::vector<Float3> positions;
     std::vector<Float3> normals;          // one per position
     std::vector<Float4> tangents;         // one per position, w the handedness; empty when not made
-    // The baked wear layer "Plynth_Shape" (the bake wear option), written as COLOR_0: red occlusion, green edge, blue
-    // thickness, alpha 1. One per position; empty for a mesh that has none.
+    // The baked wear layer "Plynth_Shape" (the bake wear option): red occlusion, green edge, blue thickness, alpha 1.
+    // One per position; empty for a mesh that has none.
     std::vector<Float4> colours;
-    // uvs[0] the material UVs (metres over the tile size); uvs[1] the lightmap UVs, only with baked lighting.
+    // The painted weathering layer "Plynth_Weathering" (LookSettings.h): red dirt, green streaks, blue edge wear, alpha
+    // 1. One per position; empty for a mesh that has none. GlbWriter.h says how a file carries the two layers.
+    std::vector<Float4> weathering;
+    // uvs[0] the material UVs (metres over the tile size); uvs[1] the lightmap UVs, only with baked lighting. The glass mesh
+    // of a building sent to an engine has the marks of its panes in uvs[1] and uvs[2] instead (steps/BuildingGlass.h).
     std::vector<std::vector<Float2>> uvs;
     std::vector<std::uint32_t> indices;   // triangles, anticlockwise seen from outside
     std::vector<NativeSubmesh> submeshes; // cover indices with no gap, in slot order of first use
@@ -87,7 +91,8 @@ struct NativeMesh {
 
 // The SHA-1 of a mesh's data, so equal meshes get equal hashes on every machine: the counts, then positions,
 // normals, tangents, each UV set, indices, each submesh (first, count, slot bytes), each LOD, the collision kind and
-// hulls, all little endian, in that order. The name does not count, so two equal parts share one hash.
+// hulls, then the colour layers a mesh has, all little endian, in that order. The name does not count, so two equal
+// parts share one hash.
 std::string meshContentHash(const NativeMesh& mesh);
 
 // Works out the bounds and the hash.

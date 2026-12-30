@@ -31,7 +31,7 @@ struct NativeLodReport {
 };
 
 // Adds NativeMesh::lods to the meshes that want them (see-through ones, and with nanite false every mesh except the
-// mixed ones). Rebuilds the mesh hashes. Runs on all cores.
+// mixed ones; with plainLods every solid mesh of 200 triangles or more). Rebuilds the mesh hashes. Runs on all cores.
 NativeLodReport makeNativeLods(NativeScene& scene, const NativeExportShaping& shaping, unsigned threads = 0);
 
 // Makes the far version: the shell and the doors and windows from outside (no interior pieces), each opening closed

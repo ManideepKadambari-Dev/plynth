@@ -41,6 +41,8 @@ NativeMesh partOf(const NativeMesh& mesh, const std::vector<std::size_t>& chosen
         out.positions.push_back(mesh.positions[old]);
         if (!mesh.normals.empty()) out.normals.push_back(mesh.normals[old]);
         if (!mesh.tangents.empty()) out.tangents.push_back(mesh.tangents[old]);
+        if (!mesh.colours.empty()) out.colours.push_back(mesh.colours[old]);
+        if (!mesh.weathering.empty()) out.weathering.push_back(mesh.weathering[old]);
     }
     for (const std::vector<Float2>& set : mesh.uvs) {
         std::vector<Float2> uv;

@@ -80,6 +80,8 @@ foreach ($b in $binaries) {
         $output = & dumpbin /nologo /dependents $b.FullName
         $debug = @($output | Where-Object { $script:DebugRuntimeNames -contains $_.Trim().ToLowerInvariant() })
         if ($debug.Count -gt 0) { Add-Problem "$relative is a Debug build: it imports $($debug[0].Trim())" }
+        $text = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($b.FullName))
+        if ($text -match '[A-Za-z]:\\(Users|Projects)\\') { Add-Problem "$relative names a folder of the PC that built it" }
         continue
     }
     $output = & dumpbin /nologo /dependents $b.FullName

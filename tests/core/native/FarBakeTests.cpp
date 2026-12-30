@@ -18,6 +18,7 @@
 #include <opencv2/imgproc.hpp>
 #include <ufbx.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
@@ -363,9 +364,23 @@ TEST_CASE("the far step of a link writes the pictures and lists them as the far 
     CHECK(read.cols == 128);
     CHECK(read.rows == 128);
     CHECK(context.scene.meshes[context.scene.instances.back().mesh].submeshes[0].slot == "Test_Far");
+    // The report and the job of the send name the far version by its bundle and its picture.
+    REQUIRE(state.farOutput);
+    CHECK(state.farOutput->file == "Test_link.json");
+    CHECK(state.farOutput->texture == "Test_Far_BaseColor.png");
+    CHECK(state.farOutput->textureSize == 128);
+    CHECK(state.farOutput->distance == context.shaping.farBudget.distance);
+    CHECK(state.farOutput->sourceTriangles == 14); // twelve of the box and two of the pane
+    CHECK(state.farOutput->triangles == meshTriangles(context.scene.meshes[context.scene.instances.back().mesh]));
+    // The engine side makes the far material from the pictures, so the bundle lists neither.
+    const LinkBundleMade made = makeLinkBundle(context.scene, root / "out", nullptr, {}, LinkBundleSettings{});
+    REQUIRE(made.status.ok());
+    CHECK(made.bundle.textures.empty());
+    for (const LinkBundleMaterial& m : made.bundle.materials) CHECK(m.key != "Test_Far");
+    CHECK(std::any_of(made.bundle.meshes.begin(), made.bundle.meshes.end(), [](const LinkBundleMesh& m) { return m.asset == "SM_Test_Far"; }));
 }
 
-TEST_CASE("a plain export keeps the far mesh as it was, with no picture") {
+TEST_CASE("a plain export writes the far version into a file of its own and leaves the building without it") {
     nativeexport::State state;
     state.link = false;
     state.staging = scratch("plain");
@@ -378,8 +393,36 @@ TEST_CASE("a plain export keeps the far mesh as it was, with no picture") {
     for (const NativeStep* step : nativeSteps(NativePhase::Export)) {
         if (step->id() == "far_proxy") REQUIRE(step->run(context).ok());
     }
-    CHECK_FALSE(fs::exists(state.staging / "Textures"));
-    CHECK(context.scene.instances.back().kind == "far");
+    CHECK(context.scene.instances.size() == 2);
+    CHECK(context.scene.meshes.size() == 2);
+    CHECK(context.scene.materials.size() == 2);
+    CHECK(fs::exists(state.staging / "Textures" / "Test_Far_BaseColor.png"));
+    CHECK(fs::exists(state.staging / "Textures" / "Test_Far_Glow.png"));
+    REQUIRE(state.plainFar.has_value());
+    CHECK(state.plainFar->file == "Test_Far.glb");
+    CHECK(state.plainFar->texture == "Test_Far_BaseColor.png");
+    CHECK(state.plainFar->textureSize == 128);
+    // The box has 12 triangles and the glass 2.
+    CHECK(state.plainFar->sourceTriangles == 14);
+    CHECK(state.plainFar->triangles > 0);
+    GlbReadOptions options;
+    options.imageFolder = state.staging / "read";
+    const GlbRead read = readGlb(state.staging / "Test_Far.glb", options);
+    REQUIRE(read.status.ok());
+    REQUIRE(read.scene.meshes.size() == 1);
+    CHECK(read.scene.meshes[0].name == "Test_Far");
+    REQUIRE(read.scene.materials.size() == 1);
+    REQUIRE(read.scene.materials[0].textures.size() == 1);
+    CHECK(read.scene.materials[0].textures[0].width == 128);
+
+    // A run that only checks bakes nothing.
+    nativeexport::State check;
+    check.staging = scratch("plain_check");
+    check.write = false;
+    const nativeexport::Scope checking(check);
+    REQUIRE(test::runStep("far_proxy", context, NativePhase::Export).ok());
+    CHECK_FALSE(check.plainFar.has_value());
+    CHECK(context.scene.instances.size() == 2);
 }
 
 // A timing run on a built project, hidden from the normal run: PLYNTH_FAR_PERF_GLB is its build/building.glb, the

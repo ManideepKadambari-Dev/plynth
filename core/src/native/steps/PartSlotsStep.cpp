@@ -14,7 +14,7 @@ namespace plynth {
 
 namespace {
 
-constexpr int kPartSlotsOrder = 790;
+constexpr int kPartSlotsOrder = 251; // after the kit is in, before a send joins the parts and the shell
 
 // True for an object whose slots are the building's own.
 bool takesPartSlots(const NativeInstance& instance)
@@ -88,109 +88,6 @@ std::string mostShown(const std::map<std::string, double>& areaOfSlot)
         }
     }
     return best;
-}
-
-// One piece of a mesh: some of its slots at every level, with only the points they use.
-NativeMesh pieceOf(const NativeMesh& mesh, const std::set<std::string>& slots)
-{
-    NativeMesh out;
-    out.translucent = mesh.translucent;
-    std::vector<std::uint32_t> moved(mesh.positions.size(), 0xffffffffu);
-    std::vector<std::uint32_t> order;
-    const auto take = [&](const std::vector<std::uint32_t>& indices, const std::vector<NativeSubmesh>& submeshes, std::vector<std::uint32_t>& outIndices,
-                          std::vector<NativeSubmesh>& outSubmeshes) {
-        for (const NativeSubmesh& sub : submeshes) {
-            if (slots.count(sub.slot) == 0) continue;
-            outSubmeshes.push_back({static_cast<std::uint32_t>(outIndices.size()), sub.indexCount, sub.slot});
-            for (std::uint32_t i = sub.firstIndex; i < sub.firstIndex + sub.indexCount; ++i) {
-                std::uint32_t& to = moved[indices[i]];
-                if (to == 0xffffffffu) {
-                    to = static_cast<std::uint32_t>(order.size());
-                    order.push_back(indices[i]);
-                }
-                outIndices.push_back(to);
-            }
-        }
-    };
-    take(mesh.indices, mesh.submeshes, out.indices, out.submeshes);
-    for (const NativeLod& lod : mesh.lods) {
-        NativeLod level;
-        level.error = lod.error;
-        take(lod.indices, lod.submeshes, level.indices, level.submeshes);
-        if (!level.indices.empty()) out.lods.push_back(std::move(level));
-    }
-    const auto copy = [&](const auto& from, auto& to) {
-        if (from.size() != mesh.positions.size()) return;
-        for (const std::uint32_t old : order) to.push_back(from[old]);
-    };
-    copy(mesh.positions, out.positions);
-    copy(mesh.normals, out.normals);
-    copy(mesh.tangents, out.tangents);
-    copy(mesh.colours, out.colours);
-    out.uvs.resize(mesh.uvs.size());
-    for (std::size_t set = 0; set < mesh.uvs.size(); ++set) copy(mesh.uvs[set], out.uvs[set]);
-    return out;
-}
-
-// Cuts every mesh of the building with more slots than the limit into several, each with its share of the collision, since
-// an engine draws no mesh with more materials than its limit.
-void limitSlots(NativeScene& scene, std::size_t limit)
-{
-    const std::size_t meshes = scene.meshes.size();
-    std::vector<std::vector<std::size_t>> users(meshes);
-    for (std::size_t i = 0; i < scene.instances.size(); ++i) {
-        if (scene.instances[i].mesh < meshes) users[scene.instances[i].mesh].push_back(i);
-    }
-    for (std::size_t m = 0; m < meshes; ++m) {
-        if (users[m].empty() || scene.meshes[m].submeshes.size() <= limit) continue;
-        const bool kept = std::any_of(users[m].begin(), users[m].end(), [&](std::size_t i) {
-            const NativeInstance& instance = scene.instances[i];
-            return instance.library || instance.opening || instance.kind == "kit";
-        });
-        if (kept) continue;
-        const NativeMesh whole = scene.meshes[m];
-        const std::size_t count = (whole.submeshes.size() + limit - 1) / limit;
-        std::vector<std::size_t> pieces;
-        std::vector<std::vector<std::size_t>> taken(count);
-        for (std::size_t p = 0; p < count; ++p) {
-            std::set<std::string> slots;
-            for (std::size_t s = p * limit; s < std::min(whole.submeshes.size(), (p + 1) * limit); ++s) {
-                slots.insert(whole.submeshes[s].slot);
-                taken[p].push_back(s);
-            }
-            NativeMesh piece = pieceOf(whole, slots);
-            piece.name = p == 0 ? whole.name : whole.name + "_" + std::to_string(p + 1);
-            piece.collision = whole.collision;
-            for (std::size_t h = 0; h < whole.hulls.size(); ++h) {
-                if (h % count == p || (whole.hulls.size() < count && h == 0 && p >= whole.hulls.size())) piece.hulls.push_back(whole.hulls[h]);
-            }
-            setMeshHash(piece);
-            if (p == 0) {
-                scene.meshes[m] = std::move(piece);
-                pieces.push_back(m);
-            } else {
-                pieces.push_back(scene.meshes.size());
-                scene.meshes.push_back(std::move(piece));
-            }
-        }
-        for (const std::size_t i : users[m]) {
-            const std::vector<std::string> materials = scene.instances[i].materials;
-            for (std::size_t p = 0; p < count; ++p) {
-                std::vector<std::string> own;
-                for (const std::size_t s : taken[p]) own.push_back(s < materials.size() ? materials[s] : std::string());
-                if (materials.empty()) own.clear();
-                if (p == 0) {
-                    scene.instances[i].materials = std::move(own);
-                    continue;
-                }
-                NativeInstance twin = scene.instances[i];
-                twin.mesh = pieces[p];
-                twin.object += "_" + std::to_string(p + 1);
-                twin.materials = std::move(own);
-                scene.instances.push_back(std::move(twin));
-            }
-        }
-    }
 }
 
 }
@@ -353,14 +250,12 @@ NativePartSlotsMade namePartSlots(NativeScene& scene, const Project& built, cons
         }
         std::sort(made.used.begin(), made.used.end(), [](const UsedPartSlot& a, const UsedPartSlot& b) { return a.name < b.name; });
     }
-    if (options.maxMeshSlots > 0) limitSlots(scene, static_cast<std::size_t>(options.maxMeshSlots));
     return made;
 }
 
 namespace {
 
-// Gives every wall face and building part a slot of its own once every other step is done with the shared ones. Without the
-// plan of the build the slots stay shared.
+// Gives every wall face and building part a slot of its own. Without the plan of the build the slots stay shared.
 class PartSlotsStep final : public NativeStep {
 public:
     std::string_view id() const override { return "part_slots"; }
@@ -373,7 +268,6 @@ public:
         if (!state || !state->built) return {};
         NativePartSlotOptions options;
         options.ownMeshes = !state->link;
-        options.maxMeshSlots = state->maxMeshSlots;
         NativePartSlotsMade made = namePartSlots(context.scene, *state->built, options);
         state->partSlots = std::move(made.used);
         state->partInfo = std::move(made.info);

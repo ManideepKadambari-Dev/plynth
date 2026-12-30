@@ -107,7 +107,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "format": { "description": "The file format by its id: fbx or glb. Engine links always send FBX.", "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "default": "fbx" },
+        "format": { "description": "The file format by its id: glb. A saved fbx from an older version reads as glb. An engine link sends its own bundle, whatever is saved here.", "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "default": "fbx" },
         "embed_textures": { "description": "Put the textures inside the file, with no Textures folder. Ignored for a format that always holds its textures (glb).", "type": "boolean", "default": false },
         "lods": { "description": "Write simpler distance versions of the meshes that are worth it into the file as an LOD group, for engines that do not draw with Nanite. On unless the file says false; a file that never set it writes them. Left out when true.", "type": "boolean", "default": true }
       },

@@ -97,6 +97,28 @@ TEST_CASE("with Nanite on solid meshes get none and with it off they do") {
     CHECK(makeNativeLods(solid, shaping).levels == 1);
 }
 
+TEST_CASE("a plain export gives solid meshes a half and a quarter version with Nanite on, and glass none") {
+    NativeExportShaping shaping;
+    shaping.lods = true;
+    shaping.plainLods = true;
+    REQUIRE(shaping.nanite);
+    NativeScene solid = sceneOf(grid(30, "Wall"), "walls", false);
+    REQUIRE(meshTriangles(solid.meshes[0]) == 1800);
+    CHECK(makeNativeLods(solid, shaping).meshes == 1);
+    REQUIRE_FALSE(solid.meshes[0].lods.empty());
+    CHECK(solid.meshes[0].lods.size() <= 2);
+    CHECK(solid.meshes[0].lods[0].indices.size() / 3 <= 1800 * 85 / 100);
+    CHECK(solid.meshes[0].indices.size() / 3 == 1800);
+
+    // 9 by 9 squares are 162 triangles, under the 200 a version is worth.
+    NativeScene small = sceneOf(grid(9, "Wall"), "walls", false);
+    CHECK(makeNativeLods(small, shaping).meshes == 0);
+    NativeScene glass = sceneOf(grid(30, "Glass"), "window", true);
+    CHECK(makeNativeLods(glass, shaping).meshes == 0);
+    NativeScene decal = sceneOf(grid(30, "Stain"), "decal", false);
+    CHECK(makeNativeLods(decal, shaping).meshes == 0);
+}
+
 TEST_CASE("a mesh with see-through and solid faces is left alone") {
     NativeMesh mesh = grid(20, "Glass");
     NativeMesh wall = grid(20, "Wall");

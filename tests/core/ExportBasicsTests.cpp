@@ -92,7 +92,7 @@ TEST_CASE("the single and grouped exporters are registered", "[core][export]") {
     plynth::test::requireOk(single->groups(project, groups));
     REQUIRE(groups.size() == 1);
     REQUIRE(groups[0].id == "building");
-    REQUIRE(groups[0].file == "My_Flat_2.fbx");
+    REQUIRE(groups[0].file == "My_Flat_2.glb");
     REQUIRE(groups[0].members.empty());
 
     bool found = false;

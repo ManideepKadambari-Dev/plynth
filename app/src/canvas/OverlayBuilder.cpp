@@ -39,6 +39,7 @@
 #include <cmath>
 #include <filesystem>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <limits>
 #include <numbers>
@@ -53,6 +54,31 @@ QString fromCore(const std::string& text)
 {
     return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
 }
+
+// Remembers every room shape of a plan while its overlay is made, because the stairs, the double height rooms, the
+// room labels and the item checks all ask for the same rooms. The plan must not change meanwhile.
+class PlanRoomShapes {
+public:
+    explicit PlanRoomShapes(const plynth::Plan& plan)
+    {
+        scopes_.reserve(plan.floors.size());
+        for (const plynth::Floor& floor : plan.floors)
+            scopes_.push_back(std::make_unique<plynth::RoomShapeScope>(floor));
+    }
+
+    // Scopes are nested, so the last one opened closes first.
+    ~PlanRoomShapes()
+    {
+        while (!scopes_.empty())
+            scopes_.pop_back();
+    }
+
+    PlanRoomShapes(const PlanRoomShapes&) = delete;
+    PlanRoomShapes& operator=(const PlanRoomShapes&) = delete;
+
+private:
+    std::vector<std::unique_ptr<plynth::RoomShapeScope>> scopes_;
+};
 
 // A closed outline in metres as a polygon in image pixels.
 QPolygonF toPolygon(const std::vector<plynth::Vec2>& ring, double ppm)
@@ -250,7 +276,9 @@ OverlayRoof makeOverlayRoof(const plynth::RoofArea& roof, double ppm)
     return out;
 }
 
-// Turns every canopy of the floor into its outline, label and tip in image pixels, with the posts that hold it up
+static OverlayColumn makeOverlayColumn(const plynth::Column& column, double ppm);
+
+// Turns every canopy of the floor into its outline, label and tip in image pixels, with the columns that hold it up
 // (canopyPosts) shown as its posts.
 void addOverlayCanopies(OverlayData& overlay, const plynth::Floor& floor, double ppm)
 {
@@ -276,14 +304,12 @@ void addOverlayCanopies(OverlayData& overlay, const plynth::Floor& floor, double
                         .arg(entry.id, roof)
                         .arg(canopy.height, 0, 'f', 2);
         for (const plynth::Id& postId : plynth::canopyPosts(floor, canopy)) {
-            const plynth::Item* found = plynth::findItem(floor, postId);
-            if (found == nullptr)
+            const plynth::Column* column = plynth::findColumn(floor, postId);
+            if (column == nullptr)
                 continue;
-            const plynth::Item& item = *found;
-            QPolygonF post;
-            for (const plynth::Vec2& corner : plynth::itemFootprint(item).corners)
-                post << QPointF(corner.x * ppm, corner.y * ppm);
-            entry.posts.append(post);
+            const QPolygonF post = makeOverlayColumn(*column, ppm).outline;
+            if (!post.isEmpty())
+                entry.posts.append(post);
         }
         overlay.canopies.append(entry);
     }
@@ -644,6 +670,7 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
         return overlay;
     const double ppm = *viewScale;
     const plynth::Floor& floor = *shown;
+    const PlanRoomShapes roomShapes(plan);
     if (!floor.image.has_value()) {
         overlay.blankSheet = true;
         overlay.blankSheetRect = blankSheetRect(plan, ppm);

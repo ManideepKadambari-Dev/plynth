@@ -39,6 +39,12 @@ namespace plynth {
 inline constexpr std::string_view kPlynthGlbFormat = "plynth-glb";
 inline constexpr int kPlynthGlbVersion = 1;
 
+// The colour layers of a mesh (NativeMesh.h) as vertex attributes of our own, each a float VEC4. A glTF viewer multiplies
+// the base colour by COLOR_0, so a mask in there would tint the building; a name that starts with "_" is one glTF leaves
+// to the application, and Blender reads it as an attribute of the mesh.
+inline constexpr std::string_view kGlbShapeAttribute = "_PLYNTH_SHAPE";
+inline constexpr std::string_view kGlbWeatheringAttribute = "_PLYNTH_WEATHERING";
+
 struct GlbWriteOptions {
     bool embedTextures = true;      // images inside the file; false points at the files by relative URI
     bool extras = true;             // the Plynth extras above
@@ -60,7 +66,10 @@ GlbBytes writeGlbToMemory(const NativeScene& scene, const GlbWriteOptions& optio
 // Where one vertex stream of a mesh lies inside a GLB's binary chunk, so a reader that knows the layout (the Plynth
 // Link plugin) copies it without parsing glTF. Offsets count from the start of the file.
 struct GlbStream {
-    std::string name;               // "position", "normal", "tangent", "uv0", "uv1", "index", "hull_<n>", "lod<n>_index"
+    // "position", "normal", "tangent", "uv0", "uv1", "index", "hull_<n>", "lod<n>_index", "colour" and "shape". "colour"
+    // is what the engine takes as the mesh's vertex colours: the painted weathering when the mesh has it, else the baked
+    // wear. "shape" is the baked wear of a mesh that has both. In the two alpha is 0 on every point.
+    std::string name;
     std::uint64_t offset = 0;
     std::uint64_t length = 0;       // bytes
     std::uint32_t count = 0;        // elements

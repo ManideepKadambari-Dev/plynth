@@ -63,6 +63,33 @@ std::string chosenAdapterName()
     return chosenName;
 }
 
+long long graphicsMemoryBytes()
+{
+#ifdef Q_OS_WIN
+    using Microsoft::WRL::ComPtr;
+    bool named = false;
+    const int wanted = qEnvironmentVariableIntValue("QT_D3D_ADAPTER_INDEX", &named);
+    ComPtr<IDXGIFactory1> factory;
+    ComPtr<IDXGIAdapter1> adapter;
+    if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))) ||
+        FAILED(factory->EnumAdapters1(static_cast<UINT>(named && wanted >= 0 ? wanted : chosenIndex), &adapter)))
+        return 0;
+    DXGI_ADAPTER_DESC1 description{};
+    if (FAILED(adapter->GetDesc1(&description)) || (description.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0)
+        return 0;
+    long long bytes = static_cast<long long>(description.DedicatedVideoMemory);
+    ComPtr<IDXGIAdapter3> adapter3;
+    DXGI_QUERY_VIDEO_MEMORY_INFO allowed{};
+    if (SUCCEEDED(adapter.As(&adapter3)) &&
+        SUCCEEDED(adapter3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &allowed)) && allowed.Budget > 0 &&
+        static_cast<long long>(allowed.Budget) < bytes)
+        bytes = static_cast<long long>(allowed.Budget);
+    return bytes;
+#else
+    return 0;
+#endif
+}
+
 // Creates a Direct3D 11 device on the first graphics card and reads its name.
 plynth::GraphicsProbe probeGraphics()
 {

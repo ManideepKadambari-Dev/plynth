@@ -31,7 +31,7 @@ double round5(double value) { return std::round(value * 100000.0) / 100000.0; }
 }
 
 NativeOpeningsOutcome writeNativeOpenings(const NativeScene& scene, const LinkBundle& bundle, const std::filesystem::path& folder,
-                                          std::string_view stem)
+                                          std::string_view stem, const NativeOpeningsGlass& glass)
 {
     NativeOpeningsOutcome outcome;
     Json pieces = Json::array();
@@ -41,7 +41,7 @@ NativeOpeningsOutcome writeNativeOpenings(const NativeScene& scene, const LinkBu
         const LinkBundleMesh& built = bundle.meshes[inst.mesh];
         Json slots = Json::array();
         for (const NativeSubmesh& sub : mesh.submeshes) slots.push_back(sub.slot);
-        pieces.push_back(Json{{"mesh", built.asset},
+        Json piece = Json{{"mesh", built.asset},
                               {"opening", inst.opening->opening},
                               {"kind", inst.opening->door ? "door" : "window"},
                               {"part", inst.opening->door ? "leaf" : "sash"},
@@ -53,9 +53,21 @@ NativeOpeningsOutcome writeNativeOpenings(const NativeScene& scene, const LinkBu
                               {"triangles", static_cast<long long>(mesh.indices.size() / 3)},
                               {"hash", mesh.hash},
                               {"slots", std::move(slots)},
-                              {"collision", mesh.collision == AssemblyCollision::None ? "none" : "box"}});
+                              {"collision", mesh.collision == AssemblyCollision::None ? "none" : "box"}};
+        const auto still = glass.stillOf.find(inst.mesh);
+        if (still != glass.stillOf.end() && still->second < bundle.meshes.size() && still->second < scene.meshes.size()) {
+            const NativeMesh& copy = scene.meshes[still->second];
+            piece["still"] = Json{{"mesh", bundle.meshes[still->second].asset},
+                                  {"hash", copy.hash},
+                                  {"slots", meshSlotNames(copy)},
+                                  {"triangles", meshTriangles(copy)},
+                                  {"collision", copy.collision == AssemblyCollision::None ? "none" : "box"}};
+        } else if (glass.glassOnly.count(inst.mesh) != 0) {
+            piece["glass_only"] = true;
+        }
+        pieces.push_back(std::move(piece));
     }
-    if (pieces.empty()) return outcome;
+    if (pieces.empty() && glass.rooms.empty()) return outcome;
     std::sort(pieces.begin(), pieces.end(), [](const Json& a, const Json& b) { return a.at("mesh").get<std::string>() < b.at("mesh").get<std::string>(); });
     outcome.pieces = static_cast<int>(pieces.size());
     const std::string name = safeStem(stem);
@@ -63,10 +75,9 @@ NativeOpeningsOutcome writeNativeOpenings(const NativeScene& scene, const LinkBu
     json["format"] = std::string(kFormat);
     json["version"] = kVersion;
     json["unit"] = "m";
-    json["file"] = name + "_Openings.fbx";
     json["bundle"] = true;
     json["pieces"] = std::move(pieces);
-    json["rooms"] = Json::array();
+    json["rooms"] = glass.rooms;
     outcome.fileName = name + "_openings.json";
     const std::string text = json.dump(2, ' ', false, Json::error_handler_t::replace) + "\n";
     outcome.status = fileio::writeAtomic(folder / pathFromUtf8(outcome.fileName), text);

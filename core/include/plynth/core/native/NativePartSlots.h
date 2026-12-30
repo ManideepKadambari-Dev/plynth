@@ -20,8 +20,6 @@ struct NativePartSlotOptions {
     // A mesh several objects share, such as two equal windows, becomes one mesh for each, so every part has its own slots. Off
     // for an engine link, where the shared mesh is drawn as instances: it keeps the shared slots.
     bool ownMeshes = true;
-    // No mesh gets more slots than this: one with more is cut into several. 0 for no limit.
-    int maxMeshSlots = 0;
 };
 
 struct NativePartSlotsMade {

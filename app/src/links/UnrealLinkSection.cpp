@@ -527,7 +527,7 @@ void UnrealLinkSection::addSwitches()
     column_->addWidget(addBox(this, tr("Send as modular kit"), options_.kit,
                               tr("On: every unique wall, corner and opening piece is sent once, with collision, and a "
                                  "layout file saying where each goes, as well as the building. Off: the building only. "
-                                 "FBX and glTF exports always write the full building"),
+                                 "A plain GLB export always writes the full building"),
                               [this](bool on) { setKitEnabled(on); }));
     addLine(tr("Wall, corner and opening pieces to build with in the engine. They need a library folder."), Tone::Neutral,
             TextRole::Small, tr("What the modular kit is"));

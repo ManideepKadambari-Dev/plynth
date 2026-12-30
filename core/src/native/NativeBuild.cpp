@@ -34,7 +34,8 @@ long long heldBytes(const NativeBuildContext& context)
 {
     const auto meshBytes = [](const NativeMesh& m) {
         long long total = static_cast<long long>(m.positions.size() * sizeof(Float3) + m.normals.size() * sizeof(Float3) +
-                                                 m.tangents.size() * sizeof(Float4) + m.indices.size() * sizeof(std::uint32_t));
+                                                 m.tangents.size() * sizeof(Float4) + m.indices.size() * sizeof(std::uint32_t) +
+                                                 (m.colours.size() + m.weathering.size()) * sizeof(Float4));
         for (const auto& set : m.uvs) total += static_cast<long long>(set.size() * sizeof(Float2));
         for (const NativeLod& lod : m.lods) total += static_cast<long long>(lod.indices.size() * sizeof(std::uint32_t));
         return total;

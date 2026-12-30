@@ -71,9 +71,7 @@ std::vector<Id> canopyPosts(const Floor& floor, const Canopy& canopy)
         }
         return winding > 0;
     };
-    for (const Item& item : floor.items) {
-        if (isGeneratorItem(item) && reaches(item.x, item.y)) out.push_back(item.id);
-    }
+
     for (const Column& column : floor.columns) {
         if (reaches(column.x, column.y)) out.push_back(column.id);
     }

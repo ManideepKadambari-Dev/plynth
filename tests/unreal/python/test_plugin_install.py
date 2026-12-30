@@ -82,6 +82,24 @@ class PluginInstallTests(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             plugin_install.install(self.root + "/src", "5.9.0", self.source)
 
+    # A built module keeps its length and the place of every text, and names no folder of the PC that built it.
+    def test_local_folders_are_taken_out_of_a_built_module(self):
+        with temp_folder() as folder:
+            module = os.path.join(folder, "module.dll")
+            engine = os.path.abspath(os.path.join(folder, "Some One", "UE_5.9"))
+            text = os.path.join(engine, "Engine", "Array.h").replace("/", "\\").encode("utf-8")
+            data = b"\x01\x02" + text + b"\0next\0"
+            with open(module, "wb") as handle:
+                handle.write(data)
+            self.assertEqual(plugin_install.remove_local_paths(module, [engine]), 1)
+            with open(module, "rb") as handle:
+                cleaned = handle.read()
+            self.assertEqual(len(cleaned), len(data))
+            self.assertTrue(cleaned.startswith(b"\x01\x02Engine\\Array.h\0"))
+            self.assertTrue(cleaned.endswith(b"\0next\0"))
+            self.assertNotIn(b"Some One", cleaned)
+            self.assertEqual(plugin_install.remove_local_paths(module, [engine]), 0)
+
     def test_main_usage(self):
         self.assertEqual(plugin_install.main([]), 2)
 

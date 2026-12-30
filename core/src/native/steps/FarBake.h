@@ -2,6 +2,7 @@
 
 #include "plynth/core/native/NativeFarBake.h"
 #include "plynth/core/native/NativeMesh.h"
+#include "plynth/core/native/NativeScene.h"
 
 #include <array>
 #include <cstdint>
@@ -55,6 +56,9 @@ struct RoomTable {
     std::vector<std::string> order;
 };
 RoomTable makeRoomTable(std::vector<Room> rooms);
+
+// The rooms of a building from the room floors of its scene, in world space.
+RoomTable roomTableOf(const NativeScene& scene);
 
 // The room index (1 and up, 0 for none) of a window from the middle of its bounds and its outward normal.
 int roomIndex(const RoomTable& table, P3 centre, P3 normal);

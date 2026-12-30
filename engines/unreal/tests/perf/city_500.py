@@ -552,7 +552,7 @@ def without_nanite_reason(component, mesh):
         return "library asset"
     if GLASS_NAME.search(name):
         return "building glass"
-    if FAR_TAG in tags or "/Meshes/Far/" in path:
+    if FAR_TAG in tags or "/Meshes/Far/" in path or path.split(".")[0].endswith("_Far"):
         return "far version"
     return "other"
 

@@ -1070,12 +1070,12 @@ TEST_CASE("a blocked export sends nothing and stores no target", "[core][link]")
 {
     LinkFixture f("link-blocked", 6935);
     f.openEditor("Cottage");
-    // A mesh with a name the naming rules refuse makes a check fail.
+    // A material slot with a name the naming rules refuse makes a check fail.
     const fs::path built = f.projectFolder / "build" / "building.glb";
     GlbRead read = readGlb(built);
     requireOk(read.status);
-    REQUIRE_FALSE(read.scene.meshes.empty());
-    read.scene.meshes[0].name = "Wall One";
+    REQUIRE_FALSE(read.scene.materials.empty());
+    read.scene.materials[0].slot = "Wall One";
     requireOk(writeGlb(read.scene, built));
 
     const EngineLinkReport report = runEngineLink(f.request);

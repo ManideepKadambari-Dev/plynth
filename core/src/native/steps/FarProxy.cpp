@@ -3,6 +3,7 @@
 
 #include "ExportState.h"
 #include "FarBake.h"
+#include "FarFile.h"
 #include "FillKit.h"
 #include "Sha1.h"
 #include "StepKit.h"
@@ -296,6 +297,10 @@ std::string farColourFileName(const std::string& stem) { return stem + "_Far_Bas
 
 std::string farGlowFileName(const std::string& stem) { return stem + "_Far_Glow.png"; }
 
+std::string farMaterialKey(const std::string& stem) { return stem + "_Far"; }
+
+nativefar::RoomTable nativefar::roomTableOf(const NativeScene& scene) { return roomsOf(scene); }
+
 long long makeNativeFarMesh(NativeScene& scene, const BuildPlan* plan, const NativeExportShaping& shaping) {
     return makeNativeFarMesh(scene, plan, shaping, nullptr);
 }
@@ -311,11 +316,13 @@ long long makeNativeFarMesh(NativeScene& scene, const BuildPlan* plan, const Nat
         }
     }
     double lowest = 1e300;
+    long long sourceTriangles = 0;
     for (const NativeInstance& instance : scene.instances) {
         if (!isSourceKind(instance.kind) || instance.interior || instance.mesh >= scene.meshes.size()) {
             continue;
         }
         const NativeMesh& mesh = scene.meshes[instance.mesh];
+        sourceTriangles += meshTriangles(mesh);
         const bool flip = determinant(instance.transform) < 0.0;
         const bool hasUv = !mesh.uvs.empty() && mesh.uvs[0].size() == mesh.positions.size();
         for (std::size_t submesh = 0; submesh < mesh.submeshes.size(); ++submesh) {
@@ -637,7 +644,8 @@ long long makeNativeFarMesh(NativeScene& scene, const BuildPlan* plan, const Nat
     bool unwrapped = false;
     if (bake != nullptr) {
         *bake = NativeFarBake{};
-        bake->material = shaping.stem + "_Far";
+        bake->material = farMaterialKey(shaping.stem);
+        bake->sourceTriangles = sourceTriangles;
         nativefar::BakeRequest request;
         std::vector<nativefar::SourceTri> sources;
         const double largest = gatherSources(far, scene, *bakeMaterials, far.hasUv, sources, request.marks);
@@ -743,15 +751,21 @@ public:
         }
         const BuildPlan* plan = context.input != nullptr ? context.input->plan : nullptr;
         nativeexport::State* state = nativeexport::g_state;
-        if (state == nullptr || !state->link || state->staging.empty()) {
+        if (state != nullptr && !state->link && !state->staging.empty()) return nativeexport::writeFarFile(context, *state);
+        if (state == nullptr || state->staging.empty()) {
             makeNativeFarMesh(context.scene, plan, shaping);
             return {};
         }
         // A send to an engine gets the baked picture and the window glow with the far mesh, written into the bundle's
         // Textures folder and listed as the far material's textures.
         NativeFarBake bake;
-        makeNativeFarMesh(context.scene, plan, shaping, &bake);
+        const std::size_t before = context.scene.instances.size();
+        const std::size_t meshesBefore = context.scene.meshes.size();
+        const long long triangles = makeNativeFarMesh(context.scene, plan, shaping, &bake);
         if (!bake.done) {
+            // Without its picture the engine cannot show the far version, so the send has none.
+            context.scene.instances.resize(before);
+            context.scene.meshes.resize(meshesBefore);
             if (!bake.warning.empty()) {
                 nativekit::report(context, "far_proxy", "far_bake_failed", BuildSeverity::Warning,
                                   "The far version has no baked picture: " + bake.warning + ".", {}, {});
@@ -801,6 +815,14 @@ public:
             }
         }
         if (!replaced) context.scene.materials.push_back(std::move(material));
+        ExportFarOutput output;
+        output.file = context.scene.building + std::string(kLinkBundleSuffix);
+        output.texture = colourName;
+        output.textureSize = bake.colour.size;
+        output.triangles = triangles;
+        output.sourceTriangles = bake.sourceTriangles;
+        output.distance = shaping.farBudget.distance;
+        state->farOutput = std::move(output);
         return {};
     }
 };

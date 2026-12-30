@@ -37,12 +37,17 @@ std::size_t SceneMaterials::ofSlot(std::string_view slot) const
     return found == bySlot_.end() ? kNone : found->second;
 }
 
-std::size_t SceneMaterials::ofInstance(const NativeInstance& instance, const NativeMesh& mesh, std::size_t submesh) const
+std::size_t SceneMaterials::of(const NativeInstance& instance, std::size_t submesh, std::string_view slot) const
 {
     if (submesh < instance.materials.size() && !instance.materials[submesh].empty()) {
         if (const std::size_t own = withKey(instance.materials[submesh]); own != kNone) return own;
     }
-    return submesh < mesh.submeshes.size() ? ofSlot(mesh.submeshes[submesh].slot) : kNone;
+    return ofSlot(slot);
+}
+
+std::size_t SceneMaterials::ofInstance(const NativeInstance& instance, const NativeMesh& mesh, std::size_t submesh) const
+{
+    return of(instance, submesh, submesh < mesh.submeshes.size() ? std::string_view(mesh.submeshes[submesh].slot) : std::string_view());
 }
 
 std::size_t SceneMaterials::ofMesh(std::size_t mesh, std::size_t submesh) const

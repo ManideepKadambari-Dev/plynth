@@ -4,6 +4,7 @@
 #include "../Fnv.h"
 #include "ConvertSupport.h"
 #include "GlbInternal.h"
+#include "steps/GlbPictures.h"
 
 #include "plynth/core/BlenderDownload.h"
 #include "plynth/core/ProjectFiles.h"
@@ -610,7 +611,7 @@ std::string chosenSlot(const LibraryAssetVariant& variant, const std::string& sl
     return listed(plain) ? plain : std::string();
 }
 
-// A library material as a surface of the building shows it: every map of its folder, blended when it has an opacity map and
+// A library material as a surface of the building shows it: every map of its folder, seen through as its opacity map says and
 // glowing with its own picture when it has one.
 NativeMaterial libraryLook(const fs::path& folder, const std::string& materialId, const MaterialInfo& info)
 {
@@ -627,15 +628,17 @@ NativeMaterial libraryLook(const fs::path& folder, const std::string& materialId
         m.textures.push_back(mapTexture(folder / pathFromUtf8(map.file), std::string(mapChannelName(channel))));
         return true;
     };
-    for (const MapChannel channel : allMapChannels()) {
-        if (add(channel) && channel == MapChannel::Opacity) m.alpha = NativeAlpha::Blend;
-    }
+    for (const MapChannel channel : allMapChannels()) add(channel);
     for (const MapChannel channel : extraMapChannels()) {
         if (add(channel) && channel == MapChannel::Emission) {
             m.emission = {1.0f, 1.0f, 1.0f};
             m.emissionStrength = static_cast<float>(info.maps.surface.emissionStrength);
         }
     }
+    const bool glass = info.materialClass == MaterialClass::Glass || materialMap(info.maps, MapChannel::Transmission).origin != MapOrigin::None;
+    nativeglb::setLibraryOpacity(m, glass);
+    // A cut-out on an asset is a thin card seen from both sides.
+    m.doubleSided = m.alpha == NativeAlpha::Mask;
     m.hash = glbi::materialHashOf(m);
     return m;
 }

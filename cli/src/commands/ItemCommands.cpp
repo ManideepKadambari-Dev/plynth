@@ -1415,7 +1415,7 @@ std::vector<CommandSpec> itemCommands() {
         addLibraryOption(sub, options->library);
         sub.add_option("asset", options->asset, "Id of the asset in the library. Not with --generator.")
             ->type_name("id");
-        sub.add_option("--generator", options->generator, "Id of a generator to place instead of an asset.")
+        sub.add_option("--generator", options->generator, "Id of a generator to place instead of an asset. A build leaves generator items out.")
             ->type_name("id");
         sub.add_option("--param", options->params,
                        "With --generator: a parameter value as id=value. Repeat for more. The rest keep their defaults.")

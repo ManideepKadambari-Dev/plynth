@@ -28,7 +28,7 @@ def lamp(name, room):
 def building():
     return [bp.spec("Shell_Glass", "mesh", "shell", mesh="/Game/Plynth/House/Meshes/SM_House_Glass", tags=[]),
             bp.spec("Shell_f1_Walls", "mesh", "shell", mesh="/Game/Plynth/House/Meshes/SM_House_f1_Walls", tags=[]),
-            bp.spec("FarVersion", "instanced", "shell", mesh="/Game/Plynth/House/Meshes/Far/SM_House_Far",
+            bp.spec("FarVersion", "instanced", "shell", mesh="/Game/Plynth/House/Meshes/SM_House_Far",
                     instances=[bp.transform()], far=True, tags=["Plynth.Far"]),
             lamp("Light_a", "r1"), lamp("Light_b", "r3"), lamp("Light_c", "Outside")]
 
@@ -79,6 +79,23 @@ class ApplyTests(unittest.TestCase):
         glass = [item for item in out if item["name"] == "Shell_Glass"][0]["values"]
         self.assertEqual(glass["custom_data"][:6], variation)
         self.assertEqual(len(glass["custom_data"]), parameters.ROOM_LAMPS_INDEX + 1)
+
+    # A glass mesh without the marks of its panes gets no room switch, so the material does not read its texture
+    # coordinates as a room or a lit value.
+    def test_unmarked_glass_gets_no_switch(self):
+        out, _ = room_lights.apply(building(), IDS, marked=lambda path: False)
+        by_name = dict((item["name"], item["values"]) for item in out)
+        self.assertNotIn("custom_data", by_name["Shell_Glass"])
+        self.assertNotIn(room_lights.GLASS_TAG, by_name["Shell_Glass"]["tags"])
+        self.assertIn("custom_data", by_name["FarVersion"])
+
+    # A building without rooms still tells the material that its glass has the marks, with no room lit.
+    def test_marked_glass_without_rooms(self):
+        out = room_lights.know_panes(building(), None, lambda path: path.endswith("SM_House_Glass"))
+        by_name = dict((item["name"], item["values"]) for item in out)
+        known = parameters.ROOM_KNOWN_INDEX
+        self.assertEqual(by_name["Shell_Glass"]["custom_data"][known:], [1.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+        self.assertEqual([name for name, values in by_name.items() if "custom_data" in values], ["Shell_Glass"])
 
     # Without rooms nothing changes, and the windows keep the lit share.
     def test_no_rooms(self):

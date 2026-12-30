@@ -53,8 +53,7 @@ def claim_built(ctx, names, translucent, flagged, counts):
         if counts is not None:
             counts[0 if built else 1] += 1
         ctx.claim(asset, path, "updated" if built else "unchanged", link_bundle.mesh_hash(ctx, name) if built else None)
-        if built:
-            mark_leaf_glass(ctx, asset, path)
+        mark_leaf_glass(ctx, asset, path)
         # A mesh the plugin found unchanged keeps the Nanite and collision settings an earlier send gave it.
         if built or not link_bundle.bundle_job(ctx.job):
             finish(ctx, asset, path, name in translucent, flagged)
@@ -63,11 +62,16 @@ def claim_built(ctx, names, translucent, flagged, counts):
         ctx.mesh_assets[name] = path
 
 
-# Tags a building glass mesh just imported with whether its export marks the leaves' panes in it (openings_near).
+# Tags a building glass mesh with whether this send's bundle marks the leaves' panes in it (openings_near), so the tag an
+# earlier version left on an unchanged mesh is put right too.
 def mark_leaf_glass(ctx, asset, path):
-    if asset is None or not near.GLASS_MESH.search(path.rsplit("/", 1)[-1]):
+    name = path.rsplit("/", 1)[-1]
+    if asset is None or not near.GLASS_MESH.search(name):
         return
-    ue.set_tag(asset, near.LEAF_MARKS_TAG, "1" if near.job_marks(ctx.job) else "0")
+    wanted = "1" if link_bundle.pane_marks(ctx, name) else "0"
+    if ue.get_tag(asset, near.LEAF_MARKS_TAG) != wanted:
+        ue.set_tag(asset, near.LEAF_MARKS_TAG, wanted)
+        ctx.touched(asset, path)
 
 
 # Sets Nanite and the collision complexity of one mesh, and marks it updated when that changed it. A mesh whose

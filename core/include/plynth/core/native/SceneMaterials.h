@@ -29,6 +29,7 @@ public:
     // Each answer is an index into NativeScene::materials, or kNone.
     std::size_t withKey(std::string_view key) const;
     std::size_t ofSlot(std::string_view slot) const;
+    std::size_t of(const NativeInstance& instance, std::size_t submesh, std::string_view slot) const;
     std::size_t ofInstance(const NativeInstance& instance, const NativeMesh& mesh, std::size_t submesh) const;
     // What the first instance that shows a mesh puts on a submesh; the slot's own material for a mesh nothing shows.
     std::size_t ofMesh(std::size_t mesh, std::size_t submesh) const;

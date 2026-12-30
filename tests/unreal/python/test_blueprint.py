@@ -600,6 +600,25 @@ class StepTests(unittest.TestCase):
         self.assertEqual(ctx.result.asset_action(CONTENT + "/BP_Square"), "unchanged")
         self.assertEqual(ctx.blueprint_plan["keep"], ["Shell_Square"])
 
+    # A component the user deleted comes back on the next send although nothing changed in the plan, and a send after
+    # that skips the comparison again.
+    def test_a_deleted_component_comes_back(self):
+        tags = {}
+        with mock.patch.object(ue, "set_tag", lambda asset, tag, value: tags.__setitem__((id(asset), tag), value)), \
+                mock.patch.object(ue, "get_tag", lambda asset, tag: tags.get((id(asset), tag), "")):
+            self.send(self.context())
+            made = self.blueprint()
+            self.assertTrue(tags[(id(made), step.TAG_PLAN)])
+            with mock.patch.object(step, "update", side_effect=AssertionError("nothing is missing")):
+                self.send(self.context())
+            made.handles = [handle for handle in made.handles if handle.name != "Shell_Square"]
+            before = len(self.compiled)
+            ctx = self.send(self.context())
+            self.assertIn("Shell_Square", self.names())
+            self.assertEqual([item["name"] for item in ctx.blueprint_plan["add"]], ["Shell_Square"])
+            self.assertEqual(len(self.compiled), before + 1)
+            self.assertEqual(ctx.result.asset_action(CONTENT + "/BP_Square"), "updated")
+
     # A changed mesh is written into the same template, the Blueprint object stays the same and is compiled again,
     # a component the user added is kept, and the placed copy stays.
     def test_update_in_place(self):

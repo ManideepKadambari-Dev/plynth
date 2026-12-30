@@ -5,6 +5,7 @@
 #include "../FileIo.h"
 #include "../Sha1.h"
 #include "GlbInternal.h"
+#include "SurfaceNumbers.h"
 #include "steps/ExportState.h"
 
 #include "plynth/core/Build.h"
@@ -20,11 +21,13 @@
 #include "plynth/core/catalog/BuildChoices.h"
 #include "plynth/core/native/NativeBudget.h"
 #include "plynth/core/native/NativeChecks.h"
+#include "plynth/core/native/NativeFarBake.h"
 #include "plynth/core/native/NativeKit.h"
 #include "plynth/core/native/NativeLods.h"
 #include "plynth/core/native/SceneMaterials.h"
 #include "plynth/core/ExportAssembly.h"
 #include "plynth/core/ExportMaterials.h"
+#include "plynth/core/IesProfiles.h"
 #include "plynth/core/JobProgress.h"
 #include "plynth/core/Exporter.h"
 #include "plynth/core/Process.h"
@@ -117,28 +120,43 @@ std::string keySafe(const std::string& text)
     return out.empty() ? std::string("Material") : out;
 }
 
+// The places of the materials the building's own meshes show, for a link: the glass of a library asset is a part of the
+// building's glass, so its material goes with the building.
+std::set<std::size_t> buildingLooks(const NativeScene& scene)
+{
+    std::set<std::size_t> out;
+    const SceneMaterials look(scene);
+    for (const NativeInstance& inst : scene.instances) {
+        if (inst.library || inst.mesh >= scene.meshes.size()) continue;
+        const std::vector<NativeSubmesh>& submeshes = scene.meshes[inst.mesh].submeshes;
+        for (std::size_t s = 0; s < submeshes.size(); ++s) out.insert(look.of(inst, s, submeshes[s].slot));
+    }
+    return out;
+}
+
 // The export materials file's set for the scene: each material with its texture files inside the export folder. A link
 // leaves out the materials of library assets ("asset:<id>:..."): they live in each asset's own materials file, which the
-// library manifest lists, unless a piece of the building itself shows one, such as a catalog door leaf that swings. A plain
-// export has no such files, so its set names the asset each of them belongs to. Every part slot is listed with the
+// library manifest lists, unless a piece of the building itself shows one, such as a catalog door leaf that swings or the
+// glass of an asset. A plain export has no such files, so its set names the asset each of them belongs to. A link also
+// leaves out the far version's material, which the engine side makes from its pictures. Every part slot is listed with the
 // material of the shared slot it came from.
-ExportMaterialSet materialSetOf(const NativeScene& scene, const nativeexport::State& state, bool link, const MaterialCatalog* catalog)
+ExportMaterialSet materialSetOf(const NativeScene& scene, const nativeexport::State& state, bool link, const MaterialCatalog* catalog,
+                                const std::optional<LibraryPaths>& library)
 {
-    std::set<std::string> ofBuilding;
-    for (const NativeInstance& instance : scene.instances) {
-        if (!instance.library) ofBuilding.insert(instance.materials.begin(), instance.materials.end());
-    }
     std::map<std::string, std::string> safeKey;
     ExportMaterialSet set;
     std::set<std::string> taken;
     std::set<std::string> takenSlots;
+    const std::set<std::size_t> ownLooks = link ? buildingLooks(scene) : std::set<std::size_t>{};
     for (const NativeMaterial& m : scene.materials) {
         const bool ofAsset = isAssetMaterial(m);
-        if (ofAsset && link && ofBuilding.count(m.key) == 0) continue;
+        if (ofAsset && link && ownLooks.count(static_cast<std::size_t>(&m - scene.materials.data())) == 0) continue;
+        if (link && m.key == farMaterialKey(scene.building)) continue;
         std::string key = keySafe(m.key);
         for (int n = 2; !taken.insert(key).second; ++n) key = keySafe(m.key) + "_" + std::to_string(n);
         safeKey[m.key] = key;
         ExportMaterial entry = nativeExportMaterial(m, state.textureFile, catalog);
+        if (library && !entry.extraTextures.empty()) entry.surfaceValues = nativeSurfaceNumbers(m, *library);
         entry.key = key;
         entry.name = m.key;
         if (ofAsset) {
@@ -236,6 +254,9 @@ std::string exportStamp(const ExportRequest& request, const fs::path& glbFile, c
     for (const std::string& e : h.extras) text(e);
     for (const std::string& m : h.libraryMaterials) text(m);
     text(farProxyBudgetToJson(request.project.settings.budget.farProxy).dump());
+    number(request.project.settings.budget.textureSize.value_or(0));
+    number(request.project.settings.budget.smallItemTextureSize.value_or(0));
+    text(partTextureBudgetToJson(request.project.settings.budget.partTextures).dump());
     text(request.project.settings.qualityTarget);
     text(request.project.settings.name);
     number(request.kit);
@@ -244,6 +265,28 @@ std::string exportStamp(const ExportRequest& request, const fs::path& glbFile, c
     number(request.lightRules.shadowsPerRoom);
     number(request.lightRules.allShadows);
     text(lightBudgetToJson(request.project.settings.budget.lightBudget).dump());
+    number(request.project.settings.budget.lights.value_or(-1));
+    number(request.project.settings.budget.shadowLights.value_or(-1));
+    // The lights of a lamp asset and their IES profiles are read from the library when the send is made, so a change to an
+    // asset the plan places, or to a profile, makes the export again.
+    if (request.library) {
+        std::set<fs::path> read;
+        for (const Floor& floor : request.project.plan.floors) {
+            for (const Item& item : floor.items) {
+                if (!item.asset.empty()) read.insert(request.library->assetItems / pathFromUtf8(item.asset) / "info.json");
+            }
+            for (const LightMarker& light : floor.lights) {
+                if (light.asset && !light.asset->empty()) read.insert(request.library->assetItems / pathFromUtf8(*light.asset) / "info.json");
+            }
+        }
+        for (fs::directory_iterator it(iesFolder(request.library->root), ec), end; !ec && it != end; it.increment(ec)) read.insert(it->path());
+        for (const fs::path& file : read) {
+            std::error_code one;
+            text(pathToUtf8(file.filename()));
+            number(static_cast<long long>(fs::file_size(file, one)));
+            number(static_cast<long long>(fs::last_write_time(file, one).time_since_epoch().count()));
+        }
+    }
     number(request.lods ? (*request.lods ? 1 : 2) : 0);
     number(optionBits);
     number(request.library ? 1 : 0);
@@ -359,6 +402,37 @@ void applyLightPlan(NativeScene& scene, const SendLights& lights)
     scene.glow = std::move(extras.glow);
     scene.tags = std::move(extras.tags);
     if (scene.tags.empty()) scene.tags.push_back("Plynth.Building");
+    // A door leaf or window sash that swings is tagged as one and, for a door, with the rooms it joins; it is no building
+    // part any more, and the tags that name its library asset stay.
+    for (NativeInstance& inst : scene.instances) {
+        if (!inst.opening) continue;
+        std::vector<std::string> tags = openingPieceTags(lights.built.plan, lights.data, inst.opening->opening, inst.opening->door);
+        for (std::string& tag : inst.tags) {
+            if (tag == "Plynth.Part" || tag.rfind("Part.Kind:", 0) == 0) continue;
+            if (std::find(tags.begin(), tags.end(), tag) == tags.end()) tags.push_back(std::move(tag));
+        }
+        inst.tags = std::move(tags);
+    }
+}
+
+// Writes the IES profiles the lights name beside the assembly, one IES/<name>.ies each. A light whose profile is nowhere
+// to be found keeps its plain beam.
+Status writeLightProfiles(NativeScene& scene, const std::optional<LibraryPaths>& library, const fs::path& exportDir)
+{
+    std::vector<std::string> names;
+    for (const AssemblyComponent& c : scene.others) {
+        if (!c.ies.empty()) names.push_back(c.ies);
+    }
+    std::vector<std::string> missing;
+    if (const Status written = writeIesFiles(library ? library->root : fs::path(), names, exportDir / pathFromUtf8(kExportIesFolder), missing); !written.ok()) {
+        return written;
+    }
+    for (AssemblyComponent& c : scene.others) {
+        if (std::find(missing.begin(), missing.end(), c.ies) == missing.end()) continue;
+        c.ies.clear();
+        c.iesBrightness = false;
+    }
+    return {};
 }
 
 }
@@ -410,7 +484,8 @@ ExportMaterial nativeExportMaterial(const NativeMaterial& m, const std::map<std:
     if (m.library.empty() && e.materialClass != MaterialClass::Light) e.surface = m.surface;
     e.blend = m.alpha == NativeAlpha::Opaque ? MaterialBlend::Opaque : (m.alpha == NativeAlpha::Mask ? MaterialBlend::Masked : MaterialBlend::Translucent);
     e.twoSided = m.doubleSided;
-    if (m.alpha == NativeAlpha::Mask) e.opacityClip = m.alphaCutoff;
+    // Only a cut-out of an asset names its level; the engine has its own for the rest.
+    if (m.alpha == NativeAlpha::Mask && isAssetMaterial(m)) e.opacityClip = m.alphaCutoff;
     const LibraryTexture* packedPair = nullptr;
     for (const LibraryTexture& t : m.textures) {
         const std::string path = fileOf(t);
@@ -493,6 +568,8 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     report.exporter = exporterId;
     nativeexport::State state;
     state.link = link;
+    state.write = request.settings.write;
+    state.budget = request.project.settings.budget;
     if (!link) {
         ExportGroupReview review = reviewExportGroups(request.projectFolder, request.project);
         if (!review.status.ok()) {
@@ -501,7 +578,8 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         }
         state.groups = std::move(review.groups);
         report.groupNotes = review.notes;
-        state.embedTextures = request.embedTextures ? *request.embedTextures : review.options.plain.embedTextures;
+        // A GLB always holds its pictures, whatever an older project or a script chose for FBX.
+        state.embedTextures = true;
         state.lods = request.lods ? *request.lods : review.options.plain.lods;
     } else {
         state.lods = request.lods ? *request.lods : false;
@@ -510,6 +588,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     // The choices of the request, the project's quality target and the project's saved shared options together.
     ExportShaping shaping = request.settings.shaping;
     applyProjectQualityTarget(shaping, request.project.settings);
+    state.shaping = shaping;
     {
         const ExportOptionsRead saved = readExportOptions(request.projectFolder);
         const SharedExportOptions shared = saved.status.ok() ? saved.options.shared : SharedExportOptions{};
@@ -622,7 +701,6 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         builtProject->plan = builtPlan->plan;
         state.built = &*builtProject;
     }
-    state.maxMeshSlots = shaping.maxMeshSlots;
 
     // The modular kit of an Unreal send, when the link's options ask for it.
     report.kit.asked = link && request.kit;
@@ -637,6 +715,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
             state.kitOptions.bevelWidth = lookBevelWidth(request.project.settings.look, kitBuild.bevelWidth);
             state.kitOptions.narrowestBevel = request.project.settings.look.bevel ? kMinLookBevel : 0.0;
             state.kitOptions.bevelSegments = kitBuild.bevelSegments;
+            state.kitOptions.weightedNormals = request.project.settings.look.weightedNormals;
             state.kitOptions.mergeParts = request.settings.shaping.mergeParts;
             state.projectName = request.project.settings.name;
         }
@@ -681,6 +760,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     shown.lods = link || state.lods;
     shown.nanite = shaping.nanite;
     shown.lodCount = shaping.lodCount;
+    shown.plainLods = !link;
     shown.farBudget = budget.farProxy;
     shown.farBudget.enabled = budget.farProxy.enabledFor(link);
     shown.farMesh = shown.farBudget.enabled;
@@ -722,6 +802,17 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     }
     progress(ExportStage::Finishing);
     const NativeScene& scene = context.scene;
+    // A send joined the parts since their slots were named, so each slot is listed with the object that holds it now.
+    std::map<std::string, std::string> holder;
+    for (const NativeInstance& instance : scene.instances) {
+        if (instance.mesh >= scene.meshes.size()) continue;
+        for (const NativeSubmesh& sub : scene.meshes[instance.mesh].submeshes) {
+            if (scene.partSlots.count(sub.slot) != 0) holder.emplace(sub.slot, instance.object);
+        }
+    }
+    for (UsedPartSlot& slot : state.partSlots) {
+        if (const auto found = holder.find(slot.name); found != holder.end()) slot.object = found->second;
+    }
     report.partSlots = state.partSlots;
 
     NativeCheckParams checkParams;
@@ -765,10 +856,13 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     measure.target = request.project.settings.qualityTarget;
     measure.textureFile = state.textureFile;
     measure.ormSourcePixels = state.ormSourcePixels;
+    measure.textureSources = state.textureSources;
+    measure.partKindOfMaterial = state.partKindOfMaterial;
     measure.floors = performanceFloorNames(builtPlan ? builtPlan->plan : request.project.plan);
     measure.packedOrm = state.packedOrm;
     measure.ormSavedBytes = state.ormSavedBytes;
     report.budget = measureNativeBudget(measure);
+    if (link) report.budget.farOutput = state.farOutput;
     report.budget.hiddenFacesRemoved = state.hiddenFaces;
     report.budget.hiddenTrianglesRemoved = state.hiddenTriangles;
     if (!state.sheets.empty()) report.budget.sheets = state.sheets;
@@ -822,7 +916,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
             Status opened;
             catalog = MaterialCatalog::open(*request.library, opened);
         }
-        ExportMaterialSet set = materialSetOf(scene, state, link, catalog.get());
+        ExportMaterialSet set = materialSetOf(scene, state, link, catalog.get(), request.library);
         applyLookSettings(set, request.project.settings.look);
         const std::string text = exportMaterialsToJson(set, stem).dump(2, ' ', false, Json::error_handler_t::replace) + "\n";
         if (const Status written = fileio::writeAtomic(staging / pathFromUtf8(materialsName), text); !written.ok()) {
@@ -833,13 +927,20 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     }
     std::string assemblyName;
     if (link) {
+        if (const Status written = writeLightProfiles(context.scene, request.library, exportDir); !written.ok()) {
+            report.status = written;
+            finish(true);
+            return report;
+        }
         std::set<std::string> libraryHashes;
         for (const NativeInstance& inst : scene.instances) {
             if (inst.library && request.library) libraryHashes.insert(scene.meshes[inst.mesh].hash);
         }
-        const ExportAssembly assembly = nativeSceneToAssembly(scene, [&](const NativeMesh& m) {
+        ExportAssembly assembly = nativeSceneToAssembly(scene, [&](const NativeMesh& m) {
             return std::string(libraryHashes.count(m.hash) != 0 ? "Library/" : std::string(kLinkMeshesFolder) + "/") + m.hash + ".glb";
         });
+        const ExportBudget& allowed = request.project.settings.budget;
+        if (allowed.lights || allowed.shadowLights) assembly.budgets = AssemblyBudgets{allowed.lights, allowed.shadowLights};
         assemblyName = stem + std::string(kExportAssemblySuffix);
         if (const Status written = writeExportAssembly(staging / pathFromUtf8(assemblyName), assembly); !written.ok()) {
             report.status = written;
@@ -877,6 +978,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
             parkedAll = parkedAll && park(previous.report.materialsFile);
             parkedAll = parkedAll && park(previous.report.exteriorFile);
             parkedAll = parkedAll && park(previous.report.exteriorData);
+            if (previous.report.budget.farOutput) parkedAll = parkedAll && park(exportDir / pathFromUtf8(previous.report.budget.farOutput->file));
             parkedAll = parkedAll && park(previous.report.texturesFolder);
         }
         parkedAll = parkedAll && park(exportDir / "Textures");
@@ -983,8 +1085,11 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         }
     }
     report.emptyGroups = state.emptyGroups;
+    if (state.plainFar) report.budget.farOutput = state.plainFar;
+    report.formatNotes = state.notes;
+    report.embedded = state.embedTextures && !state.picturesBeside;
     report.materialsFile = exportDir / pathFromUtf8(materialsName);
-    if (state.textureCount > 0 || (state.interiors && state.interiors->rooms > 0)) report.texturesFolder = exportDir / "Textures";
+    if (state.textureCount > 0 || state.plainFar || (state.interiors && state.interiors->rooms > 0)) report.texturesFolder = exportDir / "Textures";
     report.textureCount = state.textureCount;
     if (!assemblyName.empty()) report.assemblyFile = exportDir / pathFromUtf8(assemblyName);
     report.linkBundleFile = state.linkBundleFile;

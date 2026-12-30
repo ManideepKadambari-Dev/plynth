@@ -1,6 +1,7 @@
 #include "PlanCanvas.h"
 
 #include "canvas/OpeningPaint.h"
+#include "canvas/OverlayCut.h"
 #include "canvas/LightPaint.h"
 #include "canvas/RailingPaint.h"
 #include "canvas/StairPaint.h"
@@ -216,21 +217,10 @@ void PlanCanvas::setDimmed(bool dimmed)
 void PlanCanvas::setOverlay(const OverlayData& overlay)
 {
     overlay_ = overlay;
+    cutOpenings(overlay_);
     if (overlay.blankSheet && !hasImage())
         setBlankSheet(overlay.blankSheetRect, overlay.blankGridStep);
     setImageOffset(overlay.imageOffset);
-    QPainterPath gaps;
-    for (const OverlayOpening& opening : overlay_.openings) {
-        QPainterPath cut;
-        cut.addPolygon(opening.footprint);
-        cut.closeSubpath();
-        gaps.addPath(cut);
-    }
-    if (!gaps.isEmpty())
-        for (OverlayWall& wall : overlay_.walls) {
-            wall.band = wall.band.subtracted(gaps);
-            wall.outline = wall.outline.subtracted(gaps);
-        }
     viewport()->update();
 }
 
@@ -1618,7 +1608,7 @@ void PlanCanvas::paintCanopies(QPainter* painter)
     painter->restore();
 }
 
-// Paints the posts of every canopy as a ring with a cross over the item, then the canopy name in a chip. The
+// Paints the posts of every canopy as a ring with a cross over the column, then the canopy name in a chip. The
 // painter works in canvas pixels here.
 void PlanCanvas::paintCanopyMarks(QPainter* painter)
 {

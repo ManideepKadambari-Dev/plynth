@@ -65,10 +65,16 @@ namespace
 
 	FString SettingsKeyOf(const FLinkBundle& Bundle, const FLinkMesh& Mesh)
 	{
-		return FString::Printf(TEXT("v2;nanite=%d;lightmap=%d;df=%d;translucent=%d;collision=%s;lods=%d;map=%d%d%d,%d%d%d,%g"),
+		FString Key = FString::Printf(TEXT("v2;nanite=%d;lightmap=%d;df=%d;translucent=%d;collision=%s;lods=%d;map=%d%d%d,%d%d%d,%g"),
 			Bundle.Settings.bNanite ? 1 : 0, Bundle.Settings.bLightmapUvs ? 1 : 0, Bundle.Settings.bDistanceFields ? 1 : 0,
 			Mesh.bTranslucent ? 1 : 0, *Mesh.Collision, Mesh.Lods, Bundle.Axis[0], Bundle.Axis[1], Bundle.Axis[2],
 			Bundle.Sign[0], Bundle.Sign[1], Bundle.Sign[2], Bundle.Scale);
+		// Plugins before the vertex colours were read built such a mesh without them, so it is built again once.
+		if (Mesh.FindStream(TEXT("colour")))
+		{
+			Key += TEXT(";colour=1");
+		}
+		return Key;
 	}
 
 	bool HasTag(UStaticMesh* Mesh, const TCHAR* Key, const FString& Value)
@@ -81,12 +87,15 @@ namespace
 	{
 		TArray<FVector3f> Positions, Normals;
 		TArray<FVector4f> Tangents;
-		TArray<FVector2f> Uv0, Uv1;
+		TArray<FVector4f> Colours;
+		TArray<FVector2f> Uv0, Uv1, Uv2;
 		TArray<uint32> Indices;
 		TArray<TArray<uint32>> LodIndices;
 		TArray<int32> VertexSlot;
 		bool bHasTangents = false;
 		bool bHasUv1 = false;
+		bool bHasUv2 = false;
+		bool bHasColours = false;
 		bool bBigUv = false;
 	};
 
@@ -127,6 +136,14 @@ namespace
 		if (const FLinkStream* Stream = Mesh.FindStream(TEXT("uv1")))
 		{
 			Out.bHasUv1 = ReadStream(*Stream, File, Out.Uv1) && Out.Uv1.Num() == VertexCount;
+		}
+		if (const FLinkStream* Stream = Mesh.FindStream(TEXT("uv2")))
+		{
+			Out.bHasUv2 = Out.bHasUv1 && ReadStream(*Stream, File, Out.Uv2) && Out.Uv2.Num() == VertexCount;
+		}
+		if (const FLinkStream* Stream = Mesh.FindStream(TEXT("colour")))
+		{
+			Out.bHasColours = ReadStream(*Stream, File, Out.Colours) && Out.Colours.Num() == VertexCount;
 		}
 		for (const FLinkStream& Stream : Mesh.Streams)
 		{
@@ -189,7 +206,8 @@ namespace
 		TVertexInstanceAttributesRef<FVector3f> TangentAttribute = Attributes.GetVertexInstanceTangents();
 		TVertexInstanceAttributesRef<float> SignAttribute = Attributes.GetVertexInstanceBinormalSigns();
 		TVertexInstanceAttributesRef<FVector2f> UvAttribute = Attributes.GetVertexInstanceUVs();
-		UvAttribute.SetNumChannels(Streams.bHasUv1 ? 2 : 1);
+		TVertexInstanceAttributesRef<FVector4f> ColourAttribute = Attributes.GetVertexInstanceColors();
+		UvAttribute.SetNumChannels(Streams.bHasUv2 ? 3 : (Streams.bHasUv1 ? 2 : 1));
 
 		const float Handedness = static_cast<float>(Bundle.MappingDeterminant());
 		TMap<FVector3f, FVertexID> Welded;
@@ -230,6 +248,19 @@ namespace
 			if (Streams.bHasUv1)
 			{
 				UvAttribute.Set(InstanceId, 1, Streams.Uv1[Index]);
+			}
+			if (Streams.bHasUv2)
+			{
+				UvAttribute.Set(InstanceId, 2, Streams.Uv2[Index]);
+			}
+			if (Streams.bHasColours)
+			{
+				// The mesh build turns the colour to sRGB as it stores it, and a material reads the stored bytes as they
+				// are. Taking the sRGB away here makes the material read the numbers of the file.
+				const FVector4f& Raw = Streams.Colours[Index];
+				const auto Byte = [](float Value) { return static_cast<uint8>(FMath::RoundToInt(FMath::Clamp(Value, 0.f, 1.f) * 255.f)); };
+				const FLinearColor Linear(FColor(Byte(Raw.X), Byte(Raw.Y), Byte(Raw.Z), Byte(Raw.W)));
+				ColourAttribute.Set(InstanceId, FVector4f(Linear.R, Linear.G, Linear.B, Linear.A));
 			}
 		}
 
@@ -328,7 +359,8 @@ namespace
 	void SetMeshSettings(UStaticMesh* Mesh, const FLinkBundle& Bundle, const FLinkMesh& Source, int32 Levels, bool bHasUv1, bool bHasTangents, bool bBigUv)
 	{
 		Mesh->SetNumSourceModels(Levels);
-		const bool bLightmap = bHasUv1 && Bundle.Settings.bLightmapUvs;
+		// A mesh with a third UV set carries the marks of its window panes in the second, not a lightmap.
+		const bool bLightmap = bHasUv1 && Bundle.Settings.bLightmapUvs && !Source.FindStream(TEXT("uv2"));
 		static const float ScreenSizes[5] = { 1.0f, 0.5f, 0.25f, 0.1f, 0.05f };
 		float Screen = 1.0f;
 		for (int32 Level = 0; Level < Levels; ++Level)

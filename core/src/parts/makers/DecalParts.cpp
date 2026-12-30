@@ -123,7 +123,7 @@ std::vector<Vec3> corners(const DecalPlace& place, double width, double height)
 }
 
 // Lays every decal of the plan on its surface: one flat quad of four corners per decal, with the library material of the
-// decal's id (a base colour and an opacity map). The Blender worker gives the quad its picture's UVs.
+// decal's id (a base colour and an opacity map). The decals build step lays the picture on the quad.
 class DecalParts final : public PartMaker {
 public:
     std::string_view id() const override { return "decals"; }

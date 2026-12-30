@@ -34,6 +34,8 @@ public:
 
 signals:
     void progress(const QString& message, int percent);
+    // The running work was asked to stop. finished follows once it has.
+    void cancelAsked();
     // The work ended. result is what it returned, empty when it threw; cancelled is true when it was asked to stop.
     void finished(const QVariant& result, bool cancelled);
 

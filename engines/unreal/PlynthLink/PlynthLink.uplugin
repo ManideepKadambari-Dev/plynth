@@ -1,6 +1,6 @@
 {
 	"FileVersion": 3,
-	"Version": 1,
+	"Version": 2,
 	"VersionName": "0.7.0",
 	"FriendlyName": "Plynth Link",
 	"Description": "Takes the buildings Plynth sends over a local connection and builds their meshes and textures straight from the link bundle, with every setting made before one build.",

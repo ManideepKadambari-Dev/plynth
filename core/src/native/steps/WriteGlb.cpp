@@ -1,4 +1,5 @@
 #include "ExportState.h"
+#include "GlbPictures.h"
 
 #include "plynth/core/ProjectFiles.h"
 #include "plynth/core/native/GlbWriter.h"
@@ -51,6 +52,7 @@ NativeScene subScene(const NativeScene& scene, const std::vector<std::size_t>& i
     NativeScene out;
     out.building = scene.building;
     out.materials = scene.materials;
+    out.partSlots = scene.partSlots;
     out.floors = scene.floors;
     out.tags = scene.tags;
     std::map<std::size_t, std::size_t> remap;
@@ -105,14 +107,13 @@ public:
                 continue;
             }
             if (context.stop.stop_requested()) return fail(ErrorCode::Cancelled, "The export was stopped.");
-            const NativeScene part = subScene(scene, taken[g]);
+            NativeScene part = subScene(scene, taken[g]);
+            if (state->glbMaterials.size() == part.materials.size()) part.materials = state->glbMaterials;
             GlbWriteOptions options;
-            options.embedTextures = state->embedTextures;
-            options.extras = false;
             options.lods = state->lods;
             fs::path file = pathFromUtf8(groups[g].file);
             file.replace_extension(".glb");
-            if (const Status written = writeGlb(part, state->staging / file, options); !written.ok()) return written;
+            if (const Status written = nativeglb::writePlainGlb(part, state->staging / file, options, *state); !written.ok()) return written;
             ExportFileOutput out;
             out.group = groups[g].id;
             out.file = pathToUtf8(file);

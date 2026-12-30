@@ -42,6 +42,7 @@ private:
     QByteArray vertices_;
     int stride_ = 0;
     bool tangents_ = false;
+    bool painted_ = false; // the vertices carry the shade of painted weathering
     int level_ = -1;
 };
 
@@ -68,6 +69,7 @@ class NativeBatch : public QObject {
     Q_PROPERTY(QQuick3DGeometry* geometry READ geometry NOTIFY changed)
     Q_PROPERTY(QQuick3DInstancing* instancing READ instancing NOTIFY changed)
     Q_PROPERTY(QStringList materialKeys READ materialKeys CONSTANT)
+    Q_PROPERTY(bool painted READ painted CONSTANT)
     Q_PROPERTY(bool shown READ shown NOTIFY changed)
     Q_PROPERTY(bool castsShadow READ castsShadow NOTIFY changed)
 public:
@@ -76,6 +78,8 @@ public:
     QQuick3DGeometry* geometry() const { return geometry_.data(); }
     QQuick3DInstancing* instancing() const { return instancing_.data(); }
     QStringList materialKeys() const { return materialKeys_; }
+    // True when the mesh carries painted weathering as vertex colours, which its materials multiply.
+    bool painted() const { return painted_; }
     bool shown() const { return shown_; }
     bool castsShadow() const { return castsShadow_; }
 
@@ -95,6 +99,8 @@ private:
     QPointer<QQuick3DGeometry> geometry_;
     QPointer<ViewInstancing> instancing_;
     QStringList materialKeys_;
+    bool painted_ = false;
+    std::vector<std::size_t> materials_;    // per submesh, the index of its material in the scene
     bool shown_ = false;
     bool castsShadow_ = true;
     bool interior_ = false;
@@ -122,7 +128,8 @@ private:
 // The native building in the 3D view: the view scene core worked out (ViewScene.h) turned into Qt Quick 3D batches.
 // It loads the shell, the site and the far version at once and an interior group only while the camera is inside that
 // floor or the view is cut to it, swaps view levels of detail by distance, shows textures at the display size until
-// the camera is close, and passes core's memory warning on. It only shows things, it never changes the plan.
+// the camera is close and the graphics card has room for the full map, and passes core's memory warning on. It only shows
+// things, it never changes the plan.
 class NativeViewModel : public QObject {
     Q_OBJECT
 public:
@@ -136,11 +143,10 @@ public:
     // One map per material: key, baseColor (r, g, b, a), metallic, roughness, emission, alpha, alphaCutoff,
     // doubleSided and the image urls of the maps at the display size and in full ("" when none).
     const QVariantList& materials() const { return materialList_; }
-    bool close() const { return close_; }
     // True while the camera is inside the building shell, where the sky must not light the rooms.
     bool inside() const { return inside_; }
-    // The keys of the materials of the batches the camera is close to, which show their maps at full size.
-    const QStringList& closeMaterials() const { return closeMaterials_; }
+    // The addresses of the maps to show at full size, nearest the camera first. Every other map shows at the display size.
+    const QStringList& fullMaps() const { return fullMaps_; }
     // The few lights nearest the camera, one map each: x, y, z (scene metres), r, g, b, brightness, range, spot (bool),
     // angle (outer cone in degrees) and the aim as aimX, aimY, aimZ.
     const QVariantList& lights() const { return lights_; }
@@ -150,6 +156,12 @@ public:
     void setCamera(const QVector3D& scenePosition);
     // The roof switch, the floor the view is cut to (-1 for none) and the hidden floors, as the parts filter has them.
     void setFilter(bool showRoofs, int cutFloorIndex, const QSet<int>& hiddenFloors);
+
+    // Shows only the placements that carry one of these object names, and loads the rooms that hold them. Gives how many
+    // there are. No names, or names nothing carries, show everything.
+    int setShowOnly(const QStringList& names);
+    // True while a move of the camera or a batch still waits to be loaded, so a picture would miss parts.
+    bool pending() const { return refreshTimer_->isActive() || !queue_.empty(); }
 
     // For checks: how many batches hold geometry now.
     int realizedBatches() const;
@@ -173,7 +185,7 @@ private:
     void rebuildTables();
     void applyLevels();
     void pickLights();
-    bool instanceWithin(const NativeBatch& batch, double reach) const;
+    void findShowOnly();
     bool batchShown(const plynth::ViewBatch& batch) const;
 
     std::shared_ptr<const plynth::ViewScene> view_;
@@ -195,7 +207,11 @@ private:
     bool close_ = false;
     bool inside_ = false;
     std::array<double, 6> insideBox_{};
-    QStringList closeMaterials_;
+    QStringList fullMaps_;
+    std::vector<std::size_t> fullTextures_;     // the same maps as indices into the view's textures
+    long long loadedBytes_ = 0;                 // graphics memory of the groups that show now
+    QStringList showOnly_;
+    plynth::ViewShowOnly only_;
     QVariantList lights_;
     struct LightSpot {
         QVector3D position;

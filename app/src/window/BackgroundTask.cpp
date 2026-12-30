@@ -65,7 +65,10 @@ bool BackgroundTask::start(Work work)
 // Asks the running work to stop.
 void BackgroundTask::cancel()
 {
+    const bool first = running_ && !stop_.stop_requested();
     stop_.request_stop();
+    if (first)
+        emit cancelAsked();
 }
 
 }

@@ -65,8 +65,14 @@ public:
     RoomShapeScope(const RoomShapeScope&) = delete;
     RoomShapeScope& operator=(const RoomShapeScope&) = delete;
 
+    // True when a scope of this floor is open on this thread, so a function that wants one can use it instead of
+    // opening another that starts empty.
+    static bool openFor(const Floor& floor);
+
 private:
     friend RoomShape roomShape(const Floor& floor, const Room& room);
+    friend Id roomAt(const Floor& floor, Vec2 position);
+    static const RoomShape* remembered(const Floor& floor, const Room& room);
     struct Entry {
         std::vector<Id> walls;
         RoomShape shape;

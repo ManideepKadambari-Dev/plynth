@@ -998,8 +998,9 @@ bool wallEndsAt(const FloorBuild& floor, bool top, Vec3 p) {
     return false;
 }
 
-// True when a level edge of a floor's slab has a wall of the floor under it or a wall of the next floor on it.
-bool wallAtEdge(const BuildPlan& plan, const Id& floor, Vec3 a, Vec3 b) {
+}
+
+bool nativekit::wallAtEdge(const BuildPlan& plan, const Id& floor, Vec3 a, Vec3 b) {
     if (std::abs(a.z - b.z) > 1e-5) {
         return false;
     }
@@ -1017,6 +1018,8 @@ bool wallAtEdge(const BuildPlan& plan, const Id& floor, Vec3 a, Vec3 b) {
     }
     return false;
 }
+
+namespace {
 
 // The distance in plan from a point to a triangle, 0 inside it.
 double distanceTo(Vec2 p, Vec2 a, Vec2 b, Vec2 c) {
@@ -1172,7 +1175,7 @@ public:
                     // where a wall stands against them: a groove would show there along the floor line.
                     params.openEnds = true;
                     if (own) {
-                        params.sharpEdge = [&plan, &object](Vec3 a, Vec3 b) { return wallAtEdge(plan, object.floor, a, b); };
+                        params.sharpEdge = [&plan, &object](Vec3 a, Vec3 b) { return nativekit::wallAtEdge(plan, object.floor, a, b); };
                     } else {
                         params.keepEdge = [](Vec3 direction) { return std::abs(direction.z) >= 0.99; };
                     }

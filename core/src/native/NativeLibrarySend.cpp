@@ -2,6 +2,7 @@
 
 #include "../FileIo.h"
 #include "FileCopy.h"
+#include "SurfaceNumbers.h"
 
 #include "plynth/core/ExportMaterials.h"
 #include "plynth/core/catalog/MaterialCatalog.h"
@@ -272,6 +273,7 @@ NativeLibraryOutcome writeNativeLibrary(const NativeScene& scene, const LinkBund
             for (int n = 2; !takenKeys.insert(lowered(unique)).second; ++n) unique = keySafe(m->key) + "_" + std::to_string(n);
             keyOf[m] = unique;
             ExportMaterial entry = nativeExportMaterial(*m, textureFile, catalog.get());
+            if (!entry.extraTextures.empty()) entry.surfaceValues = nativeSurfaceNumbers(*m, library);
             entry.key = unique;
             entry.name = m->key;
             set.materials.push_back(std::move(entry));

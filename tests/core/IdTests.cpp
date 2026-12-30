@@ -690,7 +690,7 @@ TEST_CASE("furniture groups of rooms with new ids", "[core][ids]")
         CHECK(group->name.size() <= kMaxExportGroupName);
         CHECK(std::regex_match(group->name, name));
         CHECK(std::regex_match(group->id, groupId));
-        CHECK(group->file == "Flat_" + exportFileStem(group->name) + ".fbx");
+        CHECK(group->file == "Flat_" + exportFileStem(group->name) + ".glb");
     }
 }
 

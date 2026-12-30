@@ -426,7 +426,7 @@ NativeKitPieceMesh makeKitPieceMesh(const KitPiece& piece, const NativeKitOption
         nativekit::SlotLooks looks(noPlan);
         nativekit::bevelMesh(mesh, params, looks);
     }
-    nativekit::weightedNormals(mesh);
+    if (options.weightedNormals) nativekit::weightedNormals(mesh);
     orderSlots(mesh, piece.slotNames);
     for (const CollisionPiece& shape : piece.collision) {
         if (shape.outline.size() < 3 || shape.top - shape.bottom < 1e-4) continue;

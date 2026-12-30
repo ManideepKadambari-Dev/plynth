@@ -51,7 +51,8 @@ void weldVertices(NativeMesh& mesh)
 {
     const std::size_t n = mesh.positions.size();
     if (n == 0) return;
-    const std::size_t width = 3 + (mesh.normals.size() == n ? 3 : 0) + (mesh.tangents.size() == n ? 4 : 0) + 2 * mesh.uvs.size();
+    const std::size_t width = 3 + (mesh.normals.size() == n ? 3 : 0) + (mesh.tangents.size() == n ? 4 : 0) + 2 * mesh.uvs.size() +
+                              (mesh.colours.size() == n ? 4 : 0) + (mesh.weathering.size() == n ? 4 : 0);
     std::vector<float> rows(n * width);
     for (std::size_t i = 0; i < n; ++i) {
         float* row = &rows[i * width];
@@ -73,6 +74,13 @@ void weldVertices(NativeMesh& mesh)
         for (const auto& set : mesh.uvs) {
             row[k++] = clean(set[i].x);
             row[k++] = clean(set[i].y);
+        }
+        for (const std::vector<Float4>* layer : {&mesh.colours, &mesh.weathering}) {
+            if (layer->size() != n) continue;
+            row[k++] = clean((*layer)[i].x);
+            row[k++] = clean((*layer)[i].y);
+            row[k++] = clean((*layer)[i].z);
+            row[k++] = clean((*layer)[i].w);
         }
     }
     std::vector<std::uint32_t> order(n);
@@ -115,6 +123,8 @@ void weldVertices(NativeMesh& mesh)
     compact(mesh.positions);
     compact(mesh.normals);
     compact(mesh.tangents);
+    compact(mesh.colours);
+    compact(mesh.weathering);
     for (auto& set : mesh.uvs) compact(set);
     for (std::uint32_t& i : mesh.indices) i = renumber[i];
     for (NativeLod& lod : mesh.lods) {

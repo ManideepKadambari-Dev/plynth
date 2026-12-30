@@ -278,6 +278,7 @@ BuildMaterialSource buildMaterialSourceFor(const MaterialCatalog& catalog)
                         if (map.origin != MapOrigin::None && !map.file.empty()) state.material.extraMaps[channel] = absolute(map);
                     }
                     if (!state.material.extraMaps.empty()) state.material.surface = read.info.maps.surface;
+                    state.material.glass = record->materialClass == MaterialClass::Glass;
                     std::error_code ec;
                     std::vector<MapChannel> listed(allMapChannels().begin(), allMapChannels().end());
                     listed.insert(listed.end(), extraMapChannels().begin(), extraMapChannels().end());

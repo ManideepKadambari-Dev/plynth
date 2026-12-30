@@ -7,6 +7,7 @@
 #include "plynth/core/ExportMaterials.h"
 #include "plynth/core/ProjectFiles.h"
 #include "plynth/core/native/LibraryGlb.h"
+#include "plynth/core/native/NativeFarBake.h"
 
 #include <algorithm>
 #include <cctype>
@@ -172,6 +173,8 @@ LinkBundleMade makeLinkBundle(const NativeScene& scene, const fs::path& folder, 
     const std::string materialsFile = scene.building + std::string(kExportMaterialsSuffix);
     std::set<std::string> textureHashes;
     for (const NativeMaterial& m : scene.materials) {
+        // The far version's pictures and material are the engine side's own work (steps/far_proxy.py).
+        if (m.key == farMaterialKey(scene.building)) continue;
         LinkBundleMaterial out;
         out.key = m.key;
         out.hash = m.hash;

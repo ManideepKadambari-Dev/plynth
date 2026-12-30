@@ -1,6 +1,7 @@
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -120,6 +121,28 @@ def install(project, engine_version, source=None):
     return "installed"
 
 
+# Takes the folders of the PC that built a module out of the source file names the compiler leaves in its texts, so
+# C:/Users/Someone/UE_5.9/Engine/Source/Array.h becomes Engine/Source/Array.h. Every text keeps its place and length in
+# the file. Returns how many were changed.
+def remove_local_paths(module, folders):
+    with open(module, "rb") as handle:
+        data = handle.read()
+    count = 0
+    for folder in folders:
+        start = os.path.abspath(folder).replace("/", "\\").rstrip("\\").encode("mbcs" if os.name == "nt" else "utf-8") + b"\\"
+
+        def shorter(found):
+            text = found.group(0)
+            return text[len(start):] + b"\0" * len(start)
+
+        data, changed = re.subn(re.escape(start) + rb"[^\0]*", shorter, data, flags=re.IGNORECASE)
+        count += changed
+    if count:
+        with open(module, "wb") as handle:
+            handle.write(data)
+    return count
+
+
 # Builds the plugin for the engine in engine_folder with the engine's own build tool, into
 # <source>/Prebuilt/<minor>. Run it once for each engine minor version the release supports.
 def build(engine_folder, source=None):
@@ -138,6 +161,8 @@ def build(engine_folder, source=None):
         shutil.rmtree(final)
     os.makedirs(final)
     shutil.copytree(os.path.join(package, "Binaries"), os.path.join(final, "Binaries"))
+    module = os.path.join(final, "Binaries", "Win64", MODULE_FILE)
+    remove_local_paths(module, [os.path.join(package, "HostProject", "Plugins", PLUGIN_NAME), engine_folder])
     shutil.rmtree(package)
     return final
 

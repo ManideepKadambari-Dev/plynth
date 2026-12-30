@@ -163,7 +163,7 @@ QWidget* SettingsDialog::buildFoldersPage()
     folderRow(projects_, tr("Projects"), tr("Where new projects go and where the terminal starts"),
               tr("Choose the folder new projects go in"), [this]() { browseFolder(false); }, nullptr);
     QPushButton* useNewest = nullptr;
-    folderRow(blender_, tr("Blender"), tr("The blender.exe Plynth builds with"),
+    folderRow(blender_, tr("Blender"), tr("The blender.exe Plynth imports models with. A build and an export need no Blender"),
               tr("Pick blender.exe by hand. Blender is started once to read its version"), [this]() { browseBlender(); },
               &useNewest);
     useNewest->setText(tr("Use newest"));
