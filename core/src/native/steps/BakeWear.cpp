@@ -424,7 +424,7 @@ public:
                 const auto found = translucentSlot.find(mesh.submeshes[s].slot);
                 skip[s] = found != translucentSlot.end() && found->second ? 1 : 0;
             }
-            addWorldTriangles(mesh, inst.transform, skip, triangles);
+            nativewear::addWorldTriangles(mesh, inst.transform, skip, triangles);
         }
         if (context.stop.stop_requested()) return fail(ErrorCode::Cancelled, "The export was stopped.");
         const nativewear::Tree tree(std::move(triangles));
