@@ -610,6 +610,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
             state.kitOptions.bevelWidth = lookBevelWidth(request.project.settings.look, kitBuild.bevelWidth);
             state.kitOptions.narrowestBevel = request.project.settings.look.bevel ? kMinLookBevel : 0.0;
             state.kitOptions.bevelSegments = kitBuild.bevelSegments;
+            state.kitOptions.weightedNormals = request.project.settings.look.weightedNormals;
             state.kitOptions.mergeParts = request.settings.shaping.mergeParts;
             state.projectName = request.project.settings.name;
         }

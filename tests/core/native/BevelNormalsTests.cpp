@@ -328,4 +328,96 @@ TEST_CASE("the bevel and normals steps run on the work objects of a build") {
     CHECK(context.objects[0].mesh.normals.size() == context.objects[0].mesh.positions.size());
 }
 
+namespace {
+
+// Runs the normals step on one object, with the look's weighted normals on or off.
+NativeMesh afterNormals(const BuildPlan& plan, const std::string& kind, const NativeMesh& mesh, bool weighted) {
+    Project project;
+    project.settings.look.weightedNormals = weighted;
+    NativeBuildInput input;
+    input.plan = &plan;
+    input.project = &project;
+    NativeBuildContext context;
+    context.input = &input;
+    NativeWorkObject object;
+    object.kind = kind;
+    object.floor = "f1";
+    object.mesh = mesh;
+    context.objects.push_back(object);
+    REQUIRE(test::runStep("normals", context).ok());
+    return context.objects[0].mesh;
+}
+
+// Upright faces 3 m high along a line of points, and the ring of wall edges under them. The last point closes the ring.
+NativeMesh facesAlong(const std::vector<Vec2>& line) {
+    nativekit::Soup soup;
+    for (std::size_t i = 0; i + 1 < line.size(); ++i) {
+        const Vec2 a = line[i];
+        const Vec2 b = line[i + 1];
+        soup.quad({a.x, a.y, 0.0}, {b.x, b.y, 0.0}, {b.x, b.y, 3.0}, {a.x, a.y, 3.0}, "Wall");
+    }
+    return soup.take("walls");
+}
+
+// The largest angle in degrees between the normal of a corner and its triangle's own.
+double largestLean(const NativeMesh& mesh) {
+    double most = 0.0;
+    for (std::size_t i = 0; i < mesh.indices.size(); ++i) {
+        const std::size_t t = i / 3 * 3;
+        const Vec3 flat = nativekit::triangleNormal(nativekit::toVec(mesh.positions[mesh.indices[t]]),
+                                                    nativekit::toVec(mesh.positions[mesh.indices[t + 1]]),
+                                                    nativekit::toVec(mesh.positions[mesh.indices[t + 2]]));
+        const double c = nativekit::dot(flat, nativekit::toVec(mesh.normals[mesh.indices[i]]));
+        most = std::max(most, std::acos(std::clamp(c, -1.0, 1.0)) * 180.0 / 3.14159265358979323846);
+    }
+    return most;
+}
+
+}
+
+TEST_CASE("a low roof is flat to its ridge without weighted normals and rounds over it with them") {
+    // Two slopes of 10 degrees that meet at 20 degrees on the ridge.
+    const double rise = 4.0 * std::tan(10.0 * 3.14159265358979323846 / 180.0);
+    nativekit::Soup soup;
+    soup.quad({-4, 0, 0}, {0, 0, rise}, {0, 6, rise}, {-4, 6, 0}, "Roof");
+    soup.quad({0, 0, rise}, {4, 0, 0}, {4, 6, 0}, {0, 6, rise}, "Roof");
+    const NativeMesh roof = soup.take("roof");
+    BuildPlan plan;
+    CHECK(largestLean(afterNormals(plan, "roof", roof, false)) < 0.1);
+    CHECK(largestLean(afterNormals(plan, "roof", roof, true)) > 6.0);
+    // The rounded front of thatch is smooth either way.
+    CHECK(largestLean(afterNormals(plan, "roof_thatch", roof, false)) > 6.0);
+}
+
+TEST_CASE("without weighted normals only a curved wall shades smooth, not two straight walls with a slight bend") {
+    // Three segments that turn 10 degrees each.
+    const double step = 10.0 * 3.14159265358979323846 / 180.0;
+    std::vector<Vec2> line{{0.0, 0.0}};
+    for (int i = 0; i < 3; ++i) {
+        line.push_back({line.back().x + std::cos(i * step), line.back().y + std::sin(i * step)});
+    }
+    const NativeMesh faces = facesAlong(line);
+    WallSolid solid;
+    solid.height = 3.0;
+    solid.outline.points = line;
+    WallEdge side;
+    side.wall = "w1";
+    side.side = WallSide::Right;
+    WallEdge end;
+    end.wall = "w1";
+    solid.outline.edges = {side, side, side, end};
+    BuildPlan plan;
+    FloorBuild floor;
+    floor.id = "f1";
+    floor.wallSolids.push_back(solid);
+    plan.floors.push_back(floor);
+    CHECK(largestLean(afterNormals(plan, "walls", faces, false)) == Approx(5.0).margin(0.2));
+
+    // The same faces as three straight walls of their own.
+    plan.floors[0].wallSolids[0].outline.edges[1].wall = "w2";
+    plan.floors[0].wallSolids[0].outline.edges[2].wall = "w3";
+    CHECK(largestLean(afterNormals(plan, "walls", faces, false)) < 0.1);
+    CHECK(largestLean(afterNormals(plan, "walls", faces, true)) > 3.0);
+}
+
 }

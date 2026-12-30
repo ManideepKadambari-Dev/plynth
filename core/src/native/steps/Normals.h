@@ -8,4 +8,8 @@ namespace plynth::nativekit {
 // of one smooth group are added with their areas as weights. Corners that end up equal are shared again.
 void weightedNormals(NativeMesh& mesh);
 
+// The normals of a floor's walls without weighted normals: every face flat, but the segments of a curved wall shade as one
+// smooth surface where they meet each other or a face beside them at less than 20 degrees.
+void wallNormals(NativeMesh& mesh, const FloorBuild& floor);
+
 }
