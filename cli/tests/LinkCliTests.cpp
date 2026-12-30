@@ -1497,6 +1497,7 @@ TEST_CASE("a send says which walls are too thin for Unreal Engine's lighting and
     CHECK_FALSE(plain.answer.at("result").contains("notes"));
 
     REQUIRE(flat.sample.run({"wall", "set", "w1", "--thickness", "0.06"}).exitCode == kExitOk);
+    REQUIRE(flat.build().exitCode == kExitOk);
     const auto thin = flat.send();
     REQUIRE(thin.exitCode == kExitOk);
     const auto& report = thin.answer.at("result");

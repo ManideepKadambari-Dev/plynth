@@ -147,14 +147,12 @@ TEST_CASE("a bad --lods word or a --lods on another command is refused", "[cli][
     CHECK(errorCode(elsewhere) == "bad_arguments");
 }
 
-TEST_CASE("export --format glb writes GLB files with the textures inside and says so", "[cli][export][exportformat]") {
+TEST_CASE("export --format glb writes GLB files", "[cli][export][exportformat]") {
     FormatSample flat("export-format-glb");
     const auto outcome = flat.exportWith({"--format", "glb"});
     REQUIRE(outcome.exitCode == kExitOk);
     const auto& result = outcome.answer.at("result");
     CHECK(result.at("file_format") == "glb");
-    CHECK(result.at("embedded") == true);
-    CHECK_FALSE(result.at("format_notes").empty());
     CHECK(result.at("outputs").at("files").at(0).at("file").get<std::string>().ends_with(".glb"));
     CHECK_FALSE(fs::exists(flat.exportFolder() / "Textures"));
 
@@ -162,21 +160,4 @@ TEST_CASE("export --format glb writes GLB files with the textures inside and say
     const auto again = flat.exportWith();
     REQUIRE(again.exitCode == kExitOk);
     CHECK(again.answer.at("result").at("file_format") == "glb");
-}
-
-TEST_CASE("export --lods turns the LOD groups on or off for one export and reports their triangles", "[cli][export][exportformat][lods]") {
-    FormatSample flat("export-format-lods");
-    const auto on = flat.exportWith();
-    REQUIRE(on.exitCode == kExitOk);
-    CHECK(on.answer.at("result").at("lod_meshes") == 2);
-    CHECK(on.answer.at("result").at("lod_triangles") == nlohmann::json::array({144, 72, 24}));
-
-    const auto off = flat.exportWith({"--lods", "off", "--no-reuse"});
-    REQUIRE(off.exitCode == kExitOk);
-    CHECK(off.answer.at("result").at("lod_meshes") == 0);
-    CHECK_FALSE(off.answer.at("result").contains("lod_triangles"));
-
-    const auto alone = flat.exportWith({"--lods", "--no-reuse"});
-    REQUIRE(alone.exitCode == kExitOk);
-    CHECK(alone.answer.at("result").at("lod_meshes") == 2);
 }

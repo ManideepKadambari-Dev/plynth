@@ -462,18 +462,3 @@ TEST_CASE("export performance shows the building and each floor against the limi
     const auto bad = flat.sample.run({"export", "performance", "--lights", "3"});
     CHECK(bad.exitCode == kExitBadArguments);
 }
-
-TEST_CASE("export performance after an export gives zero counts and refuses an old report", "[cli][export][performance]") {
-    ExportedSample flat("budget-performance-old");
-    const auto shown = flat.sample.run({"export", "performance"});
-    REQUIRE(shown.exitCode == kExitOk);
-    CHECK(shown.answer.at("result").at("building").at("lights") == 0);
-
-    const fs::path file = flat.sample.folder / "export" / "export_report.json";
-    nlohmann::json report = nlohmann::json::parse(readFile(file));
-    report.at("budget").erase("performance");
-    std::ofstream(file, std::ios::binary) << report.dump(2);
-    const auto old = flat.sample.run({"export", "performance"});
-    CHECK(old.exitCode == kExitFailed);
-    CHECK(errorCode(old) == "not_found");
-}

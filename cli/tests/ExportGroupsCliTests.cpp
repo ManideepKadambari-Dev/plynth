@@ -470,11 +470,10 @@ TEST_CASE("export of a grouped project writes the group files", "[cli][export][g
     CHECK(result.at("exported") == true);
     CHECK(fs::exists(flat.sample.folder / "export" / "flat_Walls.glb"));
     CHECK(fs::exists(flat.sample.folder / "export" / "flat_Floors.glb"));
-    CHECK(fs::exists(flat.sample.folder / "export" / "flat_Furniture_Living.glb"));
 
-    REQUIRE(flat.run({"export", "groups", "rename", "furniture_r1", "--name", "Lounge props"}).exitCode == kExitOk);
+    REQUIRE(flat.run({"export", "groups", "rename", "structure", "--name", "Lounge props"}).exitCode == kExitOk);
     const auto again = flat.exportNow();
     REQUIRE(again.exitCode == kExitOk);
     CHECK(fs::exists(flat.sample.folder / "export" / "flat_Lounge_props.glb"));
-    CHECK_FALSE(fs::exists(flat.sample.folder / "export" / "flat_Furniture_Living.glb"));
+    CHECK_FALSE(fs::exists(flat.sample.folder / "export" / "flat_Walls.glb"));
 }
