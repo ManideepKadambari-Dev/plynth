@@ -223,6 +223,7 @@ void MainWindow::beginBuild()
     buildStepIndex_ = 0;
     buildStepCount_ = 0;
     lastLogStep_.clear();
+    builtProject_ = doc_.folder();
     builder_->start(std::move(request), host_->settings());
     if (builder_->running()) {
         bottomPanel_->clearLog();
@@ -241,6 +242,7 @@ void MainWindow::checkBuild()
         library = host_->paths();
     auto result = std::make_shared<plynth::BuildCheck>();
     const plynth::Project project = doc_.project();
+    const std::filesystem::path folder = doc_.folder();
     runTask(
         tr("Check build"),
         [result, project, library](std::stop_token, const std::function<void(const QString&, int)>& progress) {
@@ -248,7 +250,10 @@ void MainWindow::checkBuild()
             *result = plynth::checkBuild(project, library);
             return QVariant(true);
         },
-        [this, result](bool) {
+        [this, result, folder](bool) {
+            // The problems of a project that is not open any more say nothing about this one.
+            if (folder != doc_.folder())
+                return;
             buildCheck_ = *result;
             showBuildCheck();
         },
@@ -290,6 +295,21 @@ void MainWindow::touchBuildForCheck()
 // Takes the finished build: keeps its report, opens the 3D page on a good build and loads the new GLB.
 void MainWindow::buildFinished(const plynth::BuildReport& report)
 {
+    // Another project was opened meanwhile. The building is in the folder of the one that was built and is not this one's.
+    if (builtProject_ != doc_.folder()) {
+        exportAfterBuild_ = false;
+        bottomPanel_->setBuildCancel({});
+        bottomPanel_->endBuildProgress();
+        showProjectBuildLog();
+        const QString name = QString::fromStdWString(builtProject_.filename().wstring());
+        statusBar_->showMessage(report.status.ok()
+                                    ? tr("The build of %1 ended.").arg(name)
+                                    : tr("The build of %1 did not finish. %2").arg(name, fromCore(report.status.message)),
+                                !report.status.ok());
+        updateBuildUi();
+        outsideJob_->recheck();
+        return;
+    }
     const bool exportNext = exportAfterBuild_ && report.status.ok();
     exportAfterBuild_ = false;
     bottomPanel_->setBuildCancel({});
@@ -467,6 +487,9 @@ void MainWindow::loadBuildReport()
 // Shows the state of the last build and of the Build button in the bars, the menu and the Problems tab.
 void MainWindow::updateBuildUi()
 {
+    // A refresh that was asked for a moment ago is this one.
+    if (buildUiTimer_ != nullptr)
+        buildUiTimer_->stop();
     const bool outside = outsideJob_ != nullptr && outsideJob_->active();
     const bool running = workRunning();
     const bool stale = report_ && report_->status.ok() && doc_.hasFolder() &&
@@ -578,6 +601,9 @@ QString MainWindow::overlayKey() const
 void MainWindow::refreshBuilding3d()
 {
     overlayTimer_->stop();
+    // A picture that is still being drawn is for an older building, another floor or another project.
+    overlayRenderer_->cancel();
+    overlayPending_.clear();
     if (!overlay3dAction_->isChecked())
         return;
     const QString key = overlayKey();

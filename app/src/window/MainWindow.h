@@ -67,6 +67,8 @@ class ExportController;
 class ExportPanel;
 class GuideHost;
 class HomeScreen;
+class OpenGuard;
+struct OpenedProject;
 class ImportQueue;
 class ImportQueueView;
 class IntegrationsPanel;
@@ -125,8 +127,12 @@ public:
 
     // Open a project folder, replacing the document. No questions asked. On failure the document is unchanged.
     bool openProject(const QString& folder, QString* error);
-    // For checks only: opens a project the way a click on a home screen card does.
-    void openRecentForCheck(const QString& folder) { openRecent(folder); }
+    // Opens a project folder in the background, as a click on a home screen card does: asks about unsaved changes, then
+    // shows the progress. A failure shows its reason.
+    void openInBackground(const QString& folder) { openRecent(folder); }
+    // For checks only: once the project is open, shows the 3D view, the Export page and the plan one after the other,
+    // renames the shown floor and undoes it, with a mark in the speed log before each. The project is not saved.
+    void runSpeedTour();
     // For checks only: starts an untitled project whose floor has this image. No undo step.
     bool newFromImage(const QString& path, QString* error);
     // Asks for the name and the location of a new project, creates its folder, saves it there and opens it.
@@ -440,9 +446,15 @@ private:
     void recordRecent();
     void openRecent(const QString& folder);
     // Opens a project folder on a worker: reads the files and the plan image there, then applies them on the window.
+    // Until the project is open, input is held back (OpenGuard), so nothing can change the project that is replaced.
     void openProjectAsync(const QString& folder);
-    void applyOpenedProject(plynth::Project project, const QString& folder);
+    void openedInBackground(const std::shared_ptr<OpenedProject>& opened, const QString& folder, int ticket);
+    void applyOpenedProject(OpenedProject& opened, const QString& folder);
     void runOpenSteps();
+    // True, with a line in the status bar, while a project opens.
+    bool refuseWhileOpening();
+    void cancelOpening();
+    void endOpening();
     void buildCatalogMenu();
     void openSetupCheck();
     void buildUpdateActions(QMenu* help);
@@ -477,7 +489,9 @@ private:
     void setFloorImageDialog(const QString& floorId);
     bool saveDocument();
     bool saveDocumentAs();
-    bool confirmDiscardChanges();
+    // Asks before leaving a project with unsaved changes. False when the user cancels. keepAutosave leaves the autosave
+    // for the caller to remove once the project is really left, so a failed or cancelled open loses nothing.
+    bool confirmDiscardChanges(bool keepAutosave = false);
     void onDocumentChanged(unsigned changes);
     void updateTitle();
     void updateActions();
@@ -539,6 +553,7 @@ private:
     void exportAnyway();
     void loadExportReport();
     void updateExportUi();
+    void connectExportPanel();
     void openExportFolder();
     void exportSheets(const QString& format);
     void cancelWork();
@@ -784,7 +799,19 @@ private:
     bool imageFailed_ = false;
     bool screenshotMode_ = false;
     bool recoveryPending_ = false;
+    // True from the start of a background open until the last of its steps ran.
     bool opening_ = false;
+    OpenGuard* openGuard_ = nullptr;
+    QPointer<BackgroundTask> openTask_; // the read that runs, null once its result was taken
+    QString openName_;                  // the folder name of the project that opens, for the messages
+    int openTicket_ = 0;                // tells the open that is wanted from one that was cancelled
+    unsigned openChanges_ = 0;          // planChanges_ when the open started
+    QTimer* openStepTimer_ = nullptr;
+    // The stamps of the project files as the worker read them, until the watcher took them over.
+    std::optional<QString> openedStamp_;
+    // The folder of the project the last build and the last export were started for.
+    std::filesystem::path builtProject_;
+    std::filesystem::path exportedProject_;
     // What the worker read while a project opened, used once by the refresh that follows the open.
     std::optional<plynth::BuildReportRead> prefetchedBuild_;
     std::optional<plynth::ExportReportRead> prefetchedExport_;
