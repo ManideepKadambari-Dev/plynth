@@ -6111,7 +6111,7 @@ The switch is saved with `export format --lods on|off` in `export-options.json` 
 
 ### export --pack-orm
 
-`plynth export --pack-orm` packs each material's occlusion, roughness and metallic maps into one ORM image, without loss, for that export. A quality target other than `full` packs them too.
+`plynth export --pack-orm` packs each material that has two or more of its occlusion, roughness and metallic maps into one image, `Textures/<Material>_ORM.png`, without loss, for that export: occlusion in red, roughness in green, metallic in blue, as wide and tall as the widest and tallest map, 16 bits a channel when a map has more than 8, and the material's own roughness or metallic value where a map is missing. The separate maps are then left out of `Textures`. `budget.orm_saved_bytes` says how much texture memory it saves. A quality target other than `full` packs them too.
 
 ```
 plynth export --pack-orm
@@ -6162,17 +6162,19 @@ The answer's `result.budget.sheets.bake_wear` gives the `layer`, the `objects` b
 
 A game that wants to hide the rooms while the player is outside needs them as separate meshes. `plynth export --split-interior` tells every face of the building inside or outside and cuts each mesh that has both kinds into two objects. The outside faces stay in the object under its name and the inside faces go into `<name>_Inside`. No triangle is lost: the two halves together hold exactly the triangles of an export without it. It belongs to `export` itself.
 
-A wall face is inside when it looks into a room, and a wall that looks into a room on both sides is inside whole. The cut faces of windows and doors, the tops of outside walls and the street side of every outside wall are outside. Furniture is inside. Floors, ceilings, slabs, roofs and stairs are told face by face by rays: a face is outside when a ray from it gets out of the building, so the top of a roof is outside and the underside of a floor is inside. Doors and windows follow the wall they stand in. The Unreal Engine link joins the two halves apart, `SM_<Name>_<floor>` and `SM_<Name>_<floor>_Inside`, and gives the assembly the component groups `shell_inside` and `shell_outside` (both are sent with `shell`).
+In the native export a face is inside when a ray straight out of it along its normal meets another face of the building before it gets away, the same test the far version uses to tell what can be seen. The faces of an opening's reveal count as outside. Mixed meshes become `<name>` and `<name>_Inside`.
+
+Furniture and set dressing are inside. A door or window is inside when no face of it can be seen from outside. The faces of floors, ceilings, slabs, roofs and stairs are told from both sides. Every other part is outside. No triangle is lost: the two halves add up to the building.
 
 ```
 plynth export --split-interior
 ```
 
-The answer's `interior_split` holds `inside_faces`, `outside_faces`, `inside_triangles`, `outside_triangles`, `split_objects` (meshes that were cut) and `inside_openings` (the ids of the doors and windows in inside walls). Each mesh of `files[].meshes` says its `zone` (`inside` or `outside`). The same choice for the Unreal link is `link unreal set --split-interior on`.
+The answer's `interior_split` holds `inside_triangles`, `outside_triangles`, `split_objects` (meshes that were cut) and `inside_openings` (the ids of the doors and windows in inside walls). The inside pieces are the instances whose object name ends in `_Inside`. The same choice for the Unreal link is `link unreal set --split-interior on`.
 
 ### export --exterior-only
 
-Most buildings of a big map are never entered. `plynth export --exterior-only` is meant to also write `<Name>_Exterior.glb` and `<Name>_exterior.json` beside the other files, but the native export does not make it yet and says so in `format_notes`. It is: one mesh made of the outside faces of every written mesh, with the rooms, the inside walls and the furniture left out. Every window and door opening in an outside wall is closed by a flat back plane at the depth of its inside edge, in its own material slot, `Window_Back`, so a window shows a flat back where the room was and a fake interior can take the slot later. The mesh has no collision. The building's own files are exactly what they are without the switch. It belongs to `export` itself.
+Most buildings of a big map are never entered. `plynth export --exterior-only` also writes `<Name>_Exterior.glb` and `<Name>_exterior.json` beside the other files. It is one mesh made of the outside faces of every written mesh, with the rooms, the inside walls and the furniture left out. Every window and door opening in an outside wall is closed by a flat back plane at the depth of its inside edge, in its own material slot, `Window_Back`, so a window shows a flat back where the room was and a fake interior can take the slot later. The mesh has no collision. The building's own files are exactly what they are without the switch. It belongs to `export` itself.
 
 ```
 plynth export --exterior-only

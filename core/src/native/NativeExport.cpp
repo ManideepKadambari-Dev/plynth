@@ -18,6 +18,7 @@
 #include "plynth/core/Generators.h"
 #include "plynth/core/QualityTargets.h"
 #include "plynth/core/catalog/BuildChoices.h"
+#include "plynth/core/native/NativeBudget.h"
 #include "plynth/core/native/NativeChecks.h"
 #include "plynth/core/native/NativeKit.h"
 #include "plynth/core/native/NativeLods.h"
@@ -149,7 +150,7 @@ ExportMaterialSet materialSetOf(const NativeScene& scene, const std::map<std::st
 // What decides a link export's files: the build, the project's plan and every setting the steps read. When it equals the
 // stamp the last export left, that export's files are still right and the export is not made again. Every field of the
 // shaping is listed by hand, so a new field must be added here.
-std::string exportStamp(const ExportRequest& request, const fs::path& glbFile, const std::string& planFingerprint)
+std::string exportStamp(const ExportRequest& request, const fs::path& glbFile, const std::string& planFingerprint, int optionBits)
 {
     std::error_code ec;
     Sha1 sha;
@@ -200,6 +201,7 @@ std::string exportStamp(const ExportRequest& request, const fs::path& glbFile, c
     number(request.lightRules.shadowsPerRoom);
     number(request.lightRules.allShadows);
     number(request.lods ? (*request.lods ? 1 : 2) : 0);
+    number(optionBits);
     number(request.library ? 1 : 0);
     return sha.finish();
 }
@@ -356,19 +358,20 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         state.lods = request.lods ? *request.lods : false;
     }
     report.embedded = state.embedTextures;
-    // The shaping choices the native export does not apply yet are named, so nothing is ignored in silence.
+    // The choices of the request, the project's quality target and the project's saved shared options together.
+    ExportShaping shaping = request.settings.shaping;
+    applyProjectQualityTarget(shaping, request.project.settings);
     {
         const ExportOptionsRead saved = readExportOptions(request.projectFolder);
         const SharedExportOptions shared = saved.status.ok() ? saved.options.shared : SharedExportOptions{};
-        const ExportShaping& wanted = request.settings.shaping;
+        state.splitInterior = shaping.splitInterior || shared.splitInterior;
+        state.exteriorOnly = shaping.exteriorOnly || shared.exteriorVersion;
+        state.packOrm = shaping.packOrm;
+        // The shaping choices the native export does not apply yet are named, so nothing is ignored in silence.
         std::vector<std::string> unapplied;
-        if (wanted.packOrm) unapplied.push_back("pack ORM");
-        if (wanted.atlas || shared.atlas) unapplied.push_back("atlas");
-        if (wanted.trimSheet || shared.trimSheets) unapplied.push_back("trim sheets");
-        if (wanted.bakeWear || shared.bakeWear) unapplied.push_back("bake wear");
-        if (wanted.splitInterior || shared.splitInterior) unapplied.push_back("split interior");
-        if (wanted.exteriorOnly || shared.exteriorVersion) unapplied.push_back("outside only version");
-        if (wanted.instances) unapplied.push_back("instances");
+        if (shaping.atlas || shared.atlas) unapplied.push_back("atlas");
+        if (shaping.trimSheet || shared.trimSheets) unapplied.push_back("trim sheets");
+        if (shaping.bakeWear || shared.bakeWear) unapplied.push_back("bake wear");
         if (!unapplied.empty()) {
             std::string list;
             for (const std::string& name : unapplied) list += (list.empty() ? "" : ", ") + name;
@@ -401,7 +404,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     report.planFingerprint = planFingerprint(request.project);
 
     // A link export whose inputs equal the last one's keeps its files, which is most sends of an unchanged building.
-    const std::string stamp = link && request.settings.write && request.reuse ? exportStamp(request, glbFile, report.planFingerprint) : std::string();
+    const std::string stamp = link && request.settings.write && request.reuse ? exportStamp(request, glbFile, report.planFingerprint, (state.splitInterior ? 1 : 0) | (state.exteriorOnly ? 2 : 0) | (state.packOrm ? 4 : 0)) : std::string();
     const fs::path stampFile = exportDir / "export_stamp.txt";
     if (!stamp.empty()) {
         std::ifstream in(stampFile, std::ios::binary);
@@ -459,6 +462,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         return report;
     }
     state.staging = staging;
+    state.work = build / pathFromUtf8(kExportWorkFolder);
     state.outputRoot = exportDir;
     state.library = request.library;
 
@@ -508,8 +512,6 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     // What the export asks of the LOD and far version steps: the project's quality target and budget, as the Blender
     // export reads them.
     const ExportBudget& budget = request.project.settings.budget;
-    ExportShaping shaping = request.settings.shaping;
-    applyProjectQualityTarget(shaping, request.project.settings);
     NativeExportShaping shown;
     shown.lods = link || state.lods;
     shown.nanite = shaping.nanite;
@@ -579,6 +581,19 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         }
     }
     report.checks = runNativeQualityChecks(scene, checkParams);
+    // What the export holds against the project's budget, and its weight. The budget check only warns.
+    NativeBudgetInput measure;
+    measure.scene = &scene;
+    measure.budget = request.project.settings.budget;
+    measure.target = request.project.settings.qualityTarget;
+    measure.textureFile = state.textureFile;
+    measure.ormSourcePixels = state.ormSourcePixels;
+    measure.floors = performanceFloorNames(builtPlan ? builtPlan->plan : request.project.plan);
+    measure.packedOrm = state.packedOrm;
+    measure.ormSavedBytes = state.ormSavedBytes;
+    report.budget = measureNativeBudget(measure);
+    report.weight = measureNativeWeight(measure, report.budget);
+    report.checks.push_back(budgetCheck(report.budget, shaping));
     for (auto& [texture, file] : staged) texture->file = file;
     std::string failedNames;
     for (const QualityCheckResult& c : report.checks) {
@@ -637,6 +652,8 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         if (previous.status.ok() && request.outputFolder.empty()) {
             for (const fs::path& old : previous.report.files) fs::remove(old, ec);
             if (!previous.report.materialsFile.empty()) fs::remove(previous.report.materialsFile, ec);
+            if (!previous.report.exteriorFile.empty()) fs::remove(previous.report.exteriorFile, ec);
+            if (!previous.report.exteriorData.empty()) fs::remove(previous.report.exteriorData, ec);
             if (!previous.report.texturesFolder.empty()) fs::remove_all(previous.report.texturesFolder, ec);
         }
         fs::remove_all(exportDir / "Textures", ec);
@@ -751,6 +768,28 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     if (!state.libraryManifestName.empty()) report.libraryManifestFile = exportDir / pathFromUtf8(state.libraryManifestName);
     report.libraryMade = state.libraryMade;
     report.libraryReused = state.libraryReused;
+    if (report.weight) {
+        long long bytes = 0;
+        std::error_code sizeError;
+        for (const fs::path& file : report.files) bytes += static_cast<long long>(fs::file_size(file, sizeError));
+        if (!report.texturesFolder.empty()) {
+            for (fs::recursive_directory_iterator it(report.texturesFolder, sizeError), end; !sizeError && it != end; it.increment(sizeError)) {
+                if (it->is_regular_file(sizeError)) bytes += static_cast<long long>(it->file_size(sizeError));
+            }
+        }
+        report.weight->fileBytes = bytes;
+    }
+    report.interiorSplit = state.interiorSplit;
+    report.budget.ormSavedBytes = state.ormSavedBytes;
+    if (!state.exteriorFileName.empty()) {
+        report.exteriorFile = exportDir / pathFromUtf8(state.exteriorFileName);
+        report.exteriorData = exportDir / pathFromUtf8(state.exteriorDataName);
+        report.exteriorTriangles = state.exteriorTriangles;
+        report.exteriorBackPlanes = state.exteriorBackPlanes;
+    } else if (state.exteriorOnly && link) {
+        report.exteriorTriangles = state.exteriorTriangles;
+        report.exteriorBackPlanes = state.exteriorBackPlanes;
+    }
     report.exported = true;
     finish(true);
     if (!stamp.empty() && report.status.ok()) fileio::writeAtomic(stampFile, stamp + "\n");
