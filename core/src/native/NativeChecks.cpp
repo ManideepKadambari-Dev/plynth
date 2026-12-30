@@ -472,12 +472,19 @@ std::vector<QualityCheckResult> runNativeQualityChecks(const NativeScene& scene,
     if (params.profile == ExportProfile::Unreal) {
         Collector c;
         std::set<std::size_t> done;
+        // An asset of several parts can carry its collision on one of them, so an object counts as a whole.
+        std::set<std::pair<std::string, Id>> solid;
+        for (const auto& instance : scene.instances) {
+            if (instance.library && instance.mesh < scene.meshes.size() && scene.meshes[instance.mesh].collision != AssemblyCollision::None)
+                solid.insert({instance.kind, instance.id});
+        }
         for (const auto& instance : scene.instances) {
             if (instance.mesh >= scene.meshes.size() || !done.insert(instance.mesh).second)
                 continue;
             const NativeMesh& mesh = scene.meshes[instance.mesh];
             const std::string name = label(scene, instance);
-            if (needsCollision(instance.kind) && mesh.collision == AssemblyCollision::None) {
+            if (needsCollision(instance.kind) && mesh.collision == AssemblyCollision::None &&
+                !(instance.library && solid.count({instance.kind, instance.id}) != 0)) {
                 c.add(name + " has no collision mesh.", name, instance.id);
                 continue;
             }

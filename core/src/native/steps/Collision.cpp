@@ -1,12 +1,10 @@
 #include "Hull.h"
+#include "LibraryCollision.h"
 #include "StepKit.h"
 
 #include "plynth/core/Collision.h"
 
-#include <algorithm>
 #include <map>
-#include <oneapi/tbb/parallel_for.h>
-#include <set>
 
 namespace plynth {
 
@@ -28,6 +26,7 @@ public:
 
     Status run(NativeBuildContext& context) const override {
         const BuildPlan& plan = *context.input->plan;
+        nativecollision::StairSlopes slopes;
         for (std::size_t f = 0; f < plan.collision.size() && f < plan.floors.size(); ++f) {
             std::map<std::pair<std::string, Id>, std::size_t> seen;
             for (const CollisionShape& shape : plan.collision[f]) {
@@ -35,6 +34,12 @@ public:
                     return fail(ErrorCode::Cancelled, "The build was cancelled.");
                 }
                 const std::string kind(collisionTargetKindName(shape.kind));
+                // A stair from the library is no object of the build but a placed asset, which gets the slope below.
+                if (shape.kind == CollisionTargetKind::Stair && !shape.hulls.empty() &&
+                    nativecollision::hasAssetStair(context.scene, plan.floors[f].id, shape.id)) {
+                    slopes[{plan.floors[f].id, shape.id}] = shape.hulls.front();
+                    continue;
+                }
                 const std::size_t ordinal = seen[{kind, shape.id}]++;
                 NativeWorkObject* target = find(context, kind, shape.id, ordinal, shape.index);
                 if (target == nullptr) {
@@ -53,7 +58,7 @@ public:
                 context.counts.collision += static_cast<int>(shape.pieces.size() + shape.hulls.size());
             }
         }
-        boxItems(context);
+        context.counts.collision += nativecollision::setLibraryCollision(context.scene, slopes);
         return {};
     }
 
@@ -79,34 +84,6 @@ private:
         }
         // A kind with one object serves every shape of it.
         return at == 1 ? last : nullptr;
-    }
-
-    // One tight box for each placed library item mesh and each building part (cladding, skirting, cornice, casing, sill,
-    // overhang, band) that came without collision of its own. The box is the mesh bounds, which Unreal turns into simple
-    // box collision; no hull is worked out. Doors, windows, their leaves and the far version keep none: a box would close
-    // the opening or block the ground.
-    static void boxItems(NativeBuildContext& context) {
-        NativeScene& scene = context.scene;
-        std::set<std::size_t> done;
-        std::vector<std::size_t> boxed;
-        for (const NativeInstance& instance : scene.instances) {
-            const bool moving = instance.kind == "door" || instance.kind == "window" || instance.kind == "far";
-            if (moving) {
-                continue;
-            }
-            if (instance.mesh >= scene.meshes.size() || !done.insert(instance.mesh).second) {
-                continue;
-            }
-            NativeMesh& mesh = scene.meshes[instance.mesh];
-            if (mesh.collision != AssemblyCollision::None || mesh.positions.empty()) {
-                continue;
-            }
-            mesh.collision = mesh.hulls.empty() ? AssemblyCollision::Box : AssemblyCollision::Convex;
-            boxed.push_back(instance.mesh);
-        }
-        // The hash covers the collision kind, so each changed mesh is hashed again, all of them side by side.
-        tbb::parallel_for(std::size_t(0), boxed.size(), [&](std::size_t i) { setMeshHash(scene.meshes[boxed[i]]); });
-        context.counts.collision += static_cast<int>(boxed.size());
     }
 };
 
