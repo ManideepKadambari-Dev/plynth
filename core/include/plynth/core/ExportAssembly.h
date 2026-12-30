@@ -3,6 +3,7 @@
 #include "BuildGeometry.h"
 #include "BuildJob.h"
 #include "Export.h"
+#include "GameplayData.h"
 #include "Kit.h"
 #include "Project.h"
 #include "Status.h"
@@ -250,6 +251,11 @@ struct AssemblyExtras {
 };
 AssemblyExtras makeAssemblyExtras(const Project& project, const BuildPlan& plan, const std::string& stripMaterialKey,
                                   const LightBudgetPlan* lights = nullptr);
+
+// The tags of a door leaf or window sash that swings: "Plynth.Door" or "Plynth.Window" and, for a door, the tags of the
+// two rooms it joins, front side first ("Room:<id>", "Room:Outside" for none, and "Room.<Type>"), so a game knows which
+// rooms a door connects.
+std::vector<std::string> openingPieceTags(const Plan& plan, const GameplayData& data, std::string_view opening, bool door);
 
 // The most lights that cast shadows whose reach holds one place: what Virtual Shadow Maps draw on one pixel at worst.
 int assemblyShadowOverlap(const ExportAssembly& assembly);
