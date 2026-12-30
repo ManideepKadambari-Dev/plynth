@@ -549,7 +549,7 @@ TEST_CASE("sunk walls go down to their bottom in the native build", "[core][leve
     const auto lowest = [](const test::NativeBuilt& b) {
         double low = 1e9;
         for (const NativeInstance* walls : b.ofKind("walls")) {
-            for (const Float3& p : b.scene.meshes[walls->mesh].positions) low = std::min<double>(low, p.z + walls->transform[11]);
+            for (const Float3& p : b.scene.meshes[walls->mesh].positions) low = std::min<double>(low, p.z + walls->transform[14]);
         }
         return low;
     };

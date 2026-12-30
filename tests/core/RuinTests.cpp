@@ -421,6 +421,7 @@ TEST_CASE("a ruin builds natively with broken walls", "[core][ruin][native]")
 {
     const Project p = ruinedTwoFloors(4, 0.8);
     const auto built = test::buildNatively(p, "ruin-native");
+    INFO(built->errors());
     CHECK(built->report.errorCount() == 0);
     CHECK_FALSE(built->ofKind("walls").empty());
 }

@@ -45,6 +45,16 @@ struct NativeBuilt {
         return nullptr;
     }
 
+    // The errors of the build, one a line, for a message when a test finds some.
+    std::string errors() const
+    {
+        std::string text;
+        for (const BuildProblem& problem : report.problems) {
+            if (problem.severity == BuildSeverity::Error) text += problem.code + ": " + problem.message + "\n";
+        }
+        return text;
+    }
+
     // The problems of the build with this code.
     int problems(const std::string& code) const
     {

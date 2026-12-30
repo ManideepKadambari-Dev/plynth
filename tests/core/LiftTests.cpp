@@ -255,5 +255,6 @@ TEST_CASE("a lift builds natively without a failed part", "[core][lift][native]"
     const Project p = withLift();
     const auto built = test::buildNatively(p, "lift-native");
     CHECK(built->problems("part_failed") == 0);
+    INFO(built->errors());
     CHECK(built->report.errorCount() == 0);
 }

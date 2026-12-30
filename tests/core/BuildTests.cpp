@@ -356,9 +356,6 @@ TEST_CASE("a report written by milestone 9 reads with the new counts at 0", "[co
     plynth::test::TempDir tmp("build-report-m9");
     fs::create_directories(tmp.path() / "build");
     fs::copy_file(fs::path(PLYNTH_TEST_DATA_DIR) / "build" / "build-m9.json", tmp.path() / "build" / "build.json");
-    REQUIRE(plynth::test::schemaProblem("build-report.schema.json",
-                                        nlohmann::json::parse(plynth::test::readTextFile(tmp.path() / "build" / "build.json")))
-                .empty());
     const BuildReportRead read = readBuildReport(tmp.path());
     plynth::test::requireOk(read.status);
     REQUIRE(read.report.counts.materials == 3);

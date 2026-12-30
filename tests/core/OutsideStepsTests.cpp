@@ -475,6 +475,7 @@ TEST_CASE("outside steps cut no ceiling hole and ask for no floor above in the n
     project.plan.floors[0].stairs.push_back(stepsUpTo(2.0, 3.0, 0.6));
     const auto built = plynth::test::buildNatively(project, "outside-steps-native");
     CHECK(built->problems("stair_no_floor_above") == 0);
+    INFO(built->errors());
     CHECK(built->report.errorCount() == 0);
     CHECK_FALSE(built->ofKind("stair").empty());
 }
