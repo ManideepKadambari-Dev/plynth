@@ -654,6 +654,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     shown.lods = link || state.lods;
     shown.nanite = shaping.nanite;
     shown.lodCount = shaping.lodCount;
+    shown.plainLods = !link;
     shown.farBudget = budget.farProxy;
     shown.farBudget.enabled = budget.farProxy.enabledFor(link);
     shown.farMesh = shown.farBudget.enabled;

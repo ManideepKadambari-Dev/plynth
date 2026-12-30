@@ -6100,9 +6100,9 @@ plynth export --lods
 plynth export format --lods off
 ```
 
-- In an FBX each such mesh is an empty of the mesh's own name with the node type `LodGroup`, and under it the objects `<name>_LOD0` (the full mesh), `<name>_LOD1` (about 50 percent of the triangles) and `<name>_LOD2` (about 25 percent). Blender's FBX writer sets the node type, but it does not write the switching distances, so the engine uses its own defaults.
-- A GLB holds the same empty and objects as plain named nodes. Blender's glTF writer cannot write the `MSFT_lod` extension, so a viewer that does not know these names shows all levels.
-- The simpler levels are made with Blender's decimate and keep the UV maps and material slots. Points on the border of a face group (the rim of a door or window opening), on a seam, on a sharp edge and on the edge of a UV island are held in place, so openings and silhouettes keep their shape as far as the tool allows. A level is kept only when it has 85 percent of the triangles of the level before or fewer.
+- Each object is one node with its full mesh, and its simpler levels are listed on that node with the glTF extension `MSFT_lod`, nearest first. The level meshes are named `<name>_lod1` (about 50 percent of the triangles) and `<name>_lod2` (about 25 percent) and share the full mesh's points. A viewer that does not know the extension shows the full mesh alone. The file has no switching distances, so the engine uses its own defaults.
+- The simpler levels keep the UV maps, normals and material slots. Points on the border of a material slot, such as the rim of a door or window opening, are held in place, so openings and silhouettes keep their shape. A level is kept only when it has 85 percent of the triangles of the level before or fewer.
+- Solid meshes get them whatever the quality target says about Nanite, because the tool that reads the file may have none.
 - Meshes under 200 triangles, decals, glass panes, meshes that hold glass and solid faces together, collision and lights get none. Repeats that share a mesh share its levels.
 - `lod_meshes` and `lod_triangles` of the export report say what was made. A mesh with a very small triangle count or too many held points can end up with only one level or none.
 - The Unreal Engine link does not use this: a send keeps every mesh whole for Nanite.
