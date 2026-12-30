@@ -39,8 +39,6 @@ constexpr double kTopPower = 6.0;
 constexpr float kTopRadius = 0.5f;
 // How far past the room a lamp of the building still counts, in metres.
 constexpr double kLampReach = 6.0;
-// The brightness of a light strip or bulb that shows its built-in look.
-constexpr float kGlowLook = 5.0f;
 constexpr float kPi = 3.14159265358979f;
 constexpr float kFar = 1e4f;
 constexpr float kLift = 1e-3f;      // metres a ray starts off the surface it leaves
@@ -573,7 +571,6 @@ struct RoomRenderer::Impl {
             V3 glow{m.emission[0], m.emission[1], m.emission[2]};
             if (shows("emission") && luminance(glow) <= 0.0f) glow = {1.0f, 1.0f, 1.0f};
             look.emission = glow * m.emissionStrength;
-            if (m.emissionStrength <= 0.0f && (m.surface == "Light_Strip" || m.surface == "Light_Bulb")) look.emission = look.colour * kGlowLook;
             look.through = m.alpha != NativeAlpha::Opaque || shows("transmission");
             looks.push_back(look);
         }

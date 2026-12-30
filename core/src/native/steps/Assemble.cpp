@@ -7,8 +7,15 @@
 #include "plynth/core/Lighting.h"
 #include "plynth/core/ProjectFiles.h"
 
+#include <algorithm>
+#include <array>
+#include <cmath>
 #include <filesystem>
 #include <map>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace plynth {
 
@@ -94,6 +101,57 @@ void addTexture(NativeMaterial& material, const std::filesystem::path& file, std
     material.textures.push_back(std::move(texture));
 }
 
+// The colour and strength a light strip or a bulb with no material of its own glows with.
+struct Glow {
+    Vec3 colour;
+    double strength = 0.0;
+};
+
+// One step of glow for every 2 W of a lamp, or for every 2 W per metre of a strip.
+constexpr double kWattsPerGlow = 2.0;
+
+// The glow of the given lights: their mean colour and mean power, or the given warm white when there are none.
+Glow meanGlow(const std::vector<std::pair<Vec3, double>>& lights, const Glow& none)
+{
+    if (lights.empty()) return none;
+    const double count = static_cast<double>(lights.size());
+    Glow mean{Vec3{0.0, 0.0, 0.0}, 0.0};
+    for (const auto& [colour, watts] : lights) {
+        mean.colour.x += colour.x / count;
+        mean.colour.y += colour.y / count;
+        mean.colour.z += colour.z / count;
+        mean.strength += watts / count / kWattsPerGlow;
+    }
+    return mean;
+}
+
+// The glow of a light strip or bulb slot that has no material, from the building's own strips or lamps. Empty for
+// every other slot.
+std::optional<Glow> glowOf(const BuildSlot& slot, const BuildPlan& plan)
+{
+    if (!slot.material.empty()) return std::nullopt;
+    std::vector<std::pair<Vec3, double>> lights;
+    if (slot.surface == "Light_Strip") {
+        for (const std::vector<StripLight>& floor : plan.stripLights) {
+            for (const StripLight& strip : floor) {
+                const double length = std::hypot(strip.end.x - strip.start.x, strip.end.y - strip.start.y, strip.end.z - strip.start.z);
+                lights.emplace_back(strip.colour, length > 1e-6 ? strip.power / length : strip.power);
+            }
+        }
+        return meanGlow(lights, Glow{Vec3{1.0, 0.85, 0.66}, 22.5 / kWattsPerGlow});
+    }
+    if (slot.surface == "Light_Bulb") {
+        for (const std::vector<SpotLight>& floor : plan.spotLights) {
+            for (const SpotLight& lamp : floor) lights.emplace_back(lamp.colour, lamp.power);
+        }
+        for (const FloorFinish& floor : plan.finish) {
+            for (const LightBuild& lamp : floor.lights) lights.emplace_back(lamp.colour, lamp.power);
+        }
+        return meanGlow(lights, Glow{Vec3{1.0, 0.9, 0.8}, 60.0 / kWattsPerGlow});
+    }
+    return std::nullopt;
+}
+
 // The material of a slot: a library material's textures, or the neutral look of its surface.
 NativeMaterial makeMaterial(const BuildSlot& slot, const BuildPlan& plan)
 {
@@ -124,13 +182,24 @@ NativeMaterial makeMaterial(const BuildSlot& slot, const BuildPlan& plan)
             addTexture(m, file, mapChannelName(channel), colour);
         }
         if (!library->opacity.empty()) m.alpha = NativeAlpha::Blend;
-        m.emissionStrength = static_cast<float>(library->surface.emissionStrength);
+        // The glow picture of a material has the colour, so the glow itself is white.
+        if (library->extraMaps.contains(MapChannel::Emission)) {
+            m.emission = {1.0f, 1.0f, 1.0f};
+            m.emissionStrength = static_cast<float>(library->surface.emissionStrength);
+        }
     } else {
         m.baseColour = {toLinear(look.colour[0]), toLinear(look.colour[1]), toLinear(look.colour[2]), look.alpha};
         m.roughness = look.roughness;
         m.metallic = look.metallic;
         if (look.alpha < 1.0f) m.alpha = NativeAlpha::Blend;
         m.surface = slot.surface.empty() ? slot.name : slot.surface;
+        if (const std::optional<Glow> glow = glowOf(slot, plan)) {
+            const std::array<float, 3> colour{static_cast<float>(glow->colour.x), static_cast<float>(glow->colour.y), static_cast<float>(glow->colour.z)};
+            m.baseColour = {toLinear(colour[0]), toLinear(colour[1]), toLinear(colour[2]), 1.0f};
+            m.roughness = 0.4f;
+            m.emission = colour;
+            m.emissionStrength = static_cast<float>(glow->strength);
+        }
     }
     Sha1 sha;
     sha.add(m.key);
@@ -138,6 +207,7 @@ NativeMaterial makeMaterial(const BuildSlot& slot, const BuildPlan& plan)
     sha.add(m.baseColour.data(), sizeof(float) * 4);
     sha.add(&m.metallic, sizeof(float));
     sha.add(&m.roughness, sizeof(float));
+    sha.add(m.emission.data(), sizeof(float) * 3);
     sha.add(&m.emissionStrength, sizeof(float));
     sha.add(&m.tileSize, sizeof(double));
     const unsigned char alpha = static_cast<unsigned char>(m.alpha);

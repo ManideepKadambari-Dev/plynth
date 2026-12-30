@@ -564,4 +564,20 @@ TEST_CASE("a cove strip reaches the native build as one housing", "[lightstrips]
     CHECK(housing->id == "ls1");
     CHECK(built->problems("part_invalid") == 0);
     CHECK(built->problems("part_failed") == 0);
+
+    // The strip glows with its own colour, one step for every 2 W per metre.
+    const auto material = std::find_if(built->scene.materials.begin(), built->scene.materials.end(),
+                                       [](const NativeMaterial& m) { return m.slot == "Light_Strip"; });
+    REQUIRE(material != built->scene.materials.end());
+    const BuildPlan plan = makeBuildPlan(project, BuildAssetSource{});
+    REQUIRE_FALSE(plan.stripLights.empty());
+    REQUIRE_FALSE(plan.stripLights[0].empty());
+    const StripLight& light = plan.stripLights[0][0];
+    const double length = std::hypot(light.end.x - light.start.x, light.end.y - light.start.y, light.end.z - light.start.z);
+    REQUIRE(length > 0.0);
+    CHECK_THAT(material->emissionStrength, WithinAbs(light.power / length / 2.0, 1e-3));
+    CHECK_THAT(material->emission[0], WithinAbs(light.colour.x, 1e-5));
+    CHECK_THAT(material->emission[1], WithinAbs(light.colour.y, 1e-5));
+    CHECK_THAT(material->emission[2], WithinAbs(light.colour.z, 1e-5));
+    CHECK_THAT(material->roughness, WithinAbs(0.4, 1e-5));
 }
