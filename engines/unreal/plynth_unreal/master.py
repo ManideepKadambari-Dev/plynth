@@ -18,7 +18,7 @@ from .parameters import (COPY_VALUE_NAMES, CUSTOM_DATA_INDEX, EXTRA_SAMPLERS, FE
 # bake the same, so the glass twin and the far version light the same windows without speckle. 13: a window whose pane
 # carries its room is lit when its room's lights are on (the room switch, room_lights), not by LitShare. 14: the night
 # code gets all four room words (13 gave it three and did not compile).
-GRAPH_VERSION = "master-graph-15"
+GRAPH_VERSION = "master-graph-16"
 
 # The uses every Plynth master is saved with, by the name of the engine's usage: static meshes, Nanite meshes, the
 # instanced components joined parts and kit pieces use, and baked lighting for parts a user makes static in a project

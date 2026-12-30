@@ -271,6 +271,44 @@ TEST_CASE("the colour layers go into a GLB under names no viewer tints with and 
     CHECK(meshContentHash(bare) != mesh.hash);
 }
 
+TEST_CASE("with weathering a link never sends the baked wear alone, which its materials would take for paint", "[core][native][weathering][export]")
+{
+    for (const bool weathered : {false, true}) {
+        CAPTURE(weathered);
+        test::TempDir dir("weather-link");
+        NativeScene scene = test::sampleScene(dir.path());
+        for (NativeInstance& instance : scene.instances) instance.library.reset();
+        fs::create_directories(buildFolder(dir.path()));
+        test::requireOk(writeGlb(scene, buildFolder(dir.path()) / std::string(kBuildGlbFileName)));
+        ExportRequest request;
+        request.projectFolder = dir.path();
+        request.project = makeNewProject();
+        request.project.settings.name = "Sample";
+        if (weathered) request.project.settings.look.weathering = Weathering{};
+        request.settings.profile = ExportProfile::Unreal;
+        request.settings.shaping.bakeWear = true;
+        request.settings.force = true;
+        request.outputFolder = buildFolder(dir.path()) / "links" / "unreal" / "out";
+        const ExportReport report = runExport(request);
+        test::requireOk(report.status);
+        std::ifstream in(report.linkBundleFile, std::ios::binary);
+        const nlohmann::json bundle = nlohmann::json::parse(in);
+        int withColour = 0;
+        for (const nlohmann::json& mesh : bundle.at("meshes")) {
+            bool colour = false;
+            bool shape = false;
+            for (const nlohmann::json& s : mesh.at("streams")) {
+                colour = colour || s.at("name") == "colour";
+                shape = shape || s.at("name") == "shape";
+            }
+            if (!colour) continue; // the far version has its own material
+            ++withColour;
+            CHECK(shape == weathered);
+        }
+        CHECK(withColour >= 2);
+    }
+}
+
 TEST_CASE("the mesh file of a link gives the engine one colour stream, the weathering first", "[core][native][weathering][glb]")
 {
     test::TempDir dir("weather-streams");

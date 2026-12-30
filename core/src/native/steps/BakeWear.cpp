@@ -2,7 +2,6 @@
 
 #include "ExportState.h"
 
-#include "plynth/core/Project.h"
 #include "plynth/core/native/NativeBuild.h"
 
 #include <oneapi/tbb/parallel_for.h>
@@ -391,8 +390,7 @@ constexpr int kBakeOrder = 90;
 // (corners, under sills, behind frames), green the edge (convex edges above 0.5, concave corners below), blue the thickness,
 // alpha 1. The engine material reads the layer to put dirt in the real corners and wear on the real edges. A mesh the bake
 // does not read, one placed more than once or a kit piece or a library part of an engine link, gets the neutral layer, so a
-// joined mesh never has a layer on only part of it. An engine reads one colour layer of a mesh, the painted weathering when
-// the building has it, so for a link the meshes nothing was painted on then get a clean one.
+// joined mesh never has a layer on only part of it.
 class BakeWearStep : public NativeStep {
 public:
     std::string_view id() const override { return "bake_wear"; }
@@ -429,8 +427,6 @@ public:
             nativewear::addWorldTriangles(mesh, inst.transform, skip, triangles);
         }
         if (context.stop.stop_requested()) return fail(ErrorCode::Cancelled, "The export was stopped.");
-        const Project* project = context.input != nullptr ? context.input->project : nullptr;
-        const bool cleanPaint = state->link && project != nullptr && project->settings.look.weathering.has_value();
         const nativewear::Tree tree(std::move(triangles));
         long long rays = 0;
         long long vertices = 0;
@@ -443,7 +439,6 @@ public:
             } else {
                 mesh.colours.assign(mesh.positions.size(), Float4{1.0f, 0.5f, 1.0f, 1.0f});
             }
-            if (cleanPaint && mesh.weathering.empty()) mesh.weathering.assign(mesh.positions.size(), Float4{0.0f, 0.0f, 0.0f, 1.0f});
             setMeshHash(mesh);
             if (context.stop.stop_requested()) return fail(ErrorCode::Cancelled, "The export was stopped.");
         }

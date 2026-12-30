@@ -39,7 +39,7 @@ namespace plynth {
 //                 and wear, painted once nothing else changes the meshes), assemble 900
 //   Export phase: fake_interiors 12 (room pictures of the building as it was built), hidden_faces 20 (faces nobody can
 //                 see go), lods 100 (meshoptimizer, export only), far_proxy 200, textures 300, write_glb 800,
-//                 link_bundle 850, checks 900
+//                 clean_paint 280 (links), link_bundle 850, checks 900
 // A step adds work objects, changes them, or (assemble) turns them into the scene's unique meshes and instances.
 
 inline constexpr std::string_view kBuildGlbFileName = "building.glb"; // in build/, read by the export and the 3D view
