@@ -601,6 +601,32 @@ class InteriorsFileTests(unittest.TestCase):
                     with self.assertRaises(LinkError):
                         looks_step.read_interiors(path)
 
+    # A send whose export pictured no room keeps the glass and says why; one whose atlas is gone is refused.
+    def test_no_rooms_and_a_missing_atlas(self):
+        notes = []
+        with tempfile.TemporaryDirectory() as folder:
+            ctx = type("Context", (), {})()
+            ctx.source_folder = folder
+            ctx.source = lambda relative: os.path.join(folder, relative)
+            ctx.result = type("Result", (), {"note": lambda inner, text: notes.append(text)})()
+            self.assertIsNone(looks_step.import_interiors(ctx))
+            self.assertEqual(len(notes), 1)
+            self.assertIn("no room large enough to picture", notes[0])
+            # The file as the export writes it for one room and for three pictures of a folder.
+            doc = {"format": "plynth-interiors", "version": 1, "atlas": "Textures/T_Sample_Interiors.png", "columns": 1,
+                   "rows": 1, "rooms": 1, "room_size": [4.0, 2.7, 3.0], "far_fraction": 0.5,
+                   "pictures": [{"source": "room", "room": "r1"}]}
+            path = os.path.join(folder, "Sample_interiors.json")
+            for changes in ({}, {"columns": 3, "rooms": 3, "room_size": [4.0, 2.7, 4.0],
+                                 "pictures": [{"source": "folder", "file": "%s.png" % name} for name in "abc"]}):
+                with open(path, "w", encoding="utf-8") as handle:
+                    json.dump(dict(doc, **changes), handle)
+                self.assertEqual(looks_step.read_interiors(path)["rooms"], dict(doc, **changes)["rooms"])
+            with self.assertRaises(LinkError) as caught:
+                looks_step.import_interiors(ctx)
+            self.assertIn("T_Sample_Interiors.png is missing", str(caught.exception))
+            self.assertEqual(len(notes), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

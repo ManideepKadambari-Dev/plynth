@@ -215,7 +215,7 @@ def interiors_file(ctx):
     return found[0].replace("\\", "/") if found else None
 
 
-# Reads and checks an interiors file (written by blender/plynth/exporting/fake_interiors.py). Raises bad_job when it
+# Reads and checks an interiors file (written by core/src/native/steps/RoomPictures.cpp). Raises bad_job when it
 # is not one.
 def read_interiors(path):
     try:
@@ -241,11 +241,12 @@ def read_interiors(path):
 
 
 # Imports the room pictures atlas of the interiors file into the building's Textures folder and returns what the
-# interior windows need, or None (with a note) when the export wrote none.
+# interior windows need, or None (with a note) when the building has no room large enough to picture.
 def import_interiors(ctx):
     path = interiors_file(ctx)
     if path is None:
-        ctx.result.note("Fake interiors are on, but the export wrote no room pictures, so the windows keep their glass.")
+        ctx.result.note("Fake interiors are on, but the building has no room large enough to picture, so the windows "
+                        "keep their glass.")
         return None
     doc = read_interiors(path)
     filename = ctx.source(doc["atlas"])
