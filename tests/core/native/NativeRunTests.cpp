@@ -126,7 +126,7 @@ TEST_CASE("runBuild writes the glb and the report, and goes through the stages",
     CHECK(report.steps.front().step == "check");
     CHECK(report.steps.back().step == "write_glb");
     CHECK_FALSE(fs::exists(f.lockFile()));
-    CHECK(fileProblem("build-report.schema.json", f.buildReportFile()).empty());
+    CHECK(fileProblem("build-report.schema.json", f.buildReportFile()) == "");
 }
 
 TEST_CASE("runBuild refuses before doing anything", "[core][native][run][build]") {
@@ -195,7 +195,7 @@ TEST_CASE("built-plan.json and used-items.json describe the last successful buil
     CHECK(used.items.planFingerprint == planFingerprint(f.project));
     CHECK(std::is_sorted(used.items.assets.begin(), used.items.assets.end()));
     CHECK(std::is_sorted(used.items.materials.begin(), used.items.materials.end()));
-    CHECK(fileProblem("used-items.schema.json", f.folder / "build" / "used-items.json").empty());
+    CHECK(fileProblem("used-items.schema.json", f.folder / "build" / "used-items.json") == "");
 }
 
 TEST_CASE("readBuildReport gives back the report that was written", "[core][native][run][build]") {
@@ -265,7 +265,7 @@ TEST_CASE("runExport writes the glb, the materials file and the report", "[core]
     CHECK(report.passed());
     CHECK_FALSE(fs::exists(f.lockFile()));
     CHECK_FALSE(fs::exists(f.exportDir() / ".staging"));
-    CHECK(fileProblem("export-report.schema.json", f.exportReportFile()).empty());
+    CHECK(fileProblem("export-report.schema.json", f.exportReportFile()) == "");
     CHECK(fs::exists(report.materialsFile));
 }
 
@@ -366,7 +366,7 @@ TEST_CASE("a grouped project exports one file per group", "[core][native][run][e
     CHECK(report.exporter == "grouped");
     CHECK(report.files.size() > 1);
     for (const fs::path& file : report.files) CHECK(fs::exists(file));
-    CHECK(fileProblem("export-report.schema.json", f.exportReportFile()).empty());
+    CHECK(fileProblem("export-report.schema.json", f.exportReportFile()) == "");
 }
 
 TEST_CASE("saved group edits rename the file and the next export removes the old one", "[core][native][run][export][groups]") {
@@ -413,7 +413,7 @@ TEST_CASE("an export with gameplay data on writes the file and reports it", "[co
     CHECK(schemaProblem("gameplay.schema.json", written) == "");
     CHECK(written["project"] == "Square");
     CHECK(written["lights"][0]["position"][2] == 2.9);
-    CHECK(fileProblem("export-report.schema.json", f.exportReportFile()).empty());
+    CHECK(fileProblem("export-report.schema.json", f.exportReportFile()) == "");
     const ExportReportRead read = readExportReport(f.folder);
     requireOk(read.status);
     CHECK(read.report.gameplay.lights == 1);
@@ -456,7 +456,7 @@ TEST_CASE("an export with the license report on writes both files, and off remov
     CHECK(schemaProblem("license-report.schema.json", written) == "");
     CHECK(written["plan_fingerprint"] == "abc");
     CHECK(readTextFile(text).find("not legal advice") != std::string::npos);
-    CHECK(fileProblem("export-report.schema.json", f.exportReportFile()).empty());
+    CHECK(fileProblem("export-report.schema.json", f.exportReportFile()) == "");
 
     options.licenses.enabled = false;
     requireOk(writeExportOptions(f.folder, options));
@@ -543,7 +543,7 @@ TEST_CASE("every sample project builds and exports natively", "[core][native][ru
         for (const BuildProblem& problem : built.problems) {
             if (problem.severity == BuildSeverity::Error) CHECK(problem.code == "no_library");
         }
-        CHECK(fileProblem("build-report.schema.json", folder / "build" / "build.json").empty());
+        CHECK(fileProblem("build-report.schema.json", folder / "build" / "build.json") == "");
 
         ExportRequest request;
         request.projectFolder = folder;
@@ -552,7 +552,7 @@ TEST_CASE("every sample project builds and exports natively", "[core][native][ru
         requireOk(exported.status);
         CHECK(exported.exported);
         CHECK_FALSE(exported.files.empty());
-        CHECK(fileProblem("export-report.schema.json", folder / "export" / "export_report.json").empty());
+        CHECK(fileProblem("export-report.schema.json", folder / "export" / "export_report.json") == "");
     }
 }
 

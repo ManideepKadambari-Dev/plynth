@@ -459,7 +459,7 @@ TEST_CASE("a self check send asks the script for checks and keeps them in the re
     REQUIRE(report.checks.size() == 1);
     CHECK(report.checks[0] == EngineCheckResult{"scale", "pass", "The building has the size of its walls."});
     CHECK(report.screenshot == f.request.screenshot);
-    CHECK(LinkFixture::fileProblem("link-report.schema.json", f.reportFile()).empty());
+    CHECK(LinkFixture::fileProblem("link-report.schema.json", f.reportFile()) == "");
 
     const EngineLinkReportRead read = readEngineLinkReport(f.projectFolder, kUnrealLinkId);
     requireOk(read.status);
@@ -510,7 +510,7 @@ TEST_CASE("a swap probe reaches the job and the slots the script kept come back 
     const std::string firstMesh = "/Game/Plynth/Square/Meshes/" + job["meshes"][0]["assets"][0]["asset"].get<std::string>();
     CHECK(report.userSlots[0] == EngineSlotResult{firstMesh, "Wall_w3_Left", "/Engine/BasicShapes/BasicShapeMaterial", "kept"});
     INFO(LinkFixture::fileProblem("link-report.schema.json", f.reportFile()));
-    CHECK(LinkFixture::fileProblem("link-report.schema.json", f.reportFile()).empty());
+    CHECK(LinkFixture::fileProblem("link-report.schema.json", f.reportFile()) == "");
     const EngineLinkReportRead read = readEngineLinkReport(f.projectFolder, kUnrealLinkId);
     requireOk(read.status);
     CHECK(read.report.userSlots == report.userSlots);
@@ -830,7 +830,7 @@ TEST_CASE("a remove takes the building out of the editor, forgets the target and
     CHECK_FALSE(f.storedOptions().target);
     CHECK_FALSE(fs::exists(sent));
     INFO(LinkFixture::fileProblem("link-report.schema.json", f.reportFile()));
-    CHECK(LinkFixture::fileProblem("link-report.schema.json", f.reportFile()).empty());
+    CHECK(LinkFixture::fileProblem("link-report.schema.json", f.reportFile()) == "");
     const EngineLinkReportRead read = readEngineLinkReport(f.projectFolder, kUnrealLinkId);
     requireOk(read.status);
     CHECK(read.report.removed);
@@ -889,7 +889,7 @@ TEST_CASE("a shared clean lists first, deletes on request, and leaves the buildi
     CHECK(fs::exists(sent));
     CHECK(f.storedOptions().target);
     INFO(LinkFixture::fileProblem("link-report.schema.json", f.reportFile()));
-    CHECK(LinkFixture::fileProblem("link-report.schema.json", f.reportFile()).empty());
+    CHECK(LinkFixture::fileProblem("link-report.schema.json", f.reportFile()) == "");
     const EngineLinkReportRead read = readEngineLinkReport(f.projectFolder, kUnrealLinkId);
     requireOk(read.status);
     CHECK(read.report.sharedClean == "done");
@@ -956,7 +956,7 @@ TEST_CASE("a remove needs no build, names what still uses the building, and is n
     CHECK(report.usedElsewhere == std::vector<std::string>{"/Game/Maps/L_Town"});
     CHECK_FALSE(f.storedOptions().target);
     INFO(LinkFixture::fileProblem("link-report.schema.json", f.reportFile()));
-    CHECK(LinkFixture::fileProblem("link-report.schema.json", f.reportFile()).empty());
+    CHECK(LinkFixture::fileProblem("link-report.schema.json", f.reportFile()) == "");
     CHECK(readEngineLinkReport(f.projectFolder, kUnrealLinkId).report.usedElsewhere == report.usedElsewhere);
 
     request.action = EngineAction::Remove;
@@ -1009,8 +1009,8 @@ TEST_CASE("a send prepares the native export, runs the script in the editor and 
     INFO(f.script.schemaProblem);
     CHECK(f.script.schemaProblem.empty());
     INFO(LinkFixture::fileProblem("unreal-job.schema.json", f.jobFile()));
-    CHECK(LinkFixture::fileProblem("unreal-job.schema.json", f.jobFile()).empty());
-    CHECK(LinkFixture::fileProblem("link-report.schema.json", f.reportFile()).empty());
+    CHECK(LinkFixture::fileProblem("unreal-job.schema.json", f.jobFile()) == "");
+    CHECK(LinkFixture::fileProblem("link-report.schema.json", f.reportFile()) == "");
     CHECK(readTextFile(report.logFile).find("plynth_link: ok") != std::string::npos);
 
     const EngineLinkOptions stored = f.storedOptions();
@@ -1091,7 +1091,7 @@ TEST_CASE("a blocked export sends nothing and stores no target", "[core][link]")
     CHECK_FALSE(fs::exists(f.lockFile()));
 
     INFO(LinkFixture::fileProblem("link-report.schema.json", f.reportFile()));
-    CHECK(LinkFixture::fileProblem("link-report.schema.json", f.reportFile()).empty());
+    CHECK(LinkFixture::fileProblem("link-report.schema.json", f.reportFile()) == "");
     const nlohmann::json written = nlohmann::json::parse(readTextFile(f.reportFile()));
     CHECK(written["status"]["code"] == "quality_failed");
     CHECK(written["export"]["error"]["code"] == "quality_failed");
@@ -1125,7 +1125,7 @@ TEST_CASE("a second send tells the editor that nothing changed, and a changed me
     requireOk(written.status);
     CHECK(written.report.sync == first.sync);
     CHECK(written.report.timing == first.timing);
-    CHECK(f.fileProblem("link-report.schema.json", f.reportFile()).empty());
+    CHECK(f.fileProblem("link-report.schema.json", f.reportFile()) == "");
     const auto record = readSentRecord(f.projectFolder, kUnrealLinkId, first.target->projectRoot);
     CHECK_FALSE(record.empty());
 
