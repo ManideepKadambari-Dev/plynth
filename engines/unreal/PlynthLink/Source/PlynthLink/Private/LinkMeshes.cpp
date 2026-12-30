@@ -325,6 +325,20 @@ namespace
 		return true;
 	}
 
+	// The lightmap size of a mesh, by the rule of lod_rules.py: about 16 texels for each metre of the square root of its
+	// box's surface, a power of two from 32 to 2048.
+	int32 LightmapResolution(const FMeshDescription& Description)
+	{
+		const FVector Size = Description.ComputeBoundingBox().GetSize() / 100.0;
+		const double Wanted = FMath::Sqrt(2.0 * (Size.X * Size.Y + Size.Y * Size.Z + Size.Z * Size.X)) * 16.0;
+		int32 Resolution = 32;
+		while (Resolution < Wanted && Resolution < 2048)
+		{
+			Resolution *= 2;
+		}
+		return Resolution;
+	}
+
 	void SetMeshSettings(UStaticMesh* Mesh, const FLinkBundle& Bundle, const FLinkMesh& Source, int32 Levels, bool bHasUv1, bool bHasTangents, bool bBigUv)
 	{
 		Mesh->SetNumSourceModels(Levels);
@@ -760,6 +774,10 @@ void BuildLinkMeshes(const FLinkBundle& Bundle, const TSet<FString>& Wanted, TAr
 				UStaticMesh* Mesh = Item.Existing ? Item.Existing : NewObject<UStaticMesh>(Package, FName(*Source.Asset), RF_Public | RF_Standalone | RF_Transactional);
 				Read.Pending->Mesh = TStrongObjectPtr<UStaticMesh>(Mesh);
 				SetMeshSettings(Mesh, Bundle, Source, Read.Pending->Descriptions.Num(), Read.bHasUv1, Read.bHasTangents, Read.bBigUv);
+				if (Read.bHasUv1 && Bundle.Settings.bLightmapUvs)
+				{
+					Mesh->SetLightMapResolution(LightmapResolution(Read.Pending->Descriptions[0]));
+				}
 			}
 			Batch.Add(MoveTemp(Read.Pending));
 			BatchPackages.Add(Item.PackagePath);
