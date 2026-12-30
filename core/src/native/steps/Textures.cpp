@@ -279,10 +279,7 @@ public:
             std::set<std::string> keep;
             for (const auto& copy : copies) keep.insert(pathToUtf8(copy.second.filename()));
             for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
-                if (keep.count(pathToUtf8(it->path().filename())) == 0) {
-                    std::error_code removed;
-                    fs::remove(it->path(), removed);
-                }
+                if (keep.count(pathToUtf8(it->path().filename())) == 0) state->facts.stale.push_back(it->path());
             }
         }
         // Every texture of every material now has its file in the export.

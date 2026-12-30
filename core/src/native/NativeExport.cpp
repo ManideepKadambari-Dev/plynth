@@ -5,6 +5,7 @@
 #include "../FileIo.h"
 #include "../Sha1.h"
 #include "GlbInternal.h"
+#include "ReplacedFiles.h"
 #include "steps/ExportState.h"
 
 #include "plynth/core/Build.h"
@@ -228,27 +229,6 @@ std::string exportStamp(const ExportRequest& request, const fs::path& glbFile, c
     number(optionBits);
     number(request.library ? 1 : 0);
     return sha.finish();
-}
-
-// Moves a file or folder, copying when a rename is not possible.
-bool moveInto(const fs::path& from, const fs::path& to)
-{
-    std::error_code ec;
-    // A link keeps its copied textures in place between sends and the far version's pictures come in beside them, so the
-    // Textures folder is added to, not replaced.
-    if (to.filename() == "Textures" && fs::is_directory(from, ec) && fs::is_directory(to, ec)) {
-        fs::copy(from, to, fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
-        if (ec) return false;
-        fs::remove_all(from, ec);
-        return true;
-    }
-    fs::remove_all(to, ec);
-    fs::rename(from, to, ec);
-    if (!ec) return true;
-    fs::copy(from, to, fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
-    if (ec) return false;
-    fs::remove_all(from, ec);
-    return true;
 }
 
 // The build plan of the project, made as the native build makes it, for the far version to close its openings with.
@@ -569,7 +549,12 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         fs::remove(stampFile, ec);
     }
 
+    // The last good export moves aside while the new files go in, and comes back when the export does not finish.
+    ReplacedFiles replaced(exportDir / pathFromUtf8(std::string(kExportStagingFolder) + "-old"));
+
     const auto finish = [&](bool cleanStaging) {
+        if (report.exported) replaced.discard();
+        else replaced.restore();
         std::error_code removed;
         if (cleanStaging) fs::remove_all(staging, removed);
         report.elapsedMs = since(started);
@@ -822,25 +807,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
 
     // Put the new files in place: the old export's files go to a folder of their own first, so a file another program holds
     // open keeps the whole last export, and the staged files move in.
-    const fs::path parking = exportDir / ".staging-old";
-    std::vector<std::pair<fs::path, fs::path>> parked; // where a file was, where it waits
-    std::vector<fs::path> placed;                      // the staged files already in the export folder
-    const auto park = [&](const fs::path& what) {
-        std::error_code e;
-        if (what.empty() || !fs::exists(what, e)) return true;
-        fs::create_directories(parking, e);
-        const fs::path to = parking / (std::to_string(parked.size()) + "_" + pathToUtf8(what.filename()));
-        fs::rename(what, to, e);
-        if (e) return false;
-        parked.emplace_back(what, to);
-        return true;
-    };
-    const auto putBack = [&] {
-        std::error_code e;
-        for (const fs::path& file : placed) fs::remove_all(file, e);
-        for (auto it = parked.rbegin(); it != parked.rend(); ++it) fs::rename(it->second, it->first, e);
-        fs::remove_all(parking, e);
-    };
+    const auto park = [&](const fs::path& what) { return replaced.take(what); };
     bool parkedAll = true;
     if (!link) {
         const ExportReportRead previous = readExportReport(request.projectFolder);
@@ -868,9 +835,10 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
             if (pathToUtf8(it->path().filename()).ends_with(kInteriorsFileSuffix)) older.push_back(it->path());
         }
         for (const fs::path& file : older) parkedAll = parkedAll && park(file);
+        for (const fs::path& file : state.facts.stale) parkedAll = parkedAll && park(file);
     }
     if (!parkedAll) {
-        putBack();
+        replaced.restore();
         keepLastExport();
         report.status = fail(ErrorCode::CannotWrite, "The files of the last export in " + pathToUtf8(exportDir) +
                                                          " could not be replaced. Another program may have one open.");
@@ -880,18 +848,13 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     std::vector<fs::path> entries;
     for (fs::directory_iterator it(staging, ec), end; !ec && it != end; it.increment(ec)) entries.push_back(it->path());
     for (const fs::path& entry : entries) {
-        if (!moveInto(entry, exportDir / entry.filename())) {
-            putBack();
+        if (!replaced.place(entry, exportDir / entry.filename())) {
+            replaced.restore();
             keepLastExport();
             report.status = fail(ErrorCode::CannotWrite, "The file " + pathToUtf8(exportDir / entry.filename()) + " could not be moved into place.");
             finish(true);
             return report;
         }
-        placed.push_back(exportDir / entry.filename());
-    }
-    {
-        std::error_code e;
-        fs::remove_all(parking, e);
     }
     for (ExportFileOutput& out : state.files) {
         report.files.push_back(exportDir / pathFromUtf8(out.file));
