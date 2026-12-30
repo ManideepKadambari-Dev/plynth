@@ -5,6 +5,9 @@
 #include "Topology.h"
 #include "UvProject.h"
 
+#include "plynth/core/LookSettings.h"
+#include "plynth/core/Project.h"
+
 #include <algorithm>
 #include <atomic>
 #include <functional>
@@ -24,6 +27,7 @@ namespace {
 
 constexpr double kBevelAngleCos = 0.8660254037844387; // 30 degrees
 constexpr double kSame = 1e-9;
+constexpr int kMaxPasses = 1000;
 
 struct HalfEdge {
     std::uint32_t region = 0;
@@ -36,6 +40,7 @@ struct HalfEdge {
     double length = 0.0;
     Vec3 inward{};
     bool bevel = false;
+    double width = 0.0; // of the rounding, the same on both sides of the edge
 };
 
 struct PairHash {
@@ -68,9 +73,31 @@ struct Output {
 
 bool same(Vec3 a, Vec3 b) { return length(a - b) < kSame; }
 
+// Where a corner goes when the two edges that meet there move into the face by their own widths.
+Vec3 movedIn(Vec3 first, double firstWidth, Vec3 second, double secondWidth) {
+    const double c = dot(first, second);
+    const double spread = 1.0 - c * c;
+    if (firstWidth == secondWidth || spread < 0.05) {
+        return (first + second) * (std::max(firstWidth, secondWidth) / (1.0 + c));
+    }
+    return first * ((firstWidth - c * secondWidth) / spread) + second * ((secondWidth - c * firstWidth) / spread);
 }
 
-bool bevelMesh(NativeMesh& mesh, const BevelParams& params, SlotLooks& looks) {
+// True when two flat lines cross between their ends. Lines that only touch do not count.
+bool crosses(Vec2 a, Vec2 b, Vec2 c, Vec2 d) {
+    const auto side = [](Vec2 p, Vec2 q, Vec2 r) { return (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x); };
+    constexpr double kTouch = 1e-9;
+    const double c1 = side(a, b, c);
+    const double d1 = side(a, b, d);
+    const double a1 = side(c, d, a);
+    const double b1 = side(c, d, b);
+    return std::min(std::abs(c1), std::abs(d1)) > kTouch && std::min(std::abs(a1), std::abs(b1)) > kTouch &&
+           (c1 > 0.0) != (d1 > 0.0) && (a1 > 0.0) != (b1 > 0.0);
+}
+
+}
+
+bool bevelMesh(NativeMesh& mesh, const BevelParams& params, SlotLooks& looks, std::vector<RoundedCorner>* corners) {
     const double w = params.width;
     const int segments = std::max(1, params.segments);
     if (w <= 0.0 || mesh.indices.size() < 12) {
@@ -112,7 +139,7 @@ bool bevelMesh(NativeMesh& mesh, const BevelParams& params, SlotLooks& looks) {
                 continue;
             }
             const auto& list = edgeTris[{std::min(a, b), std::max(a, b)}];
-            if (list.size() != 2) {
+            if (list.size() > 2 || (list.size() == 1 && !params.openEnds)) {
                 complex.insert(a);
                 complex.insert(b);
             }
@@ -199,10 +226,13 @@ bool bevelMesh(NativeMesh& mesh, const BevelParams& params, SlotLooks& looks) {
     for (std::size_t i = 0; i < count; ++i) {
         HalfEdge& h = hes[i];
         h.bevel = false;
-        if (h.partner < 0 || complex.count(h.a) || complex.count(h.b) || h.length < 2.0 * w) {
+        if (h.partner < 0 || complex.count(h.a) || complex.count(h.b)) {
             continue;
         }
         if (params.keepEdge && !params.keepEdge(h.dir)) {
+            continue;
+        }
+        if (params.sharpEdge && params.sharpEdge(topo.points[h.a], topo.points[h.b])) {
             continue;
         }
         const HalfEdge& p = hes[static_cast<std::size_t>(h.partner)];
@@ -217,14 +247,47 @@ bool bevelMesh(NativeMesh& mesh, const BevelParams& params, SlotLooks& looks) {
             continue;
         }
         h.bevel = true;
+        h.width = w;
     }
-    bool any = false;
     for (std::size_t i = 0; i < count; ++i) {
         if (hes[i].bevel && !hes[static_cast<std::size_t>(hes[i].partner)].bevel) {
             hes[i].bevel = false;
         }
-        any = any || hes[i].bevel;
     }
+    // An edge shorter than the roundings at its two ends take from it stays sharp or gets a narrower one. An edge whose
+    // neighbours all stay sharp keeps its length, so it fits however short it is.
+    {
+        std::vector<char> crowded(count, 0);
+        for (std::size_t i = 0; i < count; ++i) {
+            const HalfEdge& h = hes[i];
+            if (!h.bevel || h.length >= 2.0 * w) {
+                continue;
+            }
+            const HalfEdge& p = hes[static_cast<std::size_t>(h.partner)];
+            for (const int beside : {h.prev, h.next, p.prev, p.next}) {
+                crowded[i] = crowded[i] || hes[static_cast<std::size_t>(beside)].bevel;
+            }
+        }
+        for (std::size_t i = 0; i < count; ++i) {
+            if (!crowded[i]) {
+                continue;
+            }
+            HalfEdge& h = hes[i];
+            const double fitting = h.length / 2.0;
+            if (params.narrowest > 0.0 && fitting >= params.narrowest) {
+                h.width = std::min(w, fitting);
+            } else {
+                h.bevel = false;
+                hes[static_cast<std::size_t>(h.partner)].bevel = false;
+            }
+        }
+        for (std::size_t i = 0; i < count; ++i) {
+            if (hes[i].bevel) {
+                hes[i].width = std::min(hes[i].width, hes[static_cast<std::size_t>(hes[i].partner)].width);
+            }
+        }
+    }
+    const bool any = std::any_of(hes.begin(), hes.end(), [](const HalfEdge& h) { return h.bevel; });
     if (!any) {
         // No edge here needs rounding, which is not a failure.
         return true;
@@ -233,20 +296,37 @@ bool bevelMesh(NativeMesh& mesh, const BevelParams& params, SlotLooks& looks) {
     // Corner points. Repeats until every rounded edge fits its neighbours.
     std::vector<Vec3> startPoint(count);
     std::vector<Vec3> endPoint(count);
-    for (int pass = 0; pass < 6; ++pass) {
+    // Leaves an edge sharp on both its sides.
+    const auto sharpen = [&](std::size_t i) {
+        hes[i].bevel = false;
+        hes[static_cast<std::size_t>(hes[i].partner)].bevel = false;
+    };
+    // Makes the rounding of an edge half as wide, or leaves the edge sharp when that is too narrow.
+    const auto shrink = [&](std::size_t i) {
+        const double half = hes[i].width * 0.5;
+        if (params.narrowest > 0.0 && half >= params.narrowest) {
+            hes[i].width = half;
+            hes[static_cast<std::size_t>(hes[i].partner)].width = half;
+        } else {
+            sharpen(i);
+        }
+    };
+    for (int pass = 0;; ++pass) {
+        if (pass == kMaxPasses) {
+            return false;
+        }
         bool trouble = false;
         std::map<std::tuple<std::uint32_t, std::uint32_t, std::uint32_t>, double> need;
         auto needKey = [&](const HalfEdge& h, std::uint32_t at) {
             return std::make_tuple(std::min(h.a, h.b), std::max(h.a, h.b), at);
         };
-        for (std::size_t i = 0; i < count && !trouble; ++i) {
+        for (std::size_t i = 0; i < count; ++i) {
             const HalfEdge& hn = hes[i];
             const HalfEdge& hp = hes[static_cast<std::size_t>(hn.prev)];
             const std::uint32_t v = hn.a;
             if (hp.bevel == hn.bevel) {
                 if (hp.bevel && 1.0 + dot(hp.inward, hn.inward) < 0.05) {
-                    hes[static_cast<std::size_t>(hp.partner)].bevel = false;
-                    hes[static_cast<std::size_t>(hn.prev)].bevel = false;
+                    sharpen(static_cast<std::size_t>(hn.prev));
                     trouble = true;
                 }
                 continue;
@@ -254,11 +334,14 @@ bool bevelMesh(NativeMesh& mesh, const BevelParams& params, SlotLooks& looks) {
             double s = 0.0;
             if (hp.bevel) {
                 const double c = dot(hn.dir, hp.inward);
-                s = std::abs(c) > 1e-3 ? w / c : -1.0;
+                s = std::abs(c) > 1e-3 ? hp.width / c : -1.0;
                 if (!(s > 0.0 && s <= 0.5 * hn.length)) {
                     const std::size_t bad = static_cast<std::size_t>(hn.prev);
-                    hes[bad].bevel = false;
-                    hes[static_cast<std::size_t>(hes[bad].partner)].bevel = false;
+                    if (s > 0.0) {
+                        shrink(bad);
+                    } else {
+                        sharpen(bad);
+                    }
                     trouble = true;
                     continue;
                 }
@@ -266,10 +349,13 @@ bool bevelMesh(NativeMesh& mesh, const BevelParams& params, SlotLooks& looks) {
                 slot = std::max(slot, s);
             } else {
                 const double c = dot(hp.dir, hn.inward);
-                s = std::abs(c) > 1e-3 ? -w / c : -1.0;
+                s = std::abs(c) > 1e-3 ? -hn.width / c : -1.0;
                 if (!(s > 0.0 && s <= 0.5 * hp.length)) {
-                    hes[i].bevel = false;
-                    hes[static_cast<std::size_t>(hn.partner)].bevel = false;
+                    if (s > 0.0) {
+                        shrink(i);
+                    } else {
+                        sharpen(i);
+                    }
                     trouble = true;
                     continue;
                 }
@@ -297,7 +383,7 @@ bool bevelMesh(NativeMesh& mesh, const BevelParams& params, SlotLooks& looks) {
             const std::uint32_t v = hn.a;
             const Vec3 pv = topo.points[v];
             if (hp.bevel && hn.bevel) {
-                const Vec3 q = (hp.inward + hn.inward) * (w / (1.0 + dot(hp.inward, hn.inward)));
+                const Vec3 q = movedIn(hp.inward, hp.width, hn.inward, hn.width);
                 endPoint[pi] = pv + q;
                 startPoint[i] = pv + q;
             } else if (hp.bevel) {
@@ -350,18 +436,87 @@ bool bevelMesh(NativeMesh& mesh, const BevelParams& params, SlotLooks& looks) {
             if (outer > 0.0 && newArea < 0.05 * outer) {
                 for (std::size_t h : loop) {
                     if (hes[h].bevel) {
-                        hes[h].bevel = false;
-                        hes[static_cast<std::size_t>(hes[h].partner)].bevel = false;
+                        shrink(h);
                         trouble = true;
+                    }
+                }
+            }
+        }
+        // An edge the roundings at its two ends turned round.
+        if (!trouble) {
+            for (std::size_t i = 0; i < count; ++i) {
+                if (dot(endPoint[i] - startPoint[i], hes[i].dir) >= -kSame) {
+                    continue;
+                }
+                for (const std::size_t beside : {i, static_cast<std::size_t>(hes[i].prev), static_cast<std::size_t>(hes[i].next)}) {
+                    if (hes[beside].bevel) {
+                        shrink(beside);
+                        trouble = true;
+                    }
+                }
+            }
+        }
+        // Two outlines of one face that ran into each other, such as a window close to the corner of its wall.
+        if (!trouble) {
+            struct Line {
+                std::size_t edge;
+                Vec2 a, b;
+                Vec2 oldA, oldB;
+                double low, high;
+            };
+            std::vector<std::vector<Line>> lines(regionCount);
+            std::vector<char> touched(regionCount, 0);
+            for (const HalfEdge& h : hes) {
+                touched[h.region] = touched[h.region] || h.bevel;
+            }
+            for (std::size_t i = 0; i < count; ++i) {
+                const std::uint32_t r = hes[i].region;
+                if (!touched[r]) {
+                    continue;
+                }
+                const Vec3 n = regionNormal[r];
+                const Vec3 ex = normalized(cross(std::abs(n.z) < 0.9 ? Vec3{0, 0, 1} : Vec3{1, 0, 0}, n));
+                const Vec3 ey = cross(n, ex);
+                const auto flat = [&](Vec3 p) { return Vec2{dot(p, ex), dot(p, ey)}; };
+                Line line{i, flat(startPoint[i]), flat(endPoint[i]), flat(topo.points[hes[i].a]), flat(topo.points[hes[i].b]), 0.0, 0.0};
+                line.low = std::min(line.a.x, line.b.x);
+                line.high = std::max(line.a.x, line.b.x);
+                lines[r].push_back(line);
+            }
+            std::vector<char> done(count, 0);
+            const auto shrinkOnce = [&](int edge) {
+                const std::size_t i = static_cast<std::size_t>(edge);
+                if (!hes[i].bevel || done[i]) {
+                    return;
+                }
+                done[i] = 1;
+                done[static_cast<std::size_t>(hes[i].partner)] = 1;
+                shrink(i);
+                trouble = true;
+            };
+            for (std::vector<Line>& row : lines) {
+                std::sort(row.begin(), row.end(), [](const Line& x, const Line& y) {
+                    return x.low != y.low ? x.low < y.low : x.edge < y.edge;
+                });
+                for (std::size_t x = 0; x < row.size(); ++x) {
+                    for (std::size_t y = x + 1; y < row.size() && row[y].low <= row[x].high; ++y) {
+                        if (!crosses(row[x].a, row[x].b, row[y].a, row[y].b) ||
+                            crosses(row[x].oldA, row[x].oldB, row[y].oldA, row[y].oldB)) {
+                            continue;
+                        }
+                        for (const std::size_t edge : {row[x].edge, row[y].edge}) {
+                            const int before = hes[edge].prev;
+                            const int after = hes[edge].next;
+                            shrinkOnce(static_cast<int>(edge));
+                            shrinkOnce(before);
+                            shrinkOnce(after);
+                        }
                     }
                 }
             }
         }
         if (!trouble) {
             break;
-        }
-        if (pass == 5) {
-            return false;
         }
     }
 
@@ -403,6 +558,37 @@ bool bevelMesh(NativeMesh& mesh, const BevelParams& params, SlotLooks& looks) {
         std::reverse(midEnd[p].begin(), midEnd[p].end());
     }
 
+    if (corners != nullptr) {
+        for (std::size_t i = 0; i < count; ++i) {
+            const HalfEdge& h = hes[i];
+            if (!h.bevel || h.dir.z < 0.99 || dot(h.inward, regionNormal[hes[static_cast<std::size_t>(h.partner)].region]) >= 0.0) {
+                continue;
+            }
+            RoundedCorner corner{topo.points[h.a], topo.points[h.b], {startPoint[i]}};
+            corner.outline.insert(corner.outline.end(), midStart[i].begin(), midStart[i].end());
+            corner.outline.push_back(endPoint[static_cast<std::size_t>(h.partner)]);
+            corners->push_back(std::move(corner));
+        }
+    }
+
+    // The UVs of a face, from its largest triangle, so a rounding beside it carries the texture on.
+    std::vector<UvPlane> regionUv(hasUv ? regionCount : 0);
+    if (hasUv) {
+        std::vector<double> largest(regionCount, 0.0);
+        for (std::size_t k = 0; k < triCount; ++k) {
+            const Vec3 a = topo.points[topo.tris[k][0]];
+            const Vec3 b = topo.points[topo.tris[k][1]];
+            const Vec3 c = topo.points[topo.tris[k][2]];
+            const double area = length(cross(b - a, c - a));
+            if (area <= largest[region[k]]) {
+                continue;
+            }
+            largest[region[k]] = area;
+            regionUv[region[k]] = uvPlaneOf(a, b, c, mesh.uvs[0][mesh.indices[k * 3]], mesh.uvs[0][mesh.indices[k * 3 + 1]],
+                                            mesh.uvs[0][mesh.indices[k * 3 + 2]]);
+        }
+    }
+
     Output out;
     out.hasUv = hasUv;
     auto addTri = [&](const std::string& slot, Vec3 a, Vec3 b, Vec3 c, const UvPlane* plane, Vec3 wantNormal) {
@@ -423,6 +609,23 @@ bool bevelMesh(NativeMesh& mesh, const BevelParams& params, SlotLooks& looks) {
                     run.uvs.push_back(metresToTile(looks.of(slot), projectUv(*p, n, std::nullopt)));
                 }
             }
+        }
+    };
+
+    const auto addTriUv = [&](const std::string& slot, Vec3 a, Vec3 b, Vec3 c, Float2 ua, Float2 ub, Float2 uc, Vec3 wantNormal) {
+        if (length(cross(b - a, c - a)) < 1e-14) {
+            return;
+        }
+        if (dot(cross(b - a, c - a), wantNormal) < 0.0) {
+            std::swap(b, c);
+            std::swap(ub, uc);
+        }
+        Output::Run& run = out.run(slot);
+        for (const Vec3& p : {a, b, c}) {
+            run.positions.push_back(toFloat(p));
+        }
+        for (const Float2& uv : {ua, ub, uc}) {
+            run.uvs.push_back(uv);
         }
     };
 
@@ -555,9 +758,27 @@ bool bevelMesh(NativeMesh& mesh, const BevelParams& params, SlotLooks& looks) {
         rowB.push_back(startPoint[p]);
         const std::string& slot = topo.slots[regionFirst[hes[i].region]];
         const Vec3 want = normalized(regionNormal[hes[i].region] + regionNormal[hes[p].region]);
+        const UvPlane* face = hasUv && regionUv[hes[i].region].valid ? &regionUv[hes[i].region] : nullptr;
+        double along = 0.0;
         for (std::size_t k = 0; k + 1 < rowA.size(); ++k) {
-            addTri(slot, rowA[k], rowA[k + 1], rowB[k + 1], nullptr, want);
-            addTri(slot, rowA[k], rowB[k + 1], rowB[k], nullptr, want);
+            if (face == nullptr) {
+                addTri(slot, rowA[k], rowA[k + 1], rowB[k + 1], nullptr, want);
+                addTri(slot, rowA[k], rowB[k + 1], rowB[k], nullptr, want);
+                continue;
+            }
+            // The texture of the face runs on round the corner: a point takes the UV of the place as far past the face's
+            // edge as it lies along the rounding.
+            const double across = along + length(cross(rowA[k + 1] - rowA[k], hes[i].dir));
+            const auto uvOf = [&](Vec3 point, Vec3 onEdge, double distance) {
+                const Vec3 level = onEdge + hes[i].dir * dot(point - onEdge, hes[i].dir);
+                return uvAt(*face, level - hes[i].inward * distance);
+            };
+            const Vec3 q[4] = {rowA[k], rowA[k + 1], rowB[k + 1], rowB[k]};
+            const Float2 t[4] = {uvOf(q[0], rowA[0], along), uvOf(q[1], rowA[0], across), uvOf(q[2], rowB[0], across),
+                                 uvOf(q[3], rowB[0], along)};
+            addTriUv(slot, q[0], q[1], q[2], t[0], t[1], t[2], want);
+            addTriUv(slot, q[0], q[2], q[3], t[0], t[2], t[3], want);
+            along = across;
         }
     }
 
@@ -622,17 +843,33 @@ bool bevelMesh(NativeMesh& mesh, const BevelParams& params, SlotLooks& looks) {
         if (ring.size() < 3) {
             continue;
         }
-        const std::string& slot = topo.slots[regionFirst[hes[start].region]];
-        const Vec3 want = normalized(normalSum);
+        // A piece that lies in the plane of one of the faces here, as at the top of a wall, is part of that face.
+        Vec3 turn{};
+        for (std::size_t k = 0; k < ring.size(); ++k) {
+            turn = turn + cross(ring[k] - ring[0], ring[(k + 1) % ring.size()] - ring[0]);
+        }
+        turn = normalized(turn);
+        std::uint32_t owner = hes[start].region;
+        const UvPlane* face = nullptr;
+        for (std::size_t i : list) {
+            const std::uint32_t r = hes[i].region;
+            if (std::abs(dot(turn, regionNormal[r])) > 1.0 - 1e-6) {
+                owner = r;
+                face = hasUv && regionUv[r].valid ? &regionUv[r] : nullptr;
+                break;
+            }
+        }
+        const std::string& slot = topo.slots[regionFirst[owner]];
+        const Vec3 want = face != nullptr || owner != hes[start].region ? regionNormal[owner] : normalized(normalSum);
         if (ring.size() == 3) {
-            addTri(slot, ring[0], ring[1], ring[2], nullptr, want);
+            addTri(slot, ring[0], ring[1], ring[2], face, want);
         } else {
             Vec3 centre{};
             for (const Vec3& p : ring) {
                 centre = centre + p * (1.0 / static_cast<double>(ring.size()));
             }
             for (std::size_t k = 0; k < ring.size(); ++k) {
-                addTri(slot, ring[k], ring[(k + 1) % ring.size()], centre, nullptr, want);
+                addTri(slot, ring[k], ring[(k + 1) % ring.size()], centre, face, want);
             }
         }
     }
@@ -672,7 +909,10 @@ bool bevelMesh(NativeMesh& mesh, const BevelParams& params, SlotLooks& looks) {
         if (params.width > 0.0004) {
             BevelParams narrower = params;
             narrower.width = params.width * 0.5;
-            return bevelMesh(mesh, narrower, looks);
+            if (corners != nullptr) {
+                corners->clear();
+            }
+            return bevelMesh(mesh, narrower, looks, corners);
         }
         // Still nothing: the mesh keeps its sharp edges instead of vanishing.
         return false;
@@ -701,6 +941,183 @@ bool isBevelled(const NativeWorkObject& o) {
     return true;
 }
 
+// True when a point lies in a ring of points or on its line.
+bool inRing(Vec2 p, const std::vector<Vec2>& ring) {
+    bool inside = false;
+    for (std::size_t i = 0; i < ring.size(); ++i) {
+        const Vec2 a = ring[i];
+        const Vec2 b = ring[(i + 1) % ring.size()];
+        const double dx = b.x - a.x;
+        const double dy = b.y - a.y;
+        const double size = dx * dx + dy * dy;
+        const double t = size > 0.0 ? std::clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / size, 0.0, 1.0) : 0.0;
+        if (std::hypot(p.x - a.x - dx * t, p.y - a.y - dy * t) < 1e-4) {
+            return true;
+        }
+        if ((a.y > p.y) != (b.y > p.y) && p.x < a.x + dx * (p.y - a.y) / dy) {
+            inside = !inside;
+        }
+    }
+    return inside;
+}
+
+// True when a wall of a floor ends (its top, or its foot) at a height over or under a point.
+bool wallEndsAt(const FloorBuild& floor, bool top, Vec3 p) {
+    for (const WallSolid& solid : floor.wallSolids) {
+        if (std::abs(floor.elevation + (top ? solid.height : solid.bottom) - p.z) > 1e-3) {
+            continue;
+        }
+        const double rise = top ? solid.height - solid.bottom : 0.0;
+        const auto ringOf = [rise](const WallRing& ring) {
+            std::vector<Vec2> points = ring.points;
+            for (std::size_t i = 0; i < points.size() && i < ring.slope.size(); ++i) {
+                points[i] = {points[i].x + ring.slope[i].x * rise, points[i].y + ring.slope[i].y * rise};
+            }
+            return points;
+        };
+        const Vec2 at{p.x, p.y};
+        if (!inRing(at, ringOf(solid.outline))) {
+            continue;
+        }
+        const auto onLine = [&](const std::vector<Vec2>& ring) {
+            for (std::size_t i = 0; i < ring.size(); ++i) {
+                if (inRing(at, {ring[i], ring[(i + 1) % ring.size()]})) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        const bool inHole = std::any_of(solid.holes.begin(), solid.holes.end(), [&](const WallRing& hole) {
+            const std::vector<Vec2> ring = ringOf(hole);
+            return inRing(at, ring) && !onLine(ring);
+        });
+        if (!inHole) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// True when a level edge of a floor's slab has a wall of the floor under it or a wall of the next floor on it.
+bool wallAtEdge(const BuildPlan& plan, const Id& floor, Vec3 a, Vec3 b) {
+    if (std::abs(a.z - b.z) > 1e-5) {
+        return false;
+    }
+    const int f = nativekit::floorIndex(plan, floor);
+    if (f < 0) {
+        return false;
+    }
+    const std::size_t index = static_cast<std::size_t>(f);
+    for (const double t : {0.5, 0.1, 0.9}) {
+        const Vec3 p = a + (b - a) * t;
+        if (wallEndsAt(plan.floors[index], true, p) ||
+            (index + 1 < plan.floors.size() && wallEndsAt(plan.floors[index + 1], false, p))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// The distance in plan from a point to a triangle, 0 inside it.
+double distanceTo(Vec2 p, Vec2 a, Vec2 b, Vec2 c) {
+    const auto side = [](Vec2 u, Vec2 v, Vec2 w) { return (v.x - u.x) * (w.y - u.y) - (v.y - u.y) * (w.x - u.x); };
+    const double s1 = side(a, b, p);
+    const double s2 = side(b, c, p);
+    const double s3 = side(c, a, p);
+    if ((s1 >= 0.0 && s2 >= 0.0 && s3 >= 0.0) || (s1 <= 0.0 && s2 <= 0.0 && s3 <= 0.0)) {
+        return 0.0;
+    }
+    double best = 1e300;
+    const Vec2 ring[3] = {a, b, c};
+    for (int i = 0; i < 3; ++i) {
+        const Vec2 u = ring[i];
+        const Vec2 v = ring[(i + 1) % 3];
+        const double dx = v.x - u.x;
+        const double dy = v.y - u.y;
+        const double size = dx * dx + dy * dy;
+        const double t = size > 0.0 ? std::clamp(((p.x - u.x) * dx + (p.y - u.y) * dy) / size, 0.0, 1.0) : 0.0;
+        best = std::min(best, std::hypot(p.x - u.x - dx * t, p.y - u.y - dy * t));
+    }
+    return best;
+}
+
+// Carries the floors and ceilings of a storey on under the rounded corners of its walls. A room's floor ends at the sharp
+// corner the wall had, so a wide rounding would leave a hole beside it.
+void fillFloors(NativeBuildContext& context, const Id& floor, const std::vector<nativekit::RoundedCorner>& corners) {
+    for (NativeWorkObject& object : context.objects) {
+        if ((object.kind != "floor" && object.kind != "ceiling") || object.floor != floor) {
+            continue;
+        }
+        NativeMesh& mesh = object.mesh;
+        if (mesh.indices.size() < 3 || mesh.submeshes.size() != 1 || mesh.normals.size() != mesh.positions.size()) {
+            continue;
+        }
+        const bool hasUv = !mesh.uvs.empty() && mesh.uvs[0].size() == mesh.positions.size();
+        const std::size_t old = mesh.indices.size();
+        const double z = mesh.positions[mesh.indices[0]].z;
+        const bool up = object.kind == "floor";
+        std::size_t widest = 0;
+        double area = -1.0;
+        for (std::size_t k = 0; k + 2 < old; k += 3) {
+            const Vec3 a = nativekit::toVec(mesh.positions[mesh.indices[k]]);
+            const double size = nativekit::length(nativekit::cross(nativekit::toVec(mesh.positions[mesh.indices[k + 1]]) - a,
+                                                                   nativekit::toVec(mesh.positions[mesh.indices[k + 2]]) - a));
+            if (size > area) {
+                area = size;
+                widest = k;
+            }
+        }
+        nativekit::UvPlane plane;
+        if (hasUv) {
+            const std::uint32_t* corner = &mesh.indices[widest];
+            plane = nativekit::uvPlaneOf(nativekit::toVec(mesh.positions[corner[0]]), nativekit::toVec(mesh.positions[corner[1]]),
+                                         nativekit::toVec(mesh.positions[corner[2]]), mesh.uvs[0][corner[0]], mesh.uvs[0][corner[1]],
+                                         mesh.uvs[0][corner[2]]);
+        }
+        const auto flat = [&](std::size_t index) {
+            const Float3& p = mesh.positions[mesh.indices[index]];
+            return Vec2{p.x, p.y};
+        };
+        for (const nativekit::RoundedCorner& corner : corners) {
+            if (z < corner.low.z - 1e-3 || z > corner.high.z + 1e-3 || corner.high.z - corner.low.z < 1e-6) {
+                continue;
+            }
+            const Vec3 lean = (corner.high - corner.low) * ((z - corner.low.z) / (corner.high.z - corner.low.z));
+            const Vec3 tip = corner.low + lean;
+            bool meets = false;
+            for (std::size_t k = 0; k + 2 < old && !meets; k += 3) {
+                meets = distanceTo({tip.x, tip.y}, flat(k), flat(k + 1), flat(k + 2)) < 1e-3;
+            }
+            if (!meets) {
+                continue;
+            }
+            for (std::size_t k = 0; k + 1 < corner.outline.size(); ++k) {
+                Vec3 q[3] = {tip, corner.outline[k] + lean, corner.outline[k + 1] + lean};
+                for (Vec3& p : q) {
+                    p.z = z;
+                }
+                const double turn = nativekit::cross(q[1] - q[0], q[2] - q[0]).z;
+                if (std::abs(turn) < 1e-12) {
+                    continue;
+                }
+                if ((turn > 0.0) != up) {
+                    std::swap(q[1], q[2]);
+                }
+                for (const Vec3& p : q) {
+                    mesh.indices.push_back(static_cast<std::uint32_t>(mesh.positions.size()));
+                    mesh.positions.push_back(nativekit::toFloat(p));
+                    mesh.normals.push_back(Float3{0.0f, 0.0f, up ? 1.0f : -1.0f});
+                    for (std::size_t set = 0; set < mesh.uvs.size(); ++set) {
+                        mesh.uvs[set].push_back(set == 0 && hasUv ? nativekit::uvAt(plane, p) : Float2{});
+                    }
+                }
+            }
+        }
+        mesh.submeshes[0].indexCount = static_cast<std::uint32_t>(mesh.indices.size());
+        nativekit::computeBounds(mesh);
+    }
+}
+
 class BevelStep final : public NativeStep {
 public:
     std::string_view id() const override { return "bevel"; }
@@ -709,9 +1126,13 @@ public:
 
     Status run(NativeBuildContext& context) const override {
         const BuildSettings& settings = context.input->settings;
-        if (settings.bevelWidth <= 0.0) {
+        // The project's own width, when it has one, rounds what the build's width would.
+        const LookSettings look = context.input->project != nullptr ? context.input->project->settings.look : LookSettings{};
+        const double width = lookBevelWidth(look, settings.bevelWidth);
+        if (width <= 0.0) {
             return {};
         }
+        const bool own = look.bevel.has_value();
         const BuildPlan& plan = *context.input->plan;
         std::vector<std::size_t> todo;
         for (std::size_t i = 0; i < context.objects.size(); ++i) {
@@ -720,6 +1141,7 @@ public:
             }
         }
         std::vector<char> failed(todo.size(), 0);
+        std::vector<std::vector<nativekit::RoundedCorner>> corners(todo.size());
         unsigned threads = context.input->threads != 0 ? context.input->threads : std::max(1u, std::thread::hardware_concurrency());
         threads = std::max(1u, std::min<unsigned>(threads, static_cast<unsigned>(todo.size())));
         std::atomic<std::size_t> next{0};
@@ -732,8 +1154,9 @@ public:
                 }
                 NativeWorkObject& object = context.objects[todo[k]];
                 nativekit::BevelParams params;
-                params.width = object.bevelWidth ? *object.bevelWidth : settings.bevelWidth;
+                params.width = object.bevelWidth ? *object.bevelWidth : width;
                 params.segments = settings.bevelSegments;
+                params.narrowest = own ? kMinLookBevel : 0.0;
                 if (object.kind == "walls") {
                     std::string top;
                     const int f = nativekit::floorIndex(plan, object.id);
@@ -743,6 +1166,16 @@ public:
                     params.skipRegion = [top](Vec3 normal, const std::string& slot) {
                         return std::abs(normal.z) > 0.999 && slot == top;
                     };
+                }
+                if (object.kind == "slab") {
+                    // The upright corners round with the walls'. The project's own width also rounds the level edges, except
+                    // where a wall stands against them: a groove would show there along the floor line.
+                    params.openEnds = true;
+                    if (own) {
+                        params.sharpEdge = [&plan, &object](Vec3 a, Vec3 b) { return wallAtEdge(plan, object.floor, a, b); };
+                    } else {
+                        params.keepEdge = [](Vec3 direction) { return std::abs(direction.z) >= 0.99; };
+                    }
                 }
                 if (object.kind == "roof") {
                     // Only the upright corners of the faces that lie flat on the outside wall round, so an eave stands
@@ -768,7 +1201,8 @@ public:
                     nativekit::bevelMesh(object.mesh, params, looks);
                     continue;
                 }
-                if (!nativekit::bevelMesh(object.mesh, params, looks)) {
+                const bool wanted = own && object.kind == "walls";
+                if (!nativekit::bevelMesh(object.mesh, params, looks, wanted ? &corners[k] : nullptr)) {
                     failed[k] = 1;
                 }
             }
@@ -790,6 +1224,11 @@ public:
         }
         if (nativekit::stopped(context)) {
             return fail(ErrorCode::Cancelled, "The build was cancelled.");
+        }
+        for (std::size_t k = 0; k < todo.size(); ++k) {
+            if (!failed[k] && !corners[k].empty()) {
+                fillFloors(context, context.objects[todo[k]].floor, corners[k]);
+            }
         }
         return {};
     }

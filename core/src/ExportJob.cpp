@@ -99,10 +99,10 @@ void addCorner(ExportBounds& bounds, Vec2 before, Vec2 at, Vec2 after, double wi
 
 }
 
-// The widest rounding of the walls: the build's own width, or the project's when that is wider.
+// The rounding of the walls: the project's own width, or the build's without one.
 double wallRoundingWidth(const Project& project)
 {
-    return std::max(kBuildBevelWidth, project.settings.look.bevel.value_or(0.0));
+    return lookBevelWidth(project.settings.look, kBuildBevelWidth);
 }
 
 // The world bounds of every wall of the project.

@@ -315,8 +315,8 @@
         },
         "instance_meshes": { "type": "integer", "minimum": 0 },
         "placements": { "type": "integer", "minimum": 0 },
-        "hidden_faces_removed": { "type": "integer", "minimum": 0 },
-        "hidden_triangles_removed": { "description": "Triangles the removed hidden faces made. Missing means 0.", "type": "integer", "minimum": 0 },
+        "hidden_faces_removed": { "description": "Flat faces that lost triangles because nobody can see them, counted for every placement of a mesh.", "type": "integer", "minimum": 0 },
+        "hidden_triangles_removed": { "description": "The triangles taken out of those faces, counted for every placement. Missing means 0.", "type": "integer", "minimum": 0 },
         "sheets": { "description": "Issues 121, 122 and 161: what the atlas, trim sheets and baked wear did, as the worker's result holds it. Written only when one of them ran.", "type": "object" },
         "no_collision": { "description": "Issue 248: part models and meshes left without collision (tiny props, doors and windows), sorted. Written only when not empty.", "type": "array", "items": { "type": "string" } }
       }

@@ -419,6 +419,7 @@ NativeKitPieceMesh makeKitPieceMesh(const KitPiece& piece, const NativeKitOption
         nativekit::BevelParams params;
         params.width = options.bevelWidth;
         params.segments = options.bevelSegments;
+        params.narrowest = options.narrowestBevel;
         params.skipRegion = [](Vec3, const std::string& slot) { return isCut(slot); };
         const BuildPlan noPlan;
         nativekit::SlotLooks looks(noPlan);

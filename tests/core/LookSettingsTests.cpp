@@ -85,6 +85,16 @@ TEST_CASE("look settings take every value in range and refuse the rest with a pl
     CHECK(checkLookSettings(bevel, "").where.empty());
 }
 
+TEST_CASE("the project's bevel width takes the place of the build's", "[core][look]")
+{
+    LookSettings look;
+    CHECK(lookBevelWidth(look, 0.01) == 0.01);
+    CHECK(lookBevelWidth(look, 0.0) == 0.0);
+    look.bevel = 0.03;
+    CHECK(lookBevelWidth(look, 0.01) == 0.03);
+    CHECK(lookBevelWidth(look, 0.0) == 0.03);
+}
+
 TEST_CASE("only weathering, bevel and weighted normals change the build", "[core][look]")
 {
     CHECK_FALSE(lookChangesBuild(LookSettings{}));

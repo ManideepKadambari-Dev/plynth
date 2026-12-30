@@ -6119,7 +6119,9 @@ plynth export --pack-orm
 
 ### export --keep-hidden-faces
 
-An export removes the faces nobody can see: wall ends buried in other walls, the underside of a floor lying on a slab, the underside of furniture standing on a floor and the back of an item flush on a wall. A face goes only when something opaque covers all of it, so the building looks the same and has fewer triangles. The answer's budget (`plynth export report`, `plynth export budget`) lists `hidden_faces_removed` and `hidden_triangles_removed`.
+An export removes the faces nobody can see: wall ends buried in other walls, wall tops under a roof, the foot of a stair on a floor, the underside of furniture standing on a floor and the back of an item flush on a wall. A face goes only when something opaque of the building covers all of it, so the building looks the same and has fewer triangles. Glass and cut-out materials cover nothing. Doors, windows and other fitted parts keep every face, and so do walls and slabs where they lie against each other. A mesh that is placed more than once loses only the faces that are hidden in every place, so it is still stored once. The answer's budget (`plynth export report`, `plynth export budget`) lists `hidden_faces_removed` and `hidden_triangles_removed`, counted for every placement.
+
+A send to Unreal Engine removes them too, except on library assets, which go as shared files.
 
 `plynth export --keep-hidden-faces` keeps every one of them for that export. Use it when the file is edited in another program and needs closed shapes. It belongs to `export` itself.
 
@@ -6200,7 +6202,7 @@ Changes how the build is finished. What you leave out stays. Weathering, bevel a
 | `--dirt-height <metres>` | Dirt up from the foot of outside walls, 0 to 3. |
 | `--streaks on\|off`, `--edge-wear on\|off` | The streaks and the corner wear. |
 | `--seed <number>` | Seed of the weathering pattern, 0 to 2147483647. The same seed gives the same pattern. |
-| `--bevel <metres or none>` | Bevel width on wall corners, slab edges, sills and frames, 0.002 to 0.05. `none` for the build's own bevel. |
+| `--bevel <metres or none>` | Bevel width on wall corners, slab edges, sills and frames, 0.002 to 0.05. `none` for the build's own bevel, 0.01 on wall corners. Where the width does not fit, such as the end of a thin wall, the edge gets a narrower one. The edges where a wall stands on or under a slab stay sharp. |
 | `--weighted-normals on\|off` | Weighted normals on hard edges, so flat faces stay flat and bevels catch the light. |
 | `--tiling-breakup on\|off` | Colour variation and a detail normal in the engine materials of large tiled surfaces, driven by world position, so repeats do not show. |
 

@@ -31,7 +31,7 @@ struct Weathering {
 
 struct LookSettings {
     std::optional<Weathering> weathering; // empty: none
-    std::optional<double> bevel;          // metres, 0.002 to 0.05; empty: the build's bevel as today
+    std::optional<double> bevel;          // metres, 0.002 to 0.05; empty: the build's own bevel
     bool weightedNormals = false;
     bool tilingBreakup = false;           // engine parents vary large tiled surfaces (#119)
 
@@ -41,7 +41,10 @@ struct LookSettings {
 // Checks the values of look settings as plain sentences, with where starting at path (empty: no where).
 Status checkLookSettings(const LookSettings& look, const std::string& path);
 
-// True when the settings change what Blender builds (weathering, bevel or weighted normals), so the build job gets
+// The width the edges of the build round by, in metres: the project's own, or buildWidth without one. 0 keeps them sharp.
+double lookBevelWidth(const LookSettings& look, double buildWidth);
+
+// True when the settings change what the build makes (weathering, bevel or weighted normals), so the build job gets
 // "look". Tiling breakup only changes the export's materials file.
 bool lookChangesBuild(const LookSettings& look);
 

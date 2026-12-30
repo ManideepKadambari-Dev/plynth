@@ -18,6 +18,7 @@ namespace plynth {
 struct BuiltPlan {
     Plan plan;
     std::string fingerprint;
+    std::optional<double> wallRounding; // the bevel width the walls were built with; empty for an older build
 };
 
 // Reads build/built-plan.json. Empty when the file is missing or unusable.
@@ -30,7 +31,9 @@ inline std::optional<BuiltPlan> readBuiltPlan(const std::filesystem::path& proje
     if (!json["plan_fingerprint"].is_string()) return std::nullopt;
     PlanRead read = planFromJson(json["plan"]);
     if (!read.status.ok()) return std::nullopt;
-    return BuiltPlan{std::move(read.plan), json["plan_fingerprint"].get<std::string>()};
+    BuiltPlan built{std::move(read.plan), json["plan_fingerprint"].get<std::string>(), std::nullopt};
+    if (json.contains("wall_rounding") && json["wall_rounding"].is_number()) built.wallRounding = json["wall_rounding"].get<double>();
+    return built;
 }
 
 }
