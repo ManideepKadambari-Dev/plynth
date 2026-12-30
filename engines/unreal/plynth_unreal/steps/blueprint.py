@@ -140,10 +140,10 @@ def run(ctx):
     ue.log("blueprint made in %.1f s (%s, %d components)" % (time.monotonic() - made_at, action, len(ctx.components)))
     if action != "created":
         ue.log("blueprint plan %s, stored %s" % (fingerprint[:10], ue.get_tag(blueprint, TAG_PLAN)[:10]))
-        if ue.get_tag(blueprint, TAG_PLAN) == fingerprint:
+        if ue.get_tag(blueprint, TAG_PLAN) == fingerprint and not missing_components(ctx, blueprint):
             # The components are exactly what the last send wrote, so reading every one of them to find that out again is
             # the slowest thing a repeated send can do. The diff keeps nothing the user did that this skips: user values
-            # are only looked at when a component changes.
+            # are only looked at when a component changes. A component the user deleted is made again.
             plan = {"add": [], "change": [], "remove": [], "keep": [item["name"] for item in ctx.components], "blocked": [],
                     "kept": {}, "root": False}
         else:
@@ -168,6 +168,14 @@ def run(ctx):
                                if item["kind"] == "instanced")
     if ctx.job["level"]["place_actors"]:
         place(ctx, blueprint)
+
+
+# Returns the names of the planned components the Blueprint no longer has, such as one the user deleted. Only the names
+# are read, not the components.
+def missing_components(ctx, blueprint):
+    have = components.names(blueprint)
+    return [item["name"] for item in ctx.components
+            if bp.send_group(item["group"]) in ctx.groups and item["name"].lower() not in have]
 
 
 # Returns the fingerprint of what this send plans for the building's Blueprint: every component's own fingerprint, the
