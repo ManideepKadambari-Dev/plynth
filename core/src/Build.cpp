@@ -24,6 +24,7 @@
 #include "plynth/core/catalog/MaterialInfo.h"
 #include "plynth/core/native/GlbWriter.h"
 #include "plynth/core/native/NativeBuild.h"
+#include "plynth/core/native/NativePartSlots.h"
 
 #include <nlohmann/json.hpp>
 
@@ -568,6 +569,10 @@ BuildReport runBuild(const BuildRequest& request, const std::function<void(const
     for (const BuildAsset& asset : plan.assets) used.assets.push_back(asset.id);
     for (const BuildMaterial& material : plan.materials) used.materials.push_back(material.id);
     if (Status written = writeUsedItems(folder / pathFromUtf8(kUsedItemsFileName), used); !written.ok()) {
+        report.status = written;
+        return report;
+    }
+    if (Status written = writeBuiltSlots(request.projectFolder, nativeBuiltSlots(outcome.scene)); !written.ok()) {
         report.status = written;
         return report;
     }

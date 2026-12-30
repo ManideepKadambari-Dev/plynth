@@ -22,6 +22,7 @@
 #include "plynth/core/native/NativeChecks.h"
 #include "plynth/core/native/NativeKit.h"
 #include "plynth/core/native/NativeLods.h"
+#include "plynth/core/native/SceneMaterials.h"
 #include "plynth/core/ExportAssembly.h"
 #include "plynth/core/ExportMaterials.h"
 #include "plynth/core/JobProgress.h"
@@ -116,28 +117,32 @@ std::string keySafe(const std::string& text)
     return out.empty() ? std::string("Material") : out;
 }
 
-// How the key of a library asset's material starts: "asset:<asset id>:<material name>".
-constexpr std::string_view kAssetPrefix = "asset:";
-
 // The export materials file's set for the scene: each material with its texture files inside the export folder. A link
 // leaves out the materials of library assets ("asset:<id>:..."): they live in each asset's own materials file, which the
-// library manifest lists. A plain export has no such files, so its set names the asset each of them belongs to.
-ExportMaterialSet materialSetOf(const NativeScene& scene, const std::map<std::string, std::string>& textureFile, bool link,
-                                const MaterialCatalog* catalog)
+// library manifest lists, unless a piece of the building itself shows one, such as a catalog door leaf that swings. A plain
+// export has no such files, so its set names the asset each of them belongs to. Every part slot is listed with the
+// material of the shared slot it came from.
+ExportMaterialSet materialSetOf(const NativeScene& scene, const nativeexport::State& state, bool link, const MaterialCatalog* catalog)
 {
+    std::set<std::string> ofBuilding;
+    for (const NativeInstance& instance : scene.instances) {
+        if (!instance.library) ofBuilding.insert(instance.materials.begin(), instance.materials.end());
+    }
+    std::map<std::string, std::string> safeKey;
     ExportMaterialSet set;
     std::set<std::string> taken;
     std::set<std::string> takenSlots;
     for (const NativeMaterial& m : scene.materials) {
-        const bool ofAsset = m.key.rfind(kAssetPrefix, 0) == 0;
-        if (ofAsset && link) continue;
+        const bool ofAsset = isAssetMaterial(m);
+        if (ofAsset && link && ofBuilding.count(m.key) == 0) continue;
         std::string key = keySafe(m.key);
         for (int n = 2; !taken.insert(key).second; ++n) key = keySafe(m.key) + "_" + std::to_string(n);
-        ExportMaterial entry = nativeExportMaterial(m, textureFile, catalog);
+        safeKey[m.key] = key;
+        ExportMaterial entry = nativeExportMaterial(m, state.textureFile, catalog);
         entry.key = key;
         entry.name = m.key;
         if (ofAsset) {
-            const std::string rest = m.key.substr(kAssetPrefix.size());
+            const std::string rest = m.key.substr(kAssetMaterialPrefix.size());
             entry.asset = rest.substr(0, rest.find(':'));
             entry.material.clear();
         }
@@ -150,6 +155,21 @@ ExportMaterialSet materialSetOf(const NativeScene& scene, const std::map<std::st
         slot.slot = slotName;
         slot.material = key;
         slot.base = slotName;
+        set.slotList.push_back(std::move(slot));
+    }
+    for (const UsedPartSlot& used : state.partSlots) {
+        const auto shown = scene.partSlots.find(used.name);
+        const std::string name = keySafe(used.name);
+        std::string lower = name;
+        for (char& c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        if (shown == scene.partSlots.end() || safeKey.count(shown->second) == 0 || !takenSlots.insert(lower).second) continue;
+        ExportSlot slot;
+        slot.slot = name;
+        slot.material = safeKey[shown->second];
+        slot.base = keySafe(used.base);
+        for (const PartSlot& info : state.partInfo) {
+            if (info.name == used.name) slot.part = info;
+        }
         set.slotList.push_back(std::move(slot));
     }
     std::sort(set.materials.begin(), set.materials.end(), [](const ExportMaterial& a, const ExportMaterial& b) { return a.key < b.key; });
@@ -363,8 +383,8 @@ MaterialClass nativeMaterialClass(const NativeMaterial& m, const MaterialCatalog
         if (catalog) record = catalog->material(m.library);
         return record ? record->materialClass : guessMaterialClass(m.library, {}, {});
     }
-    if (m.key.rfind(kAssetPrefix, 0) == 0) {
-        const std::size_t name = m.key.find(':', kAssetPrefix.size());
+    if (isAssetMaterial(m)) {
+        const std::size_t name = m.key.find(':', kAssetMaterialPrefix.size());
         const MaterialClass found = guessMaterialClass(name == std::string::npos ? std::string() : m.key.substr(name + 1), {}, {});
         return found == MaterialClass::Glass ? MaterialClass::Other : found;
     }
@@ -596,6 +616,13 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     state.work = build / pathFromUtf8(kExportWorkFolder);
     state.outputRoot = exportDir;
     state.library = request.library;
+    std::optional<Project> builtProject;
+    if (builtPlan) {
+        builtProject = request.project;
+        builtProject->plan = builtPlan->plan;
+        state.built = &*builtProject;
+    }
+    state.maxMeshSlots = shaping.maxMeshSlots;
 
     // The modular kit of an Unreal send, when the link's options ask for it.
     report.kit.asked = link && request.kit;
@@ -695,6 +722,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     }
     progress(ExportStage::Finishing);
     const NativeScene& scene = context.scene;
+    report.partSlots = state.partSlots;
 
     NativeCheckParams checkParams;
     checkParams.profile = request.settings.profile;
@@ -794,7 +822,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
             Status opened;
             catalog = MaterialCatalog::open(*request.library, opened);
         }
-        ExportMaterialSet set = materialSetOf(scene, state.textureFile, link, catalog.get());
+        ExportMaterialSet set = materialSetOf(scene, state, link, catalog.get());
         applyLookSettings(set, request.project.settings.look);
         const std::string text = exportMaterialsToJson(set, stem).dump(2, ' ', false, Json::error_handler_t::replace) + "\n";
         if (const Status written = fileio::writeAtomic(staging / pathFromUtf8(materialsName), text); !written.ok()) {

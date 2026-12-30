@@ -5,6 +5,8 @@
 #include "plynth/core/ExportJob.h"
 #include "plynth/core/Kit.h"
 #include "plynth/core/Library.h"
+#include "plynth/core/PartSlots.h"
+#include "plynth/core/Project.h"
 #include "plynth/core/native/NativeKit.h"
 #include "plynth/core/native/NativeMesh.h"
 #include "plynth/core/native/LinkBundle.h"
@@ -45,8 +47,12 @@ struct State {
     std::optional<ModularKit> kit;          // link: the kit to put in the scene (NativeKit.h); empty for none
     NativeKitOptions kitOptions;
     std::string projectName;
+    const Project* built = nullptr;         // the project with the plan of the last build, for the part slots; null when unknown
+    int maxMeshSlots = 0;                   // no mesh gets more slots than this; 0 for no limit
 
     // Results.
+    std::vector<UsedPartSlot> partSlots;    // the slots of single wall faces and parts
+    std::vector<PartSlot> partInfo;         // what each of them stands for
     long long hiddenFaces = 0;              // faces nobody can see that went, for every placement
     long long hiddenTriangles = 0;          // their triangles
     std::vector<std::array<Float3, 3>> hiddenWalls; // the ones that went from walls, in the world
