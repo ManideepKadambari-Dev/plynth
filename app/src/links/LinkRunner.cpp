@@ -145,7 +145,7 @@ bool LinkRunner::send(plynth::EngineLinkRequest request, plynth::MachineSettings
     return true;
 }
 
-// Starts the sync after a build on its own thread. Without a usable Blender there is nothing to update, so it
+// Starts the sync after a build on its own thread. It
 // ends with no reports.
 bool LinkRunner::sync(plynth::EngineLinkRequest base, plynth::MachineSettings settings)
 {

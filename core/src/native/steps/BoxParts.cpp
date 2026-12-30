@@ -12,8 +12,9 @@ namespace plynth {
 namespace {
 
 // For an engine link: every building mesh that has no collision after the build gets a tight box, so nothing a player can
-// reach is a ghost. Doors, windows, their leaves and the far version keep none: a box would close the opening or block the
-// ground. The build already boxes what it knows about; this catches every mesh the later build steps made.
+// reach is a ghost. Door and window frames and the far version keep none: a box would close the opening or block the
+// ground. A door leaf or window sash does get its box, since it closes its opening on purpose and swings out of the way
+// on its hinge. The build already boxes what it knows about; this catches every mesh the later build steps made.
 class BoxPartsStep : public NativeStep {
 public:
     std::string_view id() const override { return "box_parts"; }
@@ -30,7 +31,8 @@ public:
         for (const NativeInstance& inst : scene.instances) {
             if (inst.mesh >= scene.meshes.size()) continue;
             placed.insert(inst.mesh);
-            if (inst.kind == "door" || inst.kind == "window" || inst.kind == "far" || inst.library) moving.insert(inst.mesh);
+            const bool frame = (inst.kind == "door" || inst.kind == "window") && !inst.opening;
+            if (frame || inst.kind == "far" || inst.library) moving.insert(inst.mesh);
         }
         std::vector<std::size_t> boxed;
         for (const std::size_t m : placed) {

@@ -58,5 +58,5 @@ TEST_CASE("a long group file name makes an export refuse sooner than the texture
 
 TEST_CASE("the longest build tail covers the preview texture copies", "[paths]")
 {
-    CHECK(longestBuildTail() >= std::string("/preview_textures/").size() + kShortestGeneratedStem);
+    CHECK(longestBuildTail() >= std::string("/building.glb").size());
 }

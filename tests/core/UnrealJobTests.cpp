@@ -260,6 +260,25 @@ TEST_CASE("the Unreal job carries the quality switches only for a target other t
 }
 
 
+TEST_CASE("a native job leaves the kit pieces of the bundle to the kit step", "[core][link][unreal]")
+{
+    JobFixture f;
+    f.writeOut("My_Flat_link.json", R"({"building": "My_Flat", "meshes": [
+        {"asset": "SM_My_Flat_f1_Slab", "translucent": false},
+        {"asset": "SM_Kit_Wall_50x300x20_3f9a07", "translucent": false}]})");
+    f.exported.engine = BuildEngine::Native;
+    f.exported.linkBundleFile = f.out / "My_Flat_link.json";
+    f.exported.fileOutputs.clear();
+    f.exported.files.clear();
+    f.exported.kit.file.clear();
+    f.exported.kit.bundle = true;
+    const nlohmann::json job = f.job();
+    REQUIRE(job["meshes"].size() == 1);
+    CHECK(job["meshes"][0]["assets"] == nlohmann::json::parse(R"([{"asset": "SM_My_Flat_f1_Slab", "translucent": false}])"));
+    CHECK(job["kit"]["bundle"] == true);
+    CHECK(job["kit"]["pieces"] == nlohmann::json::array({"SM_Kit_Wall_50x300x20_3f9a07"}));
+}
+
 TEST_CASE("the Unreal job lists the moving pieces file and carries the starter level switch", "[core][link][unreal]")
 {
     JobFixture f;

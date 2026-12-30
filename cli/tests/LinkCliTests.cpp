@@ -1388,3 +1388,46 @@ TEST_CASE("link unreal set stores the shadows per room and the all shadows switc
     CHECK_FALSE(unreal.contains("shadows_per_room"));
     CHECK_FALSE(unreal.contains("light_shadows"));
 }
+
+TEST_CASE("the link sends the gameplay data file with gameplay on", "[cli][link][gameplay]") {
+    LinkSample flat("link-gameplay-native", 7051);
+    flat.openEditor("Game");
+    REQUIRE(flat.link({"set", "--gameplay", "on"}).exitCode == kExitOk);
+    const auto sent = flat.send();
+    REQUIRE(sent.exitCode == kExitOk);
+    const auto& gameplay = sent.answer.at("result").at("export").at("gameplay");
+    CHECK(gameplay.at("enabled") == true);
+    REQUIRE(gameplay.at("file").is_string());
+    const fs::path file = plynth::pathFromUtf8(gameplay.at("file").get<std::string>());
+    CHECK(file.parent_path().filename() == "out");
+    CHECK(fs::exists(file));
+    bool listed = false;
+    const nlohmann::json job = flat.script.job();
+    for (const auto& name : job.at("data_files")) {
+        listed = listed || name.get<std::string>().ends_with("_gameplay.json");
+    }
+    CHECK(listed);
+}
+
+TEST_CASE("a send with the kit on and no library leaves the kit out and still succeeds", "[cli][link][kit]") {
+    LinkSample flat("link-kit-nolib-native", 7053);
+    flat.openEditor("Game");
+    REQUIRE(flat.link({"set", "--kit", "on"}).exitCode == kExitOk);
+    const auto sent = flat.send();
+    REQUIRE(sent.exitCode == kExitOk);
+    const auto& kit = sent.answer.at("result").at("export").at("kit");
+    CHECK(kit.at("asked") == true);
+    CHECK(kit.at("written") == false);
+    CHECK_FALSE(kit.at("skipped").is_null());
+}
+
+TEST_CASE("link unreal sync needs a send first, then sends the stored building again", "[cli][link][sync]") {
+    LinkSample flat("link-sync-native", 7054);
+    flat.openEditor("Game");
+    const auto early = flat.link({"sync"});
+    CHECK(early.exitCode != kExitOk);
+    REQUIRE(flat.send().exitCode == kExitOk);
+    const auto synced = flat.link({"sync"});
+    REQUIRE(synced.exitCode == kExitOk);
+    CHECK(flat.editor->commands() == 2);
+}

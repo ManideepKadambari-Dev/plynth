@@ -69,9 +69,7 @@ def build_missing(ctx, missing):
     for piece, _ in missing:
         if piece["mesh"] not in entries:
             raise LinkError("import_failed", "The link bundle has no mesh for the kit piece %s." % piece["mesh"])
-    import unreal
-    ok, result_path = unreal.PlynthLinkLibrary.run_bundle(path, [entries[piece["mesh"]]["id"] for piece, _ in missing], False)
-    result = link_bundle.read_json(result_path)
+    result = link_bundle.run_plugin(path, [entries[piece["mesh"]]["id"] for piece, _ in missing], False)
     if result is None or result.get("format") != link_bundle.RESULT_FORMAT:
         raise LinkError("import_failed", "The Plynth Link plugin wrote no result for the kit pieces.")
     for item in result.get("meshes", []):

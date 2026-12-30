@@ -16,7 +16,7 @@ namespace fs = std::filesystem;
 
 constexpr std::size_t kImageExtension = 5;   // ".jpeg", the longest the textures use
 constexpr std::size_t kNeutralImageName = 28; // "Wall_Outside_base_color.png" and its kind, never cut
-constexpr std::size_t kBlendName = 14;        // "building.blend"
+constexpr std::size_t kBuiltName = 13;        // "building.glb"
 constexpr std::size_t kWorkFile = 64;         // "export_work/<job id>/<file>", the job files of an export
 
 // The characters of "<folder>/<stem>" with the stem cut as far as it goes and the longest extension.
@@ -39,8 +39,7 @@ std::size_t pathLength(const fs::path& path)
 // The longest name below the build folder, with the separator in front.
 std::size_t longestBuildTail()
 {
-    const std::size_t blend = 1 + kBlendName;
-    return std::max({blend, cutImage(kBuildTexturesFolder), cutImage(kBuildPreviewTexturesFolder)});
+    return 1 + kBuiltName;
 }
 
 // The longest name below an export's staging folder, with the separator in front.

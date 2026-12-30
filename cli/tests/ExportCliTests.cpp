@@ -406,3 +406,59 @@ TEST_CASE("export and export report give the part slot count, export slots lists
     CHECK(bad.exitCode == kExitFailed);
 }
 
+
+TEST_CASE("export --check writes nothing but the report", "[cli][export]") {
+    ExportSample flat("export-check-native");
+    const auto outcome = flat.exportWith({"--check"});
+    REQUIRE(outcome.exitCode == kExitOk);
+    const auto& result = outcome.answer.at("result");
+    requireReport(result);
+    CHECK(result.at("checked_only") == true);
+    CHECK(result.at("exported") == false);
+    CHECK(entries(flat.exportFolder()) == std::set<std::string>{"export_report.json"});
+}
+
+TEST_CASE("export report warns when the report comes from an older build", "[cli][export]") {
+    ExportSample flat("export-report-age-native");
+    REQUIRE(flat.exportWith().exitCode == kExitOk);
+    const auto fresh = flat.sample.run({"export", "report"});
+    REQUIRE(fresh.exitCode == kExitOk);
+    CHECK_FALSE(fresh.answer.contains("warnings"));
+
+    REQUIRE(flat.sample.draw({"--from-x", "1", "--from-y", "1", "--to-x", "2", "--to-y", "2"}).exitCode == kExitOk);
+    REQUIRE(flat.sample.run({"build", "--no-sync", "--quiet"}).exitCode == kExitOk);
+    const auto old = flat.sample.run({"export", "report"});
+    REQUIRE(old.exitCode == kExitOk);
+    requireReport(old.answer.at("result"));
+    REQUIRE(old.answer.contains("warnings"));
+    CHECK(old.answer.at("warnings").at(0).at("code") == "out_of_date");
+
+    REQUIRE(flat.exportWith().exitCode == kExitOk);
+    CHECK_FALSE(flat.sample.run({"export", "report"}).answer.contains("warnings"));
+}
+
+TEST_CASE("export --format glb writes a GLB and fbx is refused", "[cli][export]") {
+    ExportSample flat("export-format-native");
+    const auto outcome = flat.exportWith({"--format", "glb"});
+    REQUIRE(outcome.exitCode == kExitOk);
+    const auto& result = outcome.answer.at("result");
+    CHECK(result.at("file_format") == "glb");
+    CHECK(result.at("outputs").at("files").at(0).at("file").get<std::string>().ends_with(".glb"));
+    const auto refused = flat.exportWith({"--format", "fbx"});
+    CHECK(refused.exitCode != kExitOk);
+    CHECK(errorCode(refused) == "bad_arguments");
+}
+
+TEST_CASE("build answers with the native report and no Blender is needed", "[cli][build]") {
+    Sample sample("build-native-report");
+    sample.drawRoomSquare();
+    const auto built = sample.run({"build", "--no-sync", "--quiet", "--blender", utf8(sample.temp.path() / "none" / "blender.exe")});
+    REQUIRE(built.exitCode == kExitOk);
+    const auto& result = built.answer.at("result");
+    CHECK(result.at("ok") == true);
+    CHECK(result.at("outputs").at("glb_file").is_string());
+    CHECK(fs::exists(sample.folder / "build" / "building.glb"));
+    const auto report = sample.run({"build", "report"});
+    REQUIRE(report.exitCode == kExitOk);
+    CHECK(report.answer.at("result").at("job_id") == result.at("job_id"));
+}

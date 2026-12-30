@@ -45,6 +45,8 @@ class FakeLibrary:
     calls = []
     states = {}
     version = 1
+    # Unreal 5.9 answers None, not the result path, when the plugin's function returns false.
+    drops_path = False
 
     @staticmethod
     def get_protocol_version():
@@ -60,7 +62,7 @@ class FakeLibrary:
         out = path[:-len("_link.json")] + "_link_result.json"
         with open(out, "w", encoding="utf-8") as handle:
             json.dump(result, handle)
-        return True, out
+        return None if FakeLibrary.drops_path else (True, out)
 
 
 class LinkBundleTests(unittest.TestCase):
@@ -73,6 +75,7 @@ class LinkBundleTests(unittest.TestCase):
         FakeLibrary.calls = []
         FakeLibrary.states = {}
         FakeLibrary.version = 1
+        FakeLibrary.drops_path = False
         UNREAL.PlynthLinkLibrary = FakeLibrary
         self.ctx = context(self.folder, assembly_file="House_assembly.json")
 
@@ -112,6 +115,16 @@ class LinkBundleTests(unittest.TestCase):
         self.assertEqual(run.steps, [("mesh_build", 40)])
         self.assertEqual(self.ctx.result.steps, [{"step": "link_mesh_build", "ms": 40}])
         self.assertIn("built 1 meshes and skipped 1", link_bundle.summary(self.ctx))
+
+    def test_a_failed_mesh_still_gives_the_result_of_the_others(self):
+        self.write(bundle([mesh_entry("m1", "SM_House"), mesh_entry("m2", "SM_Door")]))
+        write_json(self.folder, "House_link_result.json", {"format": "plynth-link-result", "meshes": []})
+        FakeLibrary.states = {"m2": "failed"}
+        FakeLibrary.drops_path = True
+        run = link_bundle.prepare(self.ctx, ["SM_House", "SM_Door"])
+        self.assertIsNotNone(run)
+        self.assertEqual(link_bundle.mesh_state(self.ctx, "SM_House"), "built")
+        self.assertIsNone(link_bundle.mesh_state(self.ctx, "SM_Door"))
 
     def test_textures_come_by_hash_once(self):
         texture = {"hash": "b" * 16, "file": "Textures/Oak_BaseColor.png", "role": "base_color",

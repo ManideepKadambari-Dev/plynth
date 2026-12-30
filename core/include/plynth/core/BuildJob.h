@@ -46,8 +46,6 @@ using Json = nlohmann::ordered_json;
 
 inline constexpr std::string_view kBuildFolderName = "build";
 inline constexpr std::string_view kBuildMaterialsFileName = "materials.json";
-inline constexpr std::string_view kBuildTexturesFolder = "textures";
-inline constexpr std::string_view kBuildPreviewTexturesFolder = "preview_textures";
 
 // The finished-look settings of DESIGN.md section 7.13a that are fixed for now.
 inline constexpr double kBuildBevelWidth = 0.01; // metres; 0 turns the bevel off

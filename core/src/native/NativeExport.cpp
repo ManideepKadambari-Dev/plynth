@@ -8,6 +8,12 @@
 #include "steps/ExportState.h"
 
 #include "plynth/core/Build.h"
+#include "plynth/core/GameplayData.h"
+#include "plynth/core/LicenseReport.h"
+#include "plynth/core/LightBudgetPlan.h"
+#include "plynth/core/catalog/AssetCatalog.h"
+#include "plynth/core/catalog/LicensedItems.h"
+#include "plynth/core/catalog/MaterialCatalog.h"
 #include "plynth/core/BuildResolve.h"
 #include "plynth/core/Generators.h"
 #include "plynth/core/QualityTargets.h"
@@ -350,6 +356,25 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         state.lods = request.lods ? *request.lods : false;
     }
     report.embedded = state.embedTextures;
+    // The shaping choices the native export does not apply yet are named, so nothing is ignored in silence.
+    {
+        const ExportOptionsRead saved = readExportOptions(request.projectFolder);
+        const SharedExportOptions shared = saved.status.ok() ? saved.options.shared : SharedExportOptions{};
+        const ExportShaping& wanted = request.settings.shaping;
+        std::vector<std::string> unapplied;
+        if (wanted.packOrm) unapplied.push_back("pack ORM");
+        if (wanted.atlas || shared.atlas) unapplied.push_back("atlas");
+        if (wanted.trimSheet || shared.trimSheets) unapplied.push_back("trim sheets");
+        if (wanted.bakeWear || shared.bakeWear) unapplied.push_back("bake wear");
+        if (wanted.splitInterior || shared.splitInterior) unapplied.push_back("split interior");
+        if (wanted.exteriorOnly || shared.exteriorVersion) unapplied.push_back("outside only version");
+        if (wanted.instances) unapplied.push_back("instances");
+        if (!unapplied.empty()) {
+            std::string list;
+            for (const std::string& name : unapplied) list += (list.empty() ? "" : ", ") + name;
+            report.formatNotes.push_back("The native export does not apply these choices yet, so the files are written without them: " + list + ".");
+        }
+    }
     for (ExportGroup& g : state.groups) {
         if (g.name.empty()) {
             const std::string stem = pathToUtf8(pathFromUtf8(g.file).stem());
@@ -628,6 +653,80 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     for (ExportFileOutput& out : state.files) {
         report.files.push_back(exportDir / pathFromUtf8(out.file));
         report.fileOutputs.push_back(out);
+    }
+    // The gameplay data (a link only) and the license report, written from the plan the build used.
+    {
+        const ExportOptionsRead optionsRead = readExportOptions(request.projectFolder);
+        const bool licensesOn = optionsRead.status.ok() && optionsRead.options.licenses.enabled;
+        const fs::path gameplayFile = exportDir / pathFromUtf8(stem + std::string(kGameplayFileSuffix));
+        report.gameplay.enabled = link && request.gameplay;
+        if (report.gameplay.enabled) {
+            Project built = request.project;
+            if (builtPlan) built.plan = builtPlan->plan;
+            std::unique_ptr<AssetCatalog> assetCatalog;
+            if (request.library) {
+                Status assetsOpened;
+                assetCatalog = AssetCatalog::open(*request.library, assetsOpened);
+            }
+            const BuildPlan geometry = makeBuildPlan(built, assetCatalog ? buildAssetSourceFor(*assetCatalog) : BuildAssetSource{});
+            std::vector<GameplayLight> lights = planLights(built.plan);
+            std::set<Id> lampIds;
+            for (const std::vector<SpotLight>& floor : geometry.spotLights) {
+                for (const SpotLight& spot : floor) lampIds.insert(spot.id);
+            }
+            std::erase_if(lights, [&](const GameplayLight& light) { return lampIds.count(light.id) > 0; });
+            for (GameplayLight& strip : planStripLights(built.plan, geometry.stripLights)) lights.push_back(std::move(strip));
+            for (GameplayLight& spot : planSpotLights(built.plan, geometry.spotLights)) lights.push_back(std::move(spot));
+            const GameplayData data = gameplayData(request.project.settings.name, built.plan, geometry.floors, lights);
+            LightRules rules = request.lightRules;
+            rules.unreal = true;
+            const LightBudgetPlan lightPlan = planLightBudget(data, request.project.settings.budget.lightBudget, rules);
+            const std::string text = gameplayToJson(data, lightPlan.enabled ? &lightPlan : nullptr).dump(2, ' ', false, Json::error_handler_t::replace) + "\n";
+            if (const Status written = fileio::writeAtomic(gameplayFile, text); !written.ok()) {
+                report.status = written;
+                finish(true);
+                return report;
+            }
+            report.gameplay.file = gameplayFile;
+            report.gameplay.rooms = static_cast<int>(data.rooms.size());
+            report.gameplay.doors = static_cast<int>(data.doors.size());
+            report.gameplay.lights = static_cast<int>(data.lights.size());
+        } else {
+            fs::remove(gameplayFile, ec);
+        }
+        report.licenses.enabled = licensesOn;
+        const fs::path licensesJson = exportDir / pathFromUtf8(stem + std::string(kLicensesJsonSuffix));
+        const fs::path licensesText = exportDir / pathFromUtf8(stem + std::string(kLicensesTextSuffix));
+        if (licensesOn) {
+            std::unique_ptr<AssetCatalog> assetCatalog;
+            std::unique_ptr<MaterialCatalog> materialCatalog;
+            if (request.library) {
+                Status opened;
+                assetCatalog = AssetCatalog::open(*request.library, opened);
+                materialCatalog = MaterialCatalog::open(*request.library, opened);
+            }
+            const LicenseReportRead licenses = projectLicenseReport(request.projectFolder, request.project.settings.name,
+                                                                    assetCatalog.get(), materialCatalog.get());
+            if (!licenses.status.ok()) {
+                report.licenses.reason = licenses.status.message;
+            } else {
+                const std::string jsonText = licenseReportToJson(licenses.report).dump(2, ' ', false, Json::error_handler_t::replace) + "\n";
+                const Status a = fileio::writeAtomic(licensesJson, jsonText);
+                const Status b = a.ok() ? fileio::writeAtomic(licensesText, licenseReportText(licenses.report)) : a;
+                if (!b.ok()) {
+                    report.licenses.reason = b.message;
+                } else {
+                    report.licenses.written = true;
+                    report.licenses.jsonFile = licensesJson;
+                    report.licenses.textFile = licensesText;
+                    report.licenses.items = static_cast<int>(licenses.report.items.size());
+                    report.licenses.warnings = static_cast<int>(licenses.report.warnings.size());
+                }
+            }
+        } else {
+            fs::remove(licensesJson, ec);
+            fs::remove(licensesText, ec);
+        }
     }
     report.emptyGroups = state.emptyGroups;
     report.materialsFile = exportDir / pathFromUtf8(materialsName);

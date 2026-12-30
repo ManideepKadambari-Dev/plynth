@@ -47,75 +47,8 @@ namespace fs = std::filesystem;
 
 namespace {
 
-// Gives each used part slot the label of the job's part slot with the same name, unless it already has one.
-void addPartSlotLabels(std::vector<UsedPartSlot>& used, const std::vector<PartSlot>& parts)
-{
-    std::map<std::string, const PartSlot*> byName;
-    for (const PartSlot& part : parts) byName.emplace(part.name, &part);
-    for (UsedPartSlot& slot : used) {
-        if (!slot.label.empty()) continue;
-        if (const auto found = byName.find(slot.name); found != byName.end()) slot.label = found->second->label;
-    }
-}
 
-// The shared and part slot names whose material is translucent, worked out before the worker runs from the built
-// materials and the planned part slots (a part slot that names its shared slot), so the worker and the materials
-// file use the same rule.
-std::vector<std::string> translucentSlotNames(const std::vector<BuiltMaterial>& built, const std::vector<PartSlot>& parts,
-                                              const std::optional<LibraryPaths>& library)
-{
-    std::vector<UsedPartSlot> used;
-    for (const PartSlot& part : parts) {
-        if (!part.match.slot.empty()) used.push_back({part.name, part.match.slot, part.object, {}});
-    }
-    const ExportMaterialSet set = exportMaterialSet(built, used, parts, {}, {}, library);
-    std::set<std::string> translucentKeys;
-    for (const ExportMaterial& m : set.materials) {
-        if (m.blend == MaterialBlend::Translucent) translucentKeys.insert(m.key);
-    }
-    std::vector<std::string> names;
-    for (const ExportSlot& slot : set.slotList) {
-        if (translucentKeys.count(slot.material) != 0) names.push_back(slot.slot);
-    }
-    return names;
-}
 
-using lockfile::createExclusive;
-using lockfile::epochSeconds;
-using lockfile::lockIsLive;
-
-// Holds build.lock, the build's lock, while an export runs and removes it at the end.
-class ExportLock {
-public:
-    // Takes the lock. False when a live lock is there.
-    bool take(const fs::path& file)
-    {
-        std::ostringstream text;
-        const ProcessIdentity me = currentProcess();
-        text << me.pid << " " << me.startKey << " " << epochSeconds() << "\n";
-        for (int attempt = 0; attempt < 2; ++attempt) {
-            if (createExclusive(file, text.str())) {
-                file_ = file;
-                return true;
-            }
-            std::error_code ec;
-            if (!fs::exists(file, ec)) continue;
-            if (lockIsLive(file)) return false;
-            fs::remove(file, ec);
-        }
-        return false;
-    }
-
-    ~ExportLock()
-    {
-        if (file_.empty()) return;
-        std::error_code ec;
-        fs::remove(file_, ec);
-    }
-
-private:
-    fs::path file_;
-};
 
 // A path in the file form, or null when empty.
 Json pathOrNull(const fs::path& path)
@@ -132,136 +65,15 @@ ErrorCode errorCodeFromName(std::string_view name)
     return ErrorCode::None;
 }
 
-// Milliseconds since a start.
-long long since(std::chrono::steady_clock::time_point start)
-{
-    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
-}
 
-// Writes export/export_report.json.
-Status writeReport(const fs::path& folder, const ExportReport& report)
-{
-    std::error_code ec;
-    fs::create_directories(folder, ec);
-    const std::string text = exportReportToJson(report).dump(2, ' ', false, Json::error_handler_t::replace) + "\n";
-    return fileio::writeAtomic(folder / pathFromUtf8(kExportReportFileName), text);
-}
 
-// Removes a folder and everything in it, quietly.
-void removeTree(const fs::path& folder)
-{
-    std::error_code ec;
-    fs::remove_all(folder, ec);
-}
 
-// Moves a file or folder, copying when a rename is not possible.
-bool moveInto(const fs::path& from, const fs::path& to)
-{
-    std::error_code ec;
-    fs::rename(from, to, ec);
-    if (!ec) return true;
-    fs::copy(from, to, fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
-    if (ec) return false;
-    fs::remove_all(from, ec);
-    return true;
-}
 
-// The files of the last export while a new export replaces them. take moves a file or folder aside instead of
-// deleting it, place moves a new one in, and restore puts the old ones back and removes the new ones, so an export that
-// fails halfway leaves the last good export as it was. discard deletes what was put aside once the new export stands.
-class ReplacedFiles {
-public:
-    explicit ReplacedFiles(fs::path aside) : aside_(std::move(aside)) {}
-    ~ReplacedFiles() { restore(); }
-    ReplacedFiles(const ReplacedFiles&) = delete;
-    ReplacedFiles& operator=(const ReplacedFiles&) = delete;
-
-    // Moves a file or folder out of the way. True when it is gone from its place, or was not there.
-    bool take(const fs::path& path)
-    {
-        std::error_code ec;
-        if (!fs::exists(fs::symlink_status(path, ec))) return true;
-        fs::create_directories(aside_, ec);
-        const fs::path kept = aside_ / pathFromUtf8(std::to_string(taken_.size()) + "_" + pathToUtf8(path.filename()));
-        fs::rename(path, kept, ec);
-        if (ec) return false;
-        taken_.emplace_back(path, kept);
-        return true;
-    }
-
-    // Moves a new file or folder into place, after taking what is there. False when either step failed.
-    bool place(const fs::path& from, const fs::path& to)
-    {
-        if (!take(to)) return false;
-        placed_.push_back(to);
-        return moveInto(from, to);
-    }
-
-    // Notes a folder or file the export made in place itself, so a restore removes it.
-    void note(const fs::path& path) { placed_.push_back(path); }
-
-    // Removes what the export placed and puts the old files back.
-    void restore()
-    {
-        if (taken_.empty() && placed_.empty()) return;
-        std::error_code ec;
-        for (const fs::path& path : placed_) fs::remove_all(path, ec);
-        for (auto it = taken_.rbegin(); it != taken_.rend(); ++it) {
-            fs::remove_all(it->first, ec);
-            fs::rename(it->second, it->first, ec);
-        }
-        taken_.clear();
-        placed_.clear();
-        fs::remove_all(aside_, ec);
-    }
-
-    // The new export stands: the old files are deleted for good.
-    void discard()
-    {
-        std::error_code ec;
-        taken_.clear();
-        placed_.clear();
-        fs::remove_all(aside_, ec);
-    }
-
-private:
-    fs::path aside_;
-    std::vector<std::pair<fs::path, fs::path>> taken_;
-    std::vector<fs::path> placed_;
-};
 
 // Reads the export report in a folder.
 ExportReportRead readExportReportFrom(const fs::path& folder);
 
-// With no library, the furniture is left out and slots show the neutral look. Both are expected for a new user,
-// so a check that fails only for those reasons becomes a warning. Any other finding keeps the failure.
-void softenNoLibraryChecks(std::vector<QualityCheckResult>& checks)
-{
-    auto onlyFindings = [](const QualityCheckResult& c, std::string_view part) {
-        if (c.findings.empty()) return false;
-        return std::all_of(c.findings.begin(), c.findings.end(), [&](const QualityFinding& f) {
-            return f.message.find(part) != std::string::npos;
-        });
-    };
-    for (QualityCheckResult& c : checks) {
-        if (c.status != QualityStatus::Fail) continue;
-        const bool soft = (c.id == "build_complete" && onlyFindings(c, "No library is set, so the furniture is left out")) ||
-                          (c.id == "materials" && onlyFindings(c, "so it shows the neutral"));
-        if (soft) c.status = QualityStatus::Warning;
-    }
-}
 
-// Says which checks failed, for the message of a blocked export.
-std::string failedCheckNames(const std::vector<QualityCheckResult>& checks)
-{
-    std::string names;
-    for (const QualityCheckResult& c : checks) {
-        if (c.status != QualityStatus::Fail) continue;
-        if (!names.empty()) names += ", ";
-        names += c.name;
-    }
-    return names;
-}
 
 }
 
@@ -285,17 +97,6 @@ std::string_view exportStageName(ExportStage stage)
 
 namespace {
 
-// The sentence the progress file shows for a stage that has no worker step of its own.
-std::string_view exportStageMessage(ExportStage stage)
-{
-    switch (stage) {
-    case ExportStage::Preparing: return "Preparing the export";
-    case ExportStage::Building: return "Starting the export";
-    case ExportStage::Finishing: return "Writing the report";
-    case ExportStage::Done: return "Done";
-    }
-    return "Preparing the export";
-}
 
 }
 
@@ -328,44 +129,6 @@ bool ExportReport::passed() const
 
 namespace {
 
-// Adds up the bytes of every file an export wrote: the group files, the kit and its layout, the materials,
-// placements, parts and moving piece files, the gameplay and license files and the Textures folder (issue 182).
-long long exportedBytes(const ExportReport& report, const fs::path& exportDir)
-{
-    std::error_code ec;
-    std::set<fs::path> files(report.files.begin(), report.files.end());
-    for (const fs::path& file : {report.kit.file, report.kit.layoutFile, report.materialsFile, report.instancesFile,
-                                 report.instancesData, report.partsData, report.assemblyFile, report.exteriorFile, report.exteriorData,
-                                 report.gameplay.file, report.licenses.jsonFile, report.licenses.textFile}) {
-        if (!file.empty()) files.insert(file);
-    }
-    std::error_code exportWalk;
-    for (fs::directory_iterator it(exportDir, exportWalk), end; !exportWalk && it != end; it.increment(exportWalk)) {
-        const fs::directory_entry& entry = *it;
-        const std::string name = pathToUtf8(entry.path().filename());
-        const auto ends = [&](std::string_view tail) {
-            return name.size() > tail.size() && name.compare(name.size() - tail.size(), tail.size(), tail) == 0;
-        };
-        if (entry.is_regular_file(ec) && (ends(kOpeningsFileSuffix) || ends(kOpeningsDataSuffix))) files.insert(entry.path());
-    }
-    long long total = 0;
-    for (const fs::path& file : files) {
-        const auto size = fs::file_size(file, ec);
-        if (!ec) total += static_cast<long long>(size);
-    }
-    const fs::path textures = exportDir / pathFromUtf8(kExportTexturesFolder);
-    if (fs::is_directory(textures, ec)) {
-        std::error_code texturesWalk;
-        for (fs::recursive_directory_iterator it(textures, texturesWalk), end; !texturesWalk && it != end;
-             it.increment(texturesWalk)) {
-            const fs::directory_entry& entry = *it;
-            if (!entry.is_regular_file(ec)) continue;
-            const auto size = entry.file_size(ec);
-            if (!ec) total += static_cast<long long>(size);
-        }
-    }
-    return total;
-}
 
 }
 
@@ -468,6 +231,7 @@ Json exportReportToJson(const ExportReport& report)
     kit["pieces"] = report.kit.pieces;
     kit["placements"] = report.kit.placements;
     kit["triangles"] = report.kit.triangles;
+    kit["bundle"] = report.kit.bundle;
     json["kit"] = std::move(kit);
     Json gameplay = Json::object();
     gameplay["enabled"] = report.gameplay.enabled;
@@ -737,6 +501,8 @@ ExportReportRead readExportReportFrom(const fs::path& folder)
             report.kit.pieces = static_cast<int>(whole(kit, "pieces", "/kit"));
             report.kit.placements = static_cast<int>(whole(kit, "placements", "/kit"));
             report.kit.triangles = whole(kit, "triangles", "/kit");
+            // Reports before 0.7.0 have no "bundle": their kit is always a file.
+            if (kit.contains("bundle")) report.kit.bundle = flag(kit, "bundle", "/kit");
         }
         if (json.contains("gameplay")) {
             const Json& gameplay = json["gameplay"];

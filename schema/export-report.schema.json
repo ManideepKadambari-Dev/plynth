@@ -112,7 +112,8 @@
         "layout_file": { "description": "export/<Stem>_Kit_layout.json, or null unless written.", "type": ["string", "null"] },
         "pieces": { "type": "integer", "minimum": 0 },
         "placements": { "type": "integer", "minimum": 0 },
-        "triangles": { "type": "integer", "minimum": 0 }
+        "triangles": { "type": "integer", "minimum": 0 },
+        "bundle": { "description": "0.7.0 native export: the pieces are meshes of the link bundle and no kit file is written. Missing in older reports, which means false.", "type": "boolean" }
       }
     },
     "licenses": {
