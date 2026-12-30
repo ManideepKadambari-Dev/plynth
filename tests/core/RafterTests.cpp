@@ -381,32 +381,6 @@ TEST_CASE("the rafters host offers the rafter role on roofs and canopies that ha
     CHECK_FALSE(p.plan.roof.rafters->asset);
 }
 
-TEST_CASE("a rafter asset replaces every rafter, tilted with the roof", "[core][rafters][partasset]")
-{
-    const std::size_t count = rafters(*raftersOf(makeBuildPlan(house("gable"), {}), "roof")).size();
-    Project p = house("gable");
-    p.plan.roof.rafters->asset = beam("beam");
-    const BuildPlan plan = makeBuildPlan(p, beamLibrary());
-    CHECK(raftersOf(plan, "roof") == nullptr);
-    const std::vector<PartAssetPlacement> placed = placementsOf(plan, "rafter");
-    REQUIRE(placed.size() == count);
-    CHECK(placed.front().object == "f1_roof_Rafter_01");
-    for (const PartAssetPlacement& placement : placed) {
-        CHECK(placement.kind == "rafter");
-        CHECK(placement.part == "roof");
-        CHECK(placement.build.asset == "beam");
-        CHECK(placement.rotationX == Approx(30.0 * std::numbers::pi / 180.0).margin(1e-6));
-    }
-    CHECK_FALSE(hasProblem(plan, "part_asset_cannot_fit", "roof"));
-
-    test::TempDir tmp("rafter-asset");
-    const Json job = makeBuildJob(p, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    REQUIRE(job["params"]["floors"][0].contains("part_assets"));
-    CHECK(job["params"]["floors"][0]["part_assets"][0].contains("rotation_x"));
-    const std::string problem = test::schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump()));
-    INFO(problem);
-    CHECK(problem.empty());
-}
 
 TEST_CASE("rafters fall back to Plynth's when their asset is missing", "[core][rafters][partasset]")
 {

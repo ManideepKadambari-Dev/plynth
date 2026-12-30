@@ -223,22 +223,3 @@ TEST_CASE("generatorJobItems writes null for an empty or unusable material", "[c
     REQUIRE_FALSE(list[0].contains("addons"));
 }
 
-TEST_CASE("a build job with generators validates against the job schema", "[core][generatorbuild][schema]")
-{
-    GeneratorFolder f("genbuild-job");
-    const GeneratorInfo& column = *f.library.find("column");
-    Project project = projectWith({generatorItem(column, "g1", 1.0, 1.0, defaultGeneratorParams(column, 3.0))},
-                               {generatorItem(column, "g5", 2.0, 2.0, defaultGeneratorParams(column, 3.0))});
-    const GeneratorBuildPlan generators = makeGeneratorBuildPlan(project.plan, &f.library);
-
-    const BuildPlan plan = makeBuildPlan(project, plynth::test::sampleAssetSource());
-    Json job = makeBuildJob(project, plan, BuildSettings{}, f.tmp.path(), "build-1a2b3c4d", f.tmp.path() / "result.json");
-    job["params"]["generators"] = generatorJobList(generators);
-    for (std::size_t i = 0; i < generators.floors.size(); ++i) {
-        job["params"]["floors"][i]["generator_items"] = generatorJobItems(generators.floors[i]);
-    }
-    const std::string problem = plynth::test::schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump()));
-    INFO(problem);
-    REQUIRE(problem.empty());
-    REQUIRE(job["params"]["floors"][1]["generator_items"][0]["location"][2] == plan.floors[1].elevation);
-}

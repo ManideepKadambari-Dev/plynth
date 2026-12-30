@@ -331,7 +331,7 @@ TEST_CASE("budget show lists what the last export did with the choices", "[cli][
     sample.drawRoomSquare();
     const fs::path fake = installFakeBlender(sample.temp.path() / "fb", "5.2.0");
     REQUIRE(sample.run({"build", "--blender", utf8(fake)}).exitCode == kExitOk);
-    REQUIRE(sample.run({"export", "--blender", utf8(fake)}).exitCode == kExitOk);
+    REQUIRE(sample.run({"export"}).exitCode == kExitOk);
 
     const fs::path file = sample.folder / "export" / "export_report.json";
     nlohmann::json report = nlohmann::json::parse(readFile(file));

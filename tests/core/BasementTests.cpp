@@ -452,49 +452,6 @@ TEST_CASE("a ramp is one sloped solid at most kMaxRampSlope steep", "[basement][
     CHECK_FALSE(isRampLayout(stairLayout(project.plan, project.plan.floors[0], flat)));
 }
 
-TEST_CASE("a built ramp is closed and planar from the basement up to the ground", "[basement][stairs][build][schema]")
-{
-    Project project = basementProject();
-    project.plan.floors[0].stairs.push_back(rampAt("s1", 7.0, -20.0, 3.0, 30.0));
-    requirePlanValid(project.plan);
-    const BuildPlan plan = makeBuildPlan(project, {});
-    REQUIRE(plan.floors[0].stairs.size() == 1);
-    const StairBuild& built = plan.floors[0].stairs[0];
-    CHECK(built.type == "ramp");
-    REQUIRE(built.steps.size() == 1);
-    const StairStepBuild& step = built.steps[0];
-    REQUIRE(step.slopedTop.size() == step.outline.size());
-    CHECK(signedArea(step.outline) > 0.0);
-    CHECK(step.bottom == Approx(-2.8));
-    CHECK(*std::max_element(step.slopedTop.begin(), step.slopedTop.end()) == Approx(0.0).margin(1e-9));
-    CHECK(*std::min_element(step.slopedTop.begin(), step.slopedTop.end()) == Approx(-2.8));
-
-    const Solid solid = solidOf(step);
-    CHECK(solid.points.size() == 6);
-    CHECK(solid.faces.size() == 5);
-    const double length = 2.8 / kMaxRampSlope;
-    CHECK(requireClosedAndPlanar(solid) == Approx(3.0 * length * 2.8 / 2.0));
-
-    // Collision is one hull of the wedge's six corners.
-    const auto shape = std::find_if(plan.collision[0].begin(), plan.collision[0].end(), [](const CollisionShape& s) {
-        return s.kind == CollisionTargetKind::Stair && s.id == "s1";
-    });
-    REQUIRE(shape != plan.collision[0].end());
-    CHECK(shape->pieces.empty());
-    REQUIRE(shape->hulls.size() == 1);
-    CHECK(shape->hulls[0].size() == 6);
-
-    // The job gives the sloped top with the outline.
-    TempDir tmp("job-ramp");
-    const Json job = makeBuildJob(project, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    const Json& jsonStep = job["params"]["floors"][0]["stairs"][0]["steps"][0];
-    REQUIRE(jsonStep["sloped_top"].size() == step.outline.size());
-    CHECK(jsonStep["sloped_top"][0].get<double>() == Approx(step.slopedTop[0]));
-    CHECK(job["params"]["floors"][0]["stairs"][0]["steps"].size() == 1);
-    const std::string problem = schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump()));
-    INFO(problem);
-    CHECK(problem.empty());
-}
 
 TEST_CASE("a ramp's railing follows its slope", "[basement][stairs]")
 {

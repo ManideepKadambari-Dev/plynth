@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-// What runNativeExport gives the Export steps that write files (textures, write_glb, link_bundle), since a step is
+// What runExport gives the Export steps that write files (textures, write_glb, link_bundle), since a step is
 // given only the context. Set for the thread that runs the steps; absent when the steps run by themselves.
 namespace plynth::nativeexport {
 

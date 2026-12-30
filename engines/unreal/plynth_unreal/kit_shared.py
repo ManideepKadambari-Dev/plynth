@@ -4,9 +4,6 @@ import os
 # The folder every building of the project takes its kit pieces from (core UnrealLink.h, kUnrealKitContentPath).
 KIT_PATH = "/Game/Plynth/Kit"
 
-# Where a send puts the pieces it imported before it moves the missing ones to their place.
-STAGING_NAME = "_Incoming"
-
 # The tag that marks an asset as a shared kit piece.
 TAG_KIT = "PlynthKit"
 
@@ -71,11 +68,6 @@ def piece_path(kit_path, piece):
     return "%s/%s/%s" % (kit_path.rstrip("/"), kind_folder(piece["kind"]), asset_name(piece["mesh"]))
 
 
-# Returns the staging folder of a kit folder.
-def staging_folder(kit_path):
-    return kit_path.rstrip("/") + "/" + STAGING_NAME
-
-
 # Decides what a send does with each piece of a layout. existing maps a package path to the full hash stored on the
 # asset there (an empty text when it has none), and has no entry for a path with no asset. Returns a list of
 # (piece, path, action) in layout order. A piece that is not there is imported. One that is there with its hash is
@@ -103,8 +95,3 @@ def conflict_message(piece, path, stored):
     return ("The kit piece %s is already in Unreal at %s %s. A shared piece is never overwritten, because other "
             "buildings use it. Delete that asset in Unreal if you want Plynth to make it again." % (
                 piece["mesh"], path, what))
-
-
-# Returns the mesh names of a layout, in file order.
-def mesh_names(layout):
-    return [piece["mesh"] for piece in layout["pieces"]]

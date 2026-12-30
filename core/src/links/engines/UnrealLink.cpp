@@ -164,43 +164,17 @@ public:
             const std::string stem = unrealBuildingName(delivery.project.settings.name);
             std::error_code removing;
             const fs::path manifest = source / pathFromUtf8(stem + std::string(kLibraryManifestSuffix));
-            if (delivery.engine == BuildEngine::Native) {
-                // A native send has no Blender: the export wrote the manifest with the bundle (NativeLibrarySend.h).
-                const fs::path written = delivery.exported ? delivery.exported->libraryManifestFile : fs::path();
-                if (written.empty()) {
-                    fs::remove(manifest, removing);
-                } else {
-                    if (written.lexically_normal() != manifest.lexically_normal()) {
-                        fs::copy_file(written, manifest, fs::copy_options::overwrite_existing, removing);
-                        fs::remove(written, removing);
-                    }
-                    report.libraryMade = delivery.exported->libraryMade;
-                    report.libraryReused = delivery.exported->libraryReused;
-                }
-            } else {
+            // The export wrote the manifest with the bundle (NativeLibrarySend.h).
+            const fs::path written = delivery.exported ? delivery.exported->libraryManifestFile : fs::path();
+            if (written.empty()) {
                 fs::remove(manifest, removing);
-            }
-            if (delivery.engine != BuildEngine::Native && delivery.library && delivery.exported) {
-                LibrarySendRequest send;
-                send.exports.library = *delivery.library;
-                send.exports.link = std::string(id());
-                send.exports.profile = ExportProfile::Unreal;
-                send.exports.shaping = shaping();
-                send.exports.budget = delivery.project.settings.budget;
-                send.exports.blender = delivery.blender;
-                send.exports.run = delivery.run;
-                send.exports.reuse = delivery.reuse;
-                send.sourceFolder = source;
-                if (delivery.options.packMaterials) send.materialsFile = delivery.exported->materialsFile;
-                send.reportFile = delivery.exported->reportFile;
-                send.stem = stem;
-                progress("Preparing the shared library.");
-                const auto libraryStart = std::chrono::steady_clock::now();
-                const LibrarySendOutcome sent = sendLibrary(send, [&](const BlenderProgress& p) { progress(p.message); }, stop);
-                timing.libraryMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - libraryStart).count();
-                if (!sent.status.ok()) return sent.status;
-                report.libraryMade = sent.made;
-                report.libraryReused = sent.reused;
+            } else {
+                if (written.lexically_normal() != manifest.lexically_normal()) {
+                    fs::copy_file(written, manifest, fs::copy_options::overwrite_existing, removing);
+                    fs::remove(written, removing);
+                }
+                report.libraryMade = delivery.exported->libraryMade;
+                report.libraryReused = delivery.exported->libraryReused;
             }
         }
         const Json job = makeUnrealJob(delivery, checks, resultFile);

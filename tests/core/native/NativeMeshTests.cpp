@@ -1,4 +1,3 @@
-#include <plynth/core/native/BuildEngine.h>
 #include <plynth/core/native/NativeMesh.h>
 #include <plynth/core/native/NativeScene.h>
 
@@ -25,17 +24,6 @@ NativeMesh triangle(const std::string& name, float z = 0.0f)
     return mesh;
 }
 
-}
-
-TEST_CASE("engine names round trip and have labels", "[core][native]") {
-    CHECK(buildEngineName(BuildEngine::Blender) == "blender");
-    CHECK(buildEngineName(BuildEngine::Native) == "native");
-    CHECK(buildEngineFromName("native") == BuildEngine::Native);
-    CHECK(buildEngineFromName("blender") == BuildEngine::Blender);
-    CHECK_FALSE(buildEngineFromName("cycles").has_value());
-    CHECK(buildEngineLabel(BuildEngine::Native) == "Native (preview)");
-    CHECK(buildEngineLabel(BuildEngine::Blender) == "Blender");
-    CHECK(kDefaultBuildEngine == BuildEngine::Blender);
 }
 
 TEST_CASE("a mesh hash is 40 hex digits, ignores the name and follows the data", "[core][native]") {

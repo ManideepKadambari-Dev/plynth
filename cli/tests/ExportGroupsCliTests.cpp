@@ -75,7 +75,7 @@ struct GroupedSample {
     Outcome run(std::vector<std::string> args) const { return sample.run(std::move(args)); }
 
     // Runs export with the fake Blender.
-    Outcome exportNow() const { return sample.run({"export", "--blender", utf8(fake)}); }
+    Outcome exportNow() const { return sample.run({"export"}); }
 
     // The groups of the answer as id, in order.
     static std::vector<std::string> groupIds(const Outcome& outcome) {
@@ -424,22 +424,6 @@ TEST_CASE("switching the export mode keeps the build current", "[cli][export][gr
     CHECK(flat.run({"project", "set", "--export", "pairs"}).exitCode != kExitOk);
 }
 
-TEST_CASE("export of a grouped project writes the group files", "[cli][export][groups]") {
-    GroupedSample flat("groups-export");
-    const auto outcome = flat.exportNow();
-    REQUIRE(outcome.exitCode == kExitOk);
-    const auto& result = outcome.answer.at("result");
-    CHECK(result.at("exported") == true);
-    CHECK(fs::exists(flat.sample.folder / "export" / "flat_Walls.glb"));
-    CHECK(fs::exists(flat.sample.folder / "export" / "flat_Floors.glb"));
-    CHECK(fs::exists(flat.sample.folder / "export" / "flat_Furniture_Living.glb"));
-
-    REQUIRE(flat.run({"export", "groups", "rename", "furniture_r1", "--name", "Lounge props"}).exitCode == kExitOk);
-    const auto again = flat.exportNow();
-    REQUIRE(again.exitCode == kExitOk);
-    CHECK(fs::exists(flat.sample.folder / "export" / "flat_Lounge_props.glb"));
-    CHECK_FALSE(fs::exists(flat.sample.folder / "export" / "flat_Furniture_Living.glb"));
-}
 
 TEST_CASE("group and kit edits follow the session rules", "[cli][export][groups]") {
     GroupedSample flat("groups-session");

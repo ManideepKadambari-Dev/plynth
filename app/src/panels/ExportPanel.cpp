@@ -1506,8 +1506,6 @@ void ExportPanel::addDetails(const plynth::ExportReport* report, const ExportPan
             ids.append(fromCore(id));
         addRow(summary, tr("Went past"), ids.join(QStringLiteral(", ")), true);
     }
-    if (!report->blenderVersion.empty())
-        addRow(summary, tr("Blender"), fromCore(report->blenderVersion), true);
     if (report->objects > 0) {
         addRow(summary, tr("Objects"), locale.toString(report->objects), true);
         addRow(summary, tr("Triangles"), locale.toString(report->triangles), true);

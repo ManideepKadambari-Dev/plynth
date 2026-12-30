@@ -45,17 +45,6 @@ void requireUnit(const std::array<double, 3>& d)
     CHECK_THAT(d[0] * d[0] + d[1] * d[1] + d[2] * d[2], WithinAbs(1.0, 1e-9));
 }
 
-// The job of a project with these lighting settings, checked against the job schema.
-Json jobWith(const Lighting& lighting)
-{
-    Project p = buildProject();
-    p.settings.lighting = lighting;
-    const BuildPlan plan = makeBuildPlan(p, {});
-    const Json job = makeBuildJob(p, plan, BuildSettings{}, "D:/Projects/Flat", "job-1", "D:/Projects/Flat/build/result.json");
-    INFO(job.dump().substr(0, 200));
-    CHECK(schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump())) == "");
-    return job;
-}
 
 }
 
@@ -210,44 +199,7 @@ TEST_CASE("changes with the same key merge into one undo step", "[core][lighting
     CHECK(p.settings.lighting.sun.time == 10.0);
 }
 
-TEST_CASE("the build job carries the project's lighting", "[core][lighting][job]")
-{
-    const Json job = jobWith(Lighting{});
-    const Json& lighting = job.at("params").at("lighting");
-    REQUIRE(lighting.at("sun").is_object());
-    const ResolvedLighting r = resolveLighting(Lighting{});
-    CHECK_THAT(lighting.at("sun").at("direction")[0].get<double>(), WithinAbs(r.direction[0], 1e-6));
-    CHECK_THAT(lighting.at("sun").at("direction")[1].get<double>(), WithinAbs(r.direction[1], 1e-6));
-    CHECK_THAT(lighting.at("sun").at("direction")[2].get<double>(), WithinAbs(r.direction[2], 1e-6));
-    CHECK_THAT(lighting.at("sun").at("energy").get<double>(), WithinAbs(kSunEnergy, 1e-9));
-    CHECK_THAT(lighting.at("sun").at("azimuth").get<double>(), WithinAbs(r.position.azimuth, 1e-6));
-    CHECK_THAT(lighting.at("sun").at("elevation").get<double>(), WithinAbs(r.position.elevation, 1e-6));
-    CHECK(lighting.at("sky").at("strength") == 1.0);
-    CHECK(lighting.at("sky").at("top_colour").size() == 3);
-    CHECK(lighting.at("sky").at("horizon_colour").size() == 3);
-}
 
-TEST_CASE("the build job leaves out a sun or sky that is off", "[core][lighting][job]")
-{
-    Lighting off;
-    off.sun.enabled = false;
-    off.sky.enabled = false;
-    const Json both = jobWith(off).at("params").at("lighting");
-    CHECK(both.at("sun").is_null());
-    CHECK(both.at("sky").is_null());
-
-    Lighting noSun;
-    noSun.sun.strength = 0.0;
-    const Json a = jobWith(noSun).at("params").at("lighting");
-    CHECK(a.at("sun").is_null());
-    CHECK(a.at("sky").is_object());
-
-    Lighting noSky;
-    noSky.sky.strength = 0.0;
-    const Json b = jobWith(noSky).at("params").at("lighting");
-    CHECK(b.at("sun").is_object());
-    CHECK(b.at("sky").is_null());
-}
 
 TEST_CASE("lighting is part of the project settings the build fingerprint covers", "[core][lighting]")
 {
@@ -268,7 +220,7 @@ TEST_CASE("a render takes the project's sun, or its own", "[core][lighting][rend
     built["plan_fingerprint"] = planFingerprint(project);
     built["plan"] = planToJson(project.plan);
     std::ofstream(folder / "build" / "built-plan.json", std::ios::binary) << built.dump(2);
-    std::ofstream(folder / "build" / "building.fbx", std::ios::binary) << "FBX";
+    std::ofstream(folder / "build" / "building.glb", std::ios::binary) << "GLB";
 
     RenderOptions options;
     options.width = 320;

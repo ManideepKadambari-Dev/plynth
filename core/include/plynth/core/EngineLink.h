@@ -146,11 +146,7 @@ struct EngineDelivery {
     EngineChanges changes;                     // issue 241: what changed since the last good send; everything when unsure
     // Issue 168: what the link needs to export the library items the building uses, from the request.
     std::optional<LibraryPaths> library;
-    BlenderInstall blender;
-    BlenderRunOptions run{true, kBuildTimeout, {}};
     bool reuse = true;
-    // 0.7.0: the engine that exported. Native writes the library manifest with the export and never starts Blender.
-    BuildEngine engine = kDefaultBuildEngine;
 };
 
 // One check the editor side ran after a self check delivery. status "pass", "warning" or "fail".
@@ -322,14 +318,9 @@ inline constexpr std::chrono::milliseconds kSyncEditorWait{1500};
 inline constexpr std::chrono::milliseconds kSendEditorWait{3000};
 
 struct EngineLinkRequest {
-    std::filesystem::path projectFolder; // must hold build/building.blend
+    std::filesystem::path projectFolder; // must hold build/building.glb
     Project project;                     // as in memory, saved or not
     std::string link;                    // the link id
-    BlenderInstall blender;              // for the prepare step
-    // 0.7.0: which engine exports for the send. Native runs runNativeExport in link mode (native/NativeExport.h) and
-    // writes the Plynth Link bundle; it needs no Blender.
-    BuildEngine engine = kDefaultBuildEngine;
-    BlenderRunOptions run{true, kBuildTimeout, {}};
     std::optional<LibraryPaths> library; // for the kit, as ExportRequest::library
     ExportSettings settings;             // force and write; profile is replaced by the link's
     // The editor to deliver into, by EngineEditor::id. Empty: the stored target's editor when it is open, else

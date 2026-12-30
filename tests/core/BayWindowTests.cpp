@@ -375,25 +375,6 @@ TEST_CASE("a bay whose wall is gone or whose shape is unknown is reported", "[co
     CHECK(partFor(plan, id) == nullptr);
 }
 
-TEST_CASE("a bay goes into the build job and fits the job schema", "[core][bay][schema]")
-{
-    Id id;
-    const Project p = projectWithBay(bayOnW1(), id);
-    const BuildPlan plan = makeBuildPlan(p, {});
-    test::TempDir tmp("bay-job");
-    const Json job = makeBuildJob(p, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    bool found = false;
-    for (const Json& part : job["params"]["floors"][0]["parts"]) {
-        if (part["plynth_kind"] == "bay_window") {
-            found = true;
-            CHECK(part["plynth_id"] == id);
-        }
-    }
-    CHECK(found);
-    const std::string problem = test::schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump()));
-    INFO(problem);
-    CHECK(problem.empty());
-}
 
 TEST_CASE("a plan with no bay window builds no bay part", "[core][bay][parts]")
 {

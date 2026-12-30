@@ -38,7 +38,7 @@ struct GameplaySample {
     }
 
     // Runs export with the fake Blender, past any check the fake answers fail.
-    Outcome exportNow() const { return sample.run({"export", "--blender", utf8(fake), "--force"}); }
+    Outcome exportNow() const { return sample.run({"export", "--force"}); }
 
     plynth::cli::testing::GuardedSettingsReset reset;
     Sample sample;

@@ -1,6 +1,4 @@
-import os
-
-from .. import assembly, components, importing, kit_shared, link_bundle, mesh_settings, ue
+from .. import assembly, components, kit_shared, link_bundle, mesh_settings, ue
 from ..errors import LinkError
 from ..registry import step
 
@@ -13,15 +11,13 @@ from ..registry import step
 # piece another building uses stays whatever this building holds, and "link unreal clean" removes the older pieces
 # once no building uses them. Every piece then gets Nanite, unless the
 # link or the quality target turns it off or a component of this building shows a translucent material on a slot the
-# piece has. A native send (the job's kit says bundle) has no kit file: each piece is a mesh of the link bundle, which the
+# piece has. Each piece is a mesh of the link bundle, which the
 # Plynth Link plugin builds, and only the pieces that are missing are built.
-@step("kit", 40, "import_failed", applies=lambda ctx: ctx.job["kit"] is not None and ("file" in ctx.job["kit"] or ctx.job["kit"].get("bundle") is True))
+@step("kit", 40, "import_failed", applies=lambda ctx: ctx.job["kit"] is not None)
 def run(ctx):
     layout = ctx.read_kit_layout()
-    bundled = ctx.job["kit"].get("bundle") is True
-    filename = None if bundled else ctx.source(ctx.job["kit"]["file"])
-    if not bundled and not os.path.isfile(filename):
-        raise LinkError("import_failed", "The kit file %s is missing." % filename)
+    if ctx.job["kit"].get("bundle") is not True:
+        raise LinkError("import_failed", "The kit is not made of link bundle meshes. Plynth no longer sends FBX files.")
     if not layout["pieces"]:
         return
     existing = {}
@@ -37,10 +33,8 @@ def run(ctx):
         if action == kit_shared.ACTION_CONFLICT:
             raise LinkError("import_failed", kit_shared.conflict_message(piece, path, existing[path]))
     missing = [(piece, path) for piece, path, action in planned if action == kit_shared.ACTION_IMPORT]
-    if missing and bundled:
+    if missing:
         build_missing(ctx, missing)
-    elif missing:
-        import_missing(ctx, filename, kit_shared.mesh_names(layout), missing)
     created = set(path for _, path in missing)
     for piece, path, _ in planned:
         asset = ue.load(path)
@@ -95,31 +89,6 @@ def build_missing(ctx, missing):
         ue.make_folder(target.rsplit("/", 1)[0])
         if not ue.rename(built, target):
             raise LinkError("import_failed", "Unreal Engine could not move the kit piece %s to %s." % (piece["mesh"], target))
-
-
-# Imports the whole kit file into a staging folder inside the kit folder, moves the pieces that were missing to their
-# own place, and clears the staging folder, so a piece that was already there is never touched.
-def import_missing(ctx, filename, names, missing):
-    staging = kit_shared.staging_folder(ctx.kit_folder)
-    clear_folder(staging)
-    try:
-        importing.import_fbx(filename, staging, None, names)
-        for piece, path in missing:
-            folder = path.rsplit("/", 1)[0]
-            ue.make_folder(folder)
-            if not ue.rename(staging + "/" + piece["mesh"], path):
-                raise LinkError("import_failed", "Unreal Engine could not move the kit piece %s to %s." % (
-                    piece["mesh"], path))
-    finally:
-        clear_folder(staging)
-
-
-# Deletes what is left in a staging folder, and the folder.
-def clear_folder(folder):
-    for path in ue.list_folder(folder):
-        if not ue.delete(path):
-            ue.warn("could not delete %s, which an earlier kit import left" % path)
-    ue.delete_folder_if_empty(folder)
 
 
 # Records a shared kit piece. A piece this send made gets the fingerprint, the kit tag, the job and the content version;

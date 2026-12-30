@@ -28,7 +28,7 @@ OverlayRenderer::~OverlayRenderer()
 
 // Works out which part of the plan the building covers, makes the hidden flat view of that size and loads the
 // model into it.
-void OverlayRenderer::render(const QUrl& fbx, const plynth::Plan& plan, double pixelsPerMetre, const QString& floorId)
+void OverlayRenderer::render(const QUrl& model, const plynth::Plan& plan, double pixelsPerMetre, const QString& floorId)
 {
     delete view_.data();
     if (!appGraphics().ok || pixelsPerMetre <= 0.0) {
@@ -65,30 +65,30 @@ void OverlayRenderer::render(const QUrl& fbx, const plynth::Plan& plan, double p
     view->show();
     const QVector3D boxLow(static_cast<float>(x0 / pixelsPerMetre), 0.0f, static_cast<float>(y0 / pixelsPerMetre));
     const QVector3D boxHigh(static_cast<float>(x1 / pixelsPerMetre), high.y(), static_cast<float>(y1 / pixelsPerMetre));
-    QList<ModelView::Part> chosen;
-    if (!floorId.isEmpty() && fbx.isLocalFile()) {
-        std::vector<std::string> ids;
-        for (const plynth::Floor& floor : plan.floors)
-            ids.push_back(floor.id);
-        const std::filesystem::path path = fbx.toLocalFile().toStdWString();
-        const QList<ModelView::Part> parts = PreviewView::readParts(path, ids);
-        const auto it = std::find(ids.begin(), ids.end(), floorId.toStdString());
-        if (!parts.isEmpty() && it != ids.end()) {
-            for (const ModelView::Part& part : parts)
-                if (!part.roof && !part.slab && part.floorIndex == static_cast<int>(it - ids.begin()))
-                    chosen.append(part);
-            if (chosen.isEmpty()) {
-                delete view;
-                view_.clear();
-                emit failed();
-                return;
-            }
+    plynth::ViewSceneOptions viewOptions;
+    const std::filesystem::path glb = model.toLocalFile().toStdWString();
+    viewOptions.textureCache = glb.parent_path() / "view_textures";
+    auto loaded = std::make_shared<plynth::ViewSceneLoad>(plynth::loadViewScene(glb, viewOptions));
+    if (!loaded->status.ok()) {
+        delete view;
+        view_.clear();
+        emit failed();
+        return;
+    }
+    view->setNativeModel(std::shared_ptr<const plynth::ViewScene>(loaded, &loaded->view), model, boxLow, boxHigh);
+    // A floor shows itself without the roofs, cut at that floor so the floors above do not hide it.
+    if (!floorId.isEmpty()) {
+        int cut = -1;
+        for (size_t i = 0; i < plan.floors.size(); ++i)
+            if (plan.floors[i].id == floorId.toStdString())
+                cut = static_cast<int>(i);
+        if (cut >= 0) {
+            QVector3D cutLow;
+            QVector3D cutHigh;
+            PreviewView::buildingBounds(plan, &cutLow, &cutHigh, cut, false);
+            view->setPartFilter(false, cut, boxLow, QVector3D(boxHigh.x(), cutHigh.y(), boxHigh.z()), {});
         }
     }
-    if (chosen.isEmpty())
-        view->setModel(fbx, boxLow, boxHigh);
-    else
-        view->setParts(chosen, boxLow, boxHigh);
     QTimer::singleShot(kTimeoutMs, view, [this, view]() {
         if (view_ == view)
             finish(false);

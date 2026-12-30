@@ -60,7 +60,6 @@ add_library(plynth_core STATIC
     src/BuildJob.cpp
     src/PathLength.cpp
     src/Build.cpp
-    src/BuildPartial.cpp
     src/JobProgress.cpp
     src/MaterialDefaults.cpp
     src/Materials.cpp
@@ -85,7 +84,6 @@ add_library(plynth_core STATIC
     src/Awnings.cpp
     src/FacadeTrim.cpp
     src/BelowGround.cpp
-    src/BuildPreview.cpp
     src/parts/PartMakers.cpp
     src/parts/RoofCuts.cpp
     src/railings/Railings.cpp
@@ -270,7 +268,6 @@ add_library(plynth_core STATIC
 )
 if(WIN32)
     target_sources(plynth_core PRIVATE src/Process_win.cpp)
-    target_sources(plynth_core PRIVATE src/OpenInBlender_win.cpp)
     target_sources(plynth_core PRIVATE src/BlenderDiscovery_win.cpp)
     target_sources(plynth_core PRIVATE src/blender/BlenderDownload.cpp)
     target_sources(plynth_core PRIVATE src/links/unreal/UnrealConnection_win.cpp)

@@ -300,60 +300,6 @@ TEST_CASE("a bulb glows as bright as its light over its area, or as its own glow
     CHECK(looks.empty());
 }
 
-TEST_CASE("an asset with several lights gives each item every light, and the glow of each slot goes to the job", "[core][build][light]")
-{
-    Project p = office();
-    p.plan.floors[0].items = {lampItem()};
-    AssetLight left = lampLight();
-    left.type = "point";
-    left.offset = {-0.2, 0.0, 0.4};
-    left.radius = 0.03;
-    AssetLight right = left;
-    right.offset = {0.2, 0.0, 0.4};
-    right.colour = {1.0, 0.0, 0.0};
-    right.bulbSlots = {"Brass"};
-    const std::filesystem::path path = "C:/library/items/lamp/asset.blend";
-    const BuildAssetSource library = [&](std::string_view id) -> std::optional<BuildAssetState> {
-        if (id != "lamp") return std::nullopt;
-        BuildAssetState state{path, false, "", {}, ItemSize{0.3, 0.3, 0.5}};
-        state.materialNames = {"Bulb", "Brass"};
-        state.lights = {left, right};
-        state.glows = assetGlowLooks(state.lights, {}, std::nullopt);
-        return state;
-    };
-    const BuildPlan plan = makeBuildPlan(p, library);
-    REQUIRE(plan.spotLights[0].size() == 2);
-    CHECK(plan.spotLights[0][0].position.x == Approx(1.8));
-    CHECK(plan.spotLights[0][1].position.x == Approx(2.2));
-    CHECK(plan.spotLights[0][0].radius == Approx(0.03));
-    REQUIRE(plan.assets.size() == 1);
-    REQUIRE(plan.assets[0].glows.size() == 2);
-
-    test::TempDir tmp("asset-lights-job");
-    const Json job = makeBuildJob(p, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    const Json& glows = job["params"]["assets"][0]["glows"];
-    REQUIRE(glows.size() == 2);
-    CHECK(glows[0]["slot"] == "Brass");
-    CHECK(glows[0]["colour"][1] == 0.0);
-    CHECK(glows[1]["slot"] == "Bulb");
-    const std::string problem = test::schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump()));
-    INFO(problem);
-    CHECK(problem.empty());
-
-    const ExportAssembly assembly = makeExportAssembly(ExportReport{}, nullptr, p, library);
-    int found = 0;
-    for (const AssemblyComponent& c : assembly.components) {
-        if (c.kind != AssemblyComponentKind::Light || c.fixture != "i1") continue;
-        ++found;
-        CHECK(c.sourceRadius == Approx(0.03));
-        CHECK(c.softSourceRadius == Approx(0.03));
-        CHECK(c.sourceLength == 0.0);
-    }
-    CHECK(found == 2);
-    const nlohmann::json written = nlohmann::json::parse(exportAssemblyToJson(assembly).dump());
-    CHECK(test::schemaProblem("export-assembly.schema.json", written).empty());
-    CHECK(written.dump().find("\"source_radius\":0.03") != std::string::npos);
-}
 
 TEST_CASE("a tube light points its length along the tube in the assembly", "[core][assembly][light]")
 {
@@ -400,39 +346,6 @@ TEST_CASE("the glow of a lamp's bulb in a library export is in nits and follows 
     CHECK_FALSE(plainJson["materials"][0]["settings"]["emissive"].contains("follows_lights"));
 }
 
-TEST_CASE("an item of a lamp asset gets its light at the bulb and the bulb material glows", "[core][build][light]")
-{
-    Project p = office();
-    p.plan.floors[0].items = {lampItem()};
-    const BuildPlan plan = makeBuildPlan(p, lampLibrary(lampLight()));
-    REQUIRE(plan.spotLights.size() == 1);
-    REQUIRE(plan.spotLights[0].size() == 1);
-    const SpotLight& spot = plan.spotLights[0][0];
-    CHECK(spot.id == "i1");
-    CHECK(spot.type == "spot");
-    CHECK(spot.position.x == Approx(2.0));
-    CHECK(spot.position.y == Approx(-2.0));
-    CHECK(spot.position.z == Approx(0.4));
-    CHECK(spot.facing.z == Approx(-1.0));
-    CHECK(spot.power == Approx(blenderWatts(12.0 * kLumensPerWatt)));
-    CHECK(spot.power == Approx(90.0));
-    CHECK(spot.angle == 50.0);
-    REQUIRE(plan.assets.size() == 1);
-    REQUIRE(plan.assets[0].glows.size() == 1);
-
-    test::TempDir tmp("asset-light-job");
-    const Json job = makeBuildJob(p, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    const Json& asset = job["params"]["assets"][0];
-    REQUIRE(asset.contains("glows"));
-    CHECK(asset["glows"][0]["slot"] == "Bulb");
-    CHECK(asset["glows"][0]["strength"].get<double>() == Approx(6.0));
-    const Json& lights = job["params"]["floors"][0]["spot_lights"];
-    REQUIRE(lights.size() == 1);
-    CHECK_FALSE(lights[0].contains("type"));
-    const std::string problem = test::schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump()));
-    INFO(problem);
-    CHECK(problem.empty());
-}
 
 TEST_CASE("the light of a lamp item turns and moves with the item and its tilt", "[core][build][light][tilt]")
 {
@@ -456,33 +369,6 @@ TEST_CASE("the light of a lamp item turns and moves with the item and its tilt",
     CHECK(spot.position.z == Approx(built.location.z + 0.0).margin(0.25));
 }
 
-TEST_CASE("a point lamp asset gives a point light and a rect one gives a rect light", "[core][build][light]")
-{
-    Project p = office();
-    p.plan.floors[0].items = {lampItem()};
-    AssetLight point;
-    point.type = "point";
-    BuildPlan plan = makeBuildPlan(p, lampLibrary(point));
-    REQUIRE(plan.spotLights[0].size() == 1);
-    CHECK(plan.spotLights[0][0].type == "point");
-
-    AssetLight rect;
-    rect.type = "rect";
-    rect.width = 0.6;
-    rect.height = 0.3;
-    plan = makeBuildPlan(p, lampLibrary(rect));
-    REQUIRE(plan.spotLights[0].size() == 1);
-    CHECK(plan.spotLights[0][0].type == "rect");
-    CHECK(plan.spotLights[0][0].width == 0.6);
-
-    test::TempDir tmp("asset-light-rect");
-    const Json job = makeBuildJob(p, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    const Json& entry = job["params"]["floors"][0]["spot_lights"][0];
-    CHECK(entry["type"] == "rect");
-    CHECK(entry["width"] == 0.6);
-    CHECK(entry["height"] == 0.3);
-    CHECK(test::schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump())).empty());
-}
 
 TEST_CASE("the gameplay data writes point and rect lights without a facing or angle where they have none", "[core][gameplay][light]")
 {

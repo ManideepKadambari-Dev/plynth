@@ -120,11 +120,6 @@ double areaOf(const WorldPolygon& polygon)
     return std::fabs(signedArea(polygon.outline));
 }
 
-// The job of a project and a build plan.
-Json jobOf(const Project& project, const BuildPlan& plan, const std::filesystem::path& folder)
-{
-    return makeBuildJob(project, plan, BuildSettings{}, folder, "build-1a2b3c4d", folder / "result.json");
-}
 
 // The pixel of the picture at a plan position.
 std::array<std::uint8_t, 3> pixelAt(const PlanPicture& picture, Vec2 position)
@@ -141,65 +136,6 @@ std::array<std::uint8_t, 3> pixelAt(const PlanPicture& picture, Vec2 position)
 
 }
 
-TEST_CASE("a job with a straight and a U asset stair lists both assets and no steps", "[core][build][stairassets]")
-{
-    TempDir tmp("stair-asset-job");
-    const Project project = stairProject();
-    const BuildPlan plan = makeBuildPlan(project, stairSource(), sampleMaterialSource());
-
-    const StairBuild* straight = stairOf(plan, "s1");
-    const StairBuild* u = stairOf(plan, "s2");
-    REQUIRE(straight);
-    REQUIRE(u);
-    CHECK(straight->steps.empty());
-    CHECK(u->steps.empty());
-    CHECK(areaOf(straight->hole) == Approx(1.0 * 3.0));
-    CHECK(areaOf(u->hole) == Approx(2.0 * 3.0));
-    REQUIRE(straight->asset);
-    REQUIRE(u->asset);
-    CHECK(straight->asset->id == "oak_stair");
-    CHECK(straight->asset->scale.z == Approx(1.0));
-    CHECK(straight->asset->hull.size() == 6);
-    CHECK(u->asset->hull.empty());
-    CHECK(problemsOf(plan, "missing_asset", "s1").empty());
-
-    std::vector<std::string> assetIds;
-    for (const BuildAsset& a : plan.assets) assetIds.push_back(a.id);
-    CHECK(assetIds == std::vector<std::string>{"oak_stair", "u_stair"});
-
-    const Json job = jobOf(project, plan, tmp.path());
-    INFO(schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump())));
-    REQUIRE(schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump())).empty());
-    const Json& stairs = job["params"]["floors"][0]["stairs"];
-    REQUIRE(stairs.size() == 2);
-    for (const Json& s : stairs) {
-        CHECK(s["steps"] == Json::array());
-        REQUIRE(s.contains("asset"));
-        CHECK(s["asset"]["scale"][0] == 1.0);
-        CHECK(s["asset"]["scale"][1] == 1.0);
-        CHECK(s["hole"]["outline"].size() >= 4);
-    }
-    CHECK(stairs[0]["asset"]["id"] == "oak_stair");
-    CHECK(stairs[1]["asset"]["id"] == "u_stair");
-    CHECK(stairs[0]["asset"]["rotation_z"].get<double>() == Approx(-std::numbers::pi));
-    CHECK(stairs[0]["asset"]["location"][0].get<double>() == Approx(2.0));
-    CHECK(stairs[0]["asset"]["location"][1].get<double>() == Approx(-2.5));
-    std::vector<std::string> jobAssets;
-    for (const Json& a : job["params"]["assets"]) jobAssets.push_back(a["id"]);
-    CHECK(std::find(jobAssets.begin(), jobAssets.end(), "oak_stair") != jobAssets.end());
-    CHECK(std::find(jobAssets.begin(), jobAssets.end(), "u_stair") != jobAssets.end());
-
-    // Only the straight stair has a hull.
-    int hulls = 0;
-    for (const Json& entry : job["params"]["floors"][0]["collision"]) {
-        if (entry["target"]["kind"] != "stair") continue;
-        ++hulls;
-        CHECK(entry["target"]["id"] == "s1");
-        CHECK(entry["hulls"].size() == 1);
-        CHECK(entry["pieces"].empty());
-    }
-    CHECK(hulls == 1);
-}
 
 TEST_CASE("the wedge hull of a straight asset stair rises to its top step", "[core][build][stairassets]")
 {
@@ -262,56 +198,6 @@ TEST_CASE("an asset stair gets no side railing and its guard is open on the arri
     CHECK(typedSides == 2);
 }
 
-TEST_CASE("a stair asset the library lacks builds the type, with its own hole and railings", "[core][build][stairassets]")
-{
-    TempDir tmp("stair-asset-missing");
-    Project project = stairProject();
-    Project typedProject = project;
-    typedProject.plan.floors[0].stairs[0].asset.reset();
-    const BuildPlan typed = makeBuildPlan(typedProject, stairSource(), sampleMaterialSource());
-
-    BuildAssetSource without = [](std::string_view id) -> std::optional<BuildAssetState> {
-        if (id == "u_stair") return stairState("u_stair", {2.0, 3.0, 3.2});
-        return std::nullopt;
-    };
-    const BuildPlan plan = makeBuildPlan(project, without, sampleMaterialSource());
-    const std::vector<BuildProblem> missing = problemsOf(plan, "missing_asset", "s1");
-    REQUIRE(missing.size() == 1);
-    CHECK(missing[0].severity == BuildSeverity::Error);
-    CHECK(missing[0].floor == "f1");
-    CHECK(missing[0].step == kCheckStep);
-    CHECK(missing[0].message.find("oak_stair") != std::string::npos);
-
-    const StairBuild* s1 = stairOf(plan, "s1");
-    const StairBuild* typedS1 = stairOf(typed, "s1");
-    REQUIRE(s1);
-    REQUIRE(typedS1);
-    CHECK_FALSE(s1->asset);
-    CHECK_FALSE(s1->steps.empty());
-    CHECK(s1->steps == typedS1->steps);
-    CHECK(s1->hole == typedS1->hole);
-    CHECK(stairOf(plan, "s2")->asset);
-
-    int sides = 0;
-    for (const StairRailing& railing : plan.finish[0].railings) {
-        if (railing.kind == "railing" && railing.stair == "s1") ++sides;
-    }
-    CHECK(sides == 1);
-    std::vector<std::string> assetIds;
-    for (const BuildAsset& a : plan.assets) assetIds.push_back(a.id);
-    CHECK(assetIds == std::vector<std::string>{"u_stair"});
-
-    const Json job = jobOf(project, plan, tmp.path());
-    REQUIRE(schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump())).empty());
-    CHECK_FALSE(job["params"]["floors"][0]["stairs"][0].contains("asset"));
-    CHECK_FALSE(job["params"]["floors"][0]["stairs"][0]["steps"].empty());
-
-    // The same without any library.
-    const BuildPlan noLibrary = makeBuildPlan(project, BuildAssetSource{}, sampleMaterialSource());
-    CHECK(problemsOf(noLibrary, "missing_asset", "s1").size() == 1);
-    CHECK_FALSE(stairOf(noLibrary, "s1")->asset);
-    CHECK(project.plan.floors[0].stairs[0].asset);
-}
 
 TEST_CASE("a broken stair asset gives asset_broken and builds the type", "[core][build][stairassets]")
 {
@@ -350,69 +236,7 @@ TEST_CASE("an asset stair that stretches more than 10 percent says so in the bui
     CHECK(stairOf(plan, "s1")->asset->scale.z == Approx(1.1));
 }
 
-TEST_CASE("an asset stair's look reaches the job with build slots, and lost slots and parts are dropped", "[core][build][stairassets]")
-{
-    TempDir tmp("stair-asset-look");
-    Project project = stairProject();
-    StairAsset& look = *project.plan.floors[0].stairs[0].asset;
-    look.materials = {{"Metal", "brushed_steel"}, {"Wood", "oak_planks"}, {"Glass", "tile"}};
-    look.hiddenParts = {"rail", "tread", "wing"};
-    const BuildPlan plan = makeBuildPlan(project, stairSource(), sampleMaterialSource());
 
-    const StairBuild* built = stairOf(plan, "s1");
-    REQUIRE(built);
-    REQUIRE(built->asset);
-    REQUIRE(built->asset->materials.size() == 2);
-    CHECK(built->asset->materials[0].slot == "Metal");
-    CHECK(built->asset->materials[0].material == "brushed_steel");
-    CHECK(built->asset->materials[0].buildSlot == "Furniture_BrushedSteel");
-    CHECK(built->asset->materials[1].buildSlot == "Furniture_OakPlanks");
-    CHECK(built->asset->hiddenParts == std::vector<std::string>{"rail", "tread"});
-    CHECK(problemsOf(plan, "stair_slot_missing", "s1").size() == 1);
-    CHECK(problemsOf(plan, "stair_part_missing", "s1").size() == 1);
-
-    const Json job = jobOf(project, plan, tmp.path());
-    REQUIRE(schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump())).empty());
-    const Json& asset = job["params"]["floors"][0]["stairs"][0]["asset"];
-    CHECK(asset["materials"][0]["slot"] == "Metal");
-    CHECK(asset["materials"][0]["build_slot"] == "Furniture_BrushedSteel");
-    CHECK(asset["hidden_parts"] == Json::array({"rail", "tread"}));
-    const Json& other = job["params"]["floors"][0]["stairs"][1]["asset"];
-    CHECK_FALSE(other.contains("materials"));
-    CHECK_FALSE(other.contains("hidden_parts"));
-    std::vector<std::string> slotNames;
-    for (const Json& slot : job["params"]["slots"]) slotNames.push_back(slot["name"]);
-    CHECK(std::find(slotNames.begin(), slotNames.end(), "Furniture_OakPlanks") != slotNames.end());
-    CHECK(std::find(slotNames.begin(), slotNames.end(), "Furniture_BrushedSteel") != slotNames.end());
-}
-
-TEST_CASE("a missing or broken look material is reported against the stair and left null", "[core][build][stairassets]")
-{
-    TempDir tmp("stair-asset-look-missing");
-    Project project = stairProject();
-    project.plan.floors[0].stairs[0].asset->materials = {{"Metal", "red_brick"}, {"Wood", "plaster"}};
-    const BuildPlan plan = makeBuildPlan(project, stairSource(), sampleMaterialSource());
-
-    const std::vector<BuildProblem> missing = problemsOf(plan, "missing_material", "s1");
-    REQUIRE(missing.size() == 1);
-    CHECK(missing[0].severity == BuildSeverity::Warning);
-    CHECK(missing[0].floor == "f1");
-    CHECK(missing[0].message.find("Stair s1") != std::string::npos);
-    CHECK(missing[0].message.find("red_brick") != std::string::npos);
-    CHECK(problemsOf(plan, "material_broken", "s1").size() == 1);
-
-    const StairBuild* built = stairOf(plan, "s1");
-    REQUIRE(built->asset);
-    REQUIRE(built->asset->materials.size() == 2);
-    CHECK(built->asset->materials[0].material.empty());
-    CHECK(built->asset->materials[1].material.empty());
-
-    const Json job = jobOf(project, plan, tmp.path());
-    REQUIRE(schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump())).empty());
-    const Json& asset = job["params"]["floors"][0]["stairs"][0]["asset"];
-    CHECK(asset["materials"][0]["material"].is_null());
-    CHECK(asset["materials"][1]["material"].is_null());
-}
 
 TEST_CASE("an asset stair gets no cheeks and a step light strip on it is left out with a warning", "[core][build][stairassets]")
 {

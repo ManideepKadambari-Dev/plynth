@@ -425,9 +425,6 @@ void BuildPanel::addDetails(const plynth::BuildReport& report)
     const QDateTime when = QDateTime::fromSecsSinceEpoch(report.startedAt.time_since_epoch().count()).toLocalTime();
     fact(summary, tr("Built at"), when.toString(QStringLiteral("yyyy-MM-dd HH:mm")));
     fact(summary, tr("Took"), tr("%1 s").arg(report.elapsedMs / 1000.0, 0, 'f', 1));
-    fact(summary, tr("Engine"), fromCore(std::string(plynth::buildEngineLabel(report.engine))));
-    if (!report.blenderVersion.empty())
-        fact(summary, tr("Blender"), fromCore(report.blenderVersion));
     if (report.status.ok()) {
         fact(summary, tr("Objects"), locale.toString(report.objects));
         fact(summary, tr("Triangles"), locale.toString(report.triangles));
@@ -440,22 +437,13 @@ void BuildPanel::addDetails(const plynth::BuildReport& report)
     }
     card->body()->addWidget(summary);
 
-    if (!report.blendFile.empty() || !report.fbxFile.empty() || !report.glbFile.empty()) {
+    if (!report.glbFile.empty()) {
         auto* files = new InspectorSection(tr("Files"), card);
-        if (!report.glbFile.empty())
-            fact(files, tr("GLB"), QDir::toNativeSeparators(QString::fromStdWString(report.glbFile.wstring())));
-        if (!report.blendFile.empty())
-            fact(files, tr("Blender"), QDir::toNativeSeparators(QString::fromStdWString(report.blendFile.wstring())));
-        if (!report.fbxFile.empty())
-            fact(files, tr("FBX"), QDir::toNativeSeparators(QString::fromStdWString(report.fbxFile.wstring())));
+        fact(files, tr("GLB"), QDir::toNativeSeparators(QString::fromStdWString(report.glbFile.wstring())));
         card->body()->addWidget(files);
         QPushButton* folder = card->addAction(tr("Open folder"), Role::Secondary);
         folder->setToolTip(tr("Open the build folder in Explorer"));
-        QPushButton* blender = card->addAction(tr("Open in Blender"), Role::Secondary);
-        blender->setToolTip(tr("Open building.blend in Blender"));
-        blender->setEnabled(!report.blendFile.empty());
         connect(folder, &QPushButton::clicked, this, &BuildPanel::openFolderRequested);
-        connect(blender, &QPushButton::clicked, this, &BuildPanel::openBlenderRequested);
     }
 
     if (!report.steps.empty()) {

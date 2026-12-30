@@ -47,15 +47,6 @@ std::string joined(const std::vector<std::string>& names)
     return out;
 }
 
-// Adds one mesh to the slot totals.
-void countMesh(ExportBudgetReport& report, const ExportMeshOutput& mesh)
-{
-    report.slotCount += mesh.slotCount;
-    if (mesh.slotCount > report.maxMeshSlots) {
-        report.maxMeshSlots = mesh.slotCount;
-        report.maxSlotsMesh = mesh.name;
-    }
-}
 
 }
 
@@ -114,72 +105,6 @@ static std::string constantPicturesWords(const ExportBudgetReport& report)
     if (values == 0) return subject + "4 by 4 pixels, with nothing lost.";
     return " " + std::to_string(values + pictures) + " pictures of one colour were written without loss: " + std::to_string(values) +
            (values == 1 ? " as a material value and " : " as material values and ") + std::to_string(pictures) + " as 4 by 4 pixels.";
-}
-
-// Measures one export against the budget.
-ExportBudgetReport measureExportBudget(const ExportBudget& budget, const ExportWorkerOutput& output,
-                                       const ExportMaterialSet* materials)
-{
-    ExportBudgetReport report;
-    report.budget = budget;
-    if (materials) {
-        for (const ExportMaterial& m : materials->materials) {
-            if (m.asset.empty()) {
-                ++report.materials;
-                report.materialNames.push_back(m.name.empty() ? m.key : m.name);
-            } else {
-                ++report.furnitureMaterials;
-            }
-        }
-        std::sort(report.materialNames.begin(), report.materialNames.end());
-    }
-
-    for (const ExportFileOutput& file : output.files) {
-        if (file.meshes.empty()) {
-            report.slotCount += file.slotCount;
-            if (file.slotCount > report.maxMeshSlots) {
-                report.maxMeshSlots = file.slotCount;
-                report.maxSlotsMesh = file.file;
-            }
-            continue;
-        }
-        for (const ExportMeshOutput& mesh : file.meshes) countMesh(report, mesh);
-    }
-
-    report.textures = output.textureFiles;
-    std::sort(report.textures.begin(), report.textures.end(),
-              [](const ExportTextureOutput& a, const ExportTextureOutput& b) { return a.file < b.file; });
-    for (const ExportTextureOutput& t : report.textures) {
-        report.textureBytes += t.bytes;
-        if (t.packed.empty() || t.packedSourcePixels <= 0) continue;
-        const long long packedPixels = static_cast<long long>(t.width) * t.height;
-        report.ormSavedBytes += std::max(0LL, textureMemoryBytes(t.packedSourcePixels) - textureMemoryBytes(packedPixels));
-    }
-
-    report.drawnTriangles = output.triangles;
-    report.uniqueTriangles = output.triangles;
-    if (output.instances) {
-        for (const ExportInstanceMesh& mesh : output.instances->meshes) {
-            countMesh(report, mesh.mesh);
-            report.drawnTriangles += mesh.mesh.triangles * static_cast<long long>(mesh.placements.size());
-            report.uniqueTriangles += mesh.mesh.triangles;
-            report.placements += static_cast<int>(mesh.placements.size());
-            ++report.instanceMeshes;
-        }
-    }
-
-    report.items = output.items;
-    std::stable_sort(report.items.begin(), report.items.end(), [](const ExportItemOutput& a, const ExportItemOutput& b) {
-        if (a.triangles != b.triangles) return a.triangles > b.triangles;
-        return a.name < b.name;
-    });
-    report.hiddenFacesRemoved = output.hiddenFacesRemoved;
-    report.culledProps = output.culledProps;
-    report.farOutput = output.farOutput;
-    report.hiddenTrianglesRemoved = output.hiddenTrianglesRemoved;
-    if (output.sheets) report.sheets = *output.sheets;
-    report.noCollision = output.noCollision;
-    return report;
 }
 
 // The budget check: warnings only.

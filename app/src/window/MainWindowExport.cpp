@@ -101,13 +101,7 @@ QString MainWindow::exportNotice(bool* offerBuild) const
         if (!options.status.ok())
             return fromCore(options.status.message);
     }
-    // The answer of the setup check kept for the window, so a refresh of this page does not look for Blender again.
-    if (!setupReport_)
-        buildBlocked(nullptr);
     plynth::ExportNeeds needs;
-    needs.engine = host_->settings().buildEngine;
-    if (setupReport_)
-        needs.setup = &*setupReport_;
     const std::vector<plynth::ExportBlocker> blockers = plynth::exportBlockers(doc_.folder(), host_->settings(), needs);
     if (blockers.empty())
         return QString();
@@ -136,7 +130,6 @@ void MainWindow::startExport(bool write, bool force)
     request.settings.force = force;
     request.settings.shaping.packOrm = exportPanel_->packOrm();
     request.settings.shaping.removeHiddenFaces = !exportPanel_->keepHiddenFaces();
-    request.engine = host_->settings().buildEngine;
     // Users see GLB only: a project that saved FBX (the default of its options) exports GLB.
     const plynth::ExportOptionsRead saved = plynth::readExportOptions(doc_.folder());
     if (!saved.status.ok() || saved.options.plain.format == plynth::kFbxFormatId)
@@ -229,8 +222,7 @@ void MainWindow::updateExportUi()
     state.grouped = doc_.project().settings.exportMode == plynth::ExportMode::Grouped;
     state.exportMode = doc_.project().settings.exportMode;
     state.built = doc_.hasFolder() &&
-                  (std::filesystem::exists(plynth::buildFolder(doc_.folder()) / "building.blend", ignored) ||
-                   std::filesystem::exists(plynth::buildFolder(doc_.folder()) / std::string(plynth::kBuildGlbFileName), ignored));
+                  std::filesystem::exists(plynth::buildFolder(doc_.folder()) / std::string(plynth::kBuildGlbFileName), ignored);
     state.reportOutOfDate = exportReport_ && exportReport_->status.ok() && doc_.hasFolder() &&
                             plynth::exportReportOutOfDate(*exportReport_, doc_.folder());
     state.project = &doc_.project();

@@ -1,23 +1,18 @@
 import hashlib
 import math
-import re
 
 import bmesh
 import bpy
 import numpy as np
-from mathutils import Matrix
 
-from . import Step, count, report
 from .hull_points import face_plane, point_cloud
 from .. import cache
 from ..quality import collision as quality_collision
-from ..registry import BUILD_STEPS
 
-ORDER = 110
-COLLECTION = "Collision"
-COLLISION_WORD = "Collision"
+
 MINIMUM_VOLUME = 1e-9
-MINIMUM_THICKNESS = 1e-4
+
+
 MAX_HULL_POINTS = 64
 WELD_RATIO = 1e-4
 PRUNE_RATIO = 2e-3
@@ -26,147 +21,9 @@ CHECK_MARGIN = 0.25
 HULL_EPSILON = 1e-7
 HULL_CACHE_VERSION = 2
 LIBRARY_HULL_KIND = "hulls"
-# The mark on a collision mesh that came with an asset's own model file, so the export can tell it from a hull
-# Plynth made.
-OWN_HULL = "plynth_own_hull"
+
+
 active_job = None
-
-
-# Makes the collision meshes: one closed convex mesh per piece the job lists, then one per hull (the convex hull of
-# a point set, for roofs), named <object name>_Collision_<NN> with NN counted over the pieces and then the hulls,
-# and one convex hull per furniture item and per built generator item. They go into a Collision collection and
-# carry the kind "collision" and the name of the object they belong to. A piece or hull that cannot be made is
-# reported and left out. A generator item that was not built has no hull and no warning. Then the build parts get
-# theirs the same way, from the pieces and hulls each part lists; a part that was not built has none.
-def run(ctx):
-    global active_job
-    active_job = ctx
-    try:
-        make_collision(ctx)
-    finally:
-        active_job = None
-
-
-# Makes every collision mesh of the job.
-def make_collision(ctx):
-    bpy.context.view_layer.update()
-    collection = None
-    for floor in ctx.params["floors"]:
-        for shape in floor.get("collision", []):
-            collection = collection or collision_collection()
-            make_shape(ctx, floor, shape, collection)
-    items = [(floor, item) for floor in ctx.params["floors"] for item in floor["items"]]
-    hulls = {}
-    for floor, item in items:
-        empty = find_object("item", item["id"])
-        if empty is None:
-            continue
-        collection = collection or collision_collection()
-        make_item_hull(ctx, floor, item, empty, collection, hulls)
-    for floor in ctx.params["floors"]:
-        for item in floor.get("generator_items", []):
-            target = find_object("generator", item["id"])
-            if target is None:
-                continue
-            collection = collection or collision_collection()
-            make_generator_hull(ctx, floor, item, target, collection)
-    built = ctx.state.get("part_objects", {})
-    for floor_id, part in job_parts(ctx.params):
-        target = built.get(part["object"])
-        shell_hulls = ctx.state.get("shell_hulls", {}).get(part["object"], [])
-        if target is None or not (part.get("collision") or part.get("hulls") or shell_hulls):
-            continue
-        collection = collection or collision_collection()
-        make_pieces(ctx, floor_id, target, part["plynth_id"], part.get("collision", []),
-                    part.get("hulls", []) + shell_hulls, collection)
-
-
-# Returns every build part of the job with the id of its floor: the floors' parts, then the site parts with no
-# floor.
-def job_parts(params):
-    found = [(floor["id"], part) for floor in params["floors"] for part in floor.get("parts", [])]
-    return found + [(None, part) for part in params.get("site_parts", [])]
-
-
-# Returns the Collision collection, made and linked to the scene on first use.
-def collision_collection():
-    found = bpy.data.collections.get(COLLECTION)
-    if found is None:
-        found = bpy.data.collections.new(COLLECTION)
-        bpy.context.scene.collection.children.link(found)
-    return found
-
-
-# Returns the collision name of the piece with this number of an object: <object>_Collision_<NN>.
-def collision_name(target_name, number):
-    return "%s_%s_%02d" % (target_name, COLLISION_WORD, number)
-
-
-# Returns the object of a kind made for one plan id, or None.
-def find_object(kind, plan_id):
-    for obj in bpy.data.objects:
-        if obj.get("plynth_kind") == kind and obj.get("plynth_id") == plan_id:
-            return obj
-    return None
-
-
-# Returns the built object of a collision target (its plynth kind and id, and for a roof its index), or None.
-def find_target(kind, plan_id, index=0):
-    for obj in bpy.data.objects:
-        if obj.get("plynth_kind") == kind and obj.get("plynth_id") == plan_id:
-            if kind != "roof" or obj.get("plynth_roof_index") == index:
-                return obj
-    return None
-
-
-# Makes every piece of one shape.
-def make_shape(ctx, floor, shape, collection):
-    target = find_target(shape["target"]["kind"], shape["target"]["id"], shape["index"])
-    plan_id = shape["target"]["id"]
-    if target is None:
-        report(ctx, "collision_failed", "warning", "The %s of %s was not built, so it has no collision." % (
-            shape["target"]["kind"], plan_id), floor["id"], plan_id)
-        return
-    make_pieces(ctx, floor["id"], target, plan_id, shape["pieces"], shape["hulls"], collection)
-
-
-# Makes the collision of one built object: a closed prism per piece, then a convex mesh per hull, numbered in
-# that order. One that cannot be made is reported and left out.
-def make_pieces(ctx, floor_id, target, plan_id, pieces, hulls, collection):
-    sources = [(piece_mesh, piece) for piece in pieces]
-    sources += [(hull_points_mesh, hull) for hull in hulls]
-    for number, (make, source) in enumerate(sources):
-        name = collision_name(target.name, number)
-        mesh = make(name, source)
-        if mesh is None:
-            report(ctx, "collision_failed", "warning", "A collision piece of %s could not be made." % plan_id,
-                   floor_id, plan_id)
-            continue
-        add_object(name, mesh, collection, target.name, target.get("plynth_id", plan_id))
-        count(ctx, "collision", floor=floor_id)
-
-
-# Builds the closed prism of one piece: a bottom and a top face and one face per outline edge. Returns None
-# for a piece that is flat or has no area.
-def piece_mesh(name, piece):
-    outline = piece["outline"]
-    if len(outline) < 3 or piece["top"] - piece["bottom"] < MINIMUM_THICKNESS:
-        return None
-    bm = bmesh.new()
-    low = [bm.verts.new((p[0], p[1], piece["bottom"])) for p in outline]
-    high = [bm.verts.new((p[0], p[1], piece["top"])) for p in outline]
-    try:
-        bm.faces.new(list(reversed(low)))
-        bm.faces.new(high)
-        total = len(outline)
-        for i in range(total):
-            j = (i + 1) % total
-            bm.faces.new([low[i], low[j], high[j], high[i]])
-    except ValueError:
-        bm.free()
-        return None
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
-    return finish_mesh(name, bm)
 
 
 # Builds the closed convex mesh of a point set (world X, Y and Z), or None when the points are flat or have no
@@ -431,111 +288,3 @@ def finish_mesh(name, bm):
     bm.to_mesh(mesh)
     bm.free()
     return mesh
-
-
-# Links a collision object into the collection and tags it.
-def add_object(name, mesh, collection, target_name, plan_id):
-    obj = bpy.data.objects.new(name, mesh)
-    obj["plynth_kind"] = "collision"
-    obj["plynth_id"] = plan_id
-    obj["plynth_collision_for"] = target_name
-    obj.display_type = "WIRE"
-    obj.hide_render = True
-    collection.objects.link(obj)
-    return obj
-
-
-# Returns a name without the number Blender adds to a repeated name.
-def plain_name(name):
-    return re.sub(r"\.\d{3}$", "", name)
-
-
-# Returns the convex hull mesh of every mesh of an asset collection, except the objects named in hidden, in the
-# asset's own space (the asset's collection origin), or None when there is no solid hull.
-def hull_mesh(name, asset_collection, hidden=()):
-    parts = []
-    for source in asset_collection.all_objects:
-        if source.type != "MESH" or len(source.data.vertices) == 0 or plain_name(source.name) in hidden:
-            continue
-        local = np.empty(len(source.data.vertices) * 3, dtype=np.float64)
-        source.data.vertices.foreach_get("co", local)
-        local = local.reshape(-1, 3)
-        matrix = np.array(Matrix.Translation(-asset_collection.instance_offset) @ source.matrix_world)
-        parts.append(local @ matrix[:3, :3].T + matrix[:3, 3])
-    if not parts:
-        return None
-    return hull_points_mesh(name, np.concatenate(parts))
-
-
-# Returns the collision meshes an asset's own model file brought (ctx.state["asset_hulls"], in the asset's own
-# space), made once for the build, or an empty list when it brought none or one of them is not a closed solid.
-def own_hull_meshes(ctx, asset):
-    made = ctx.state.setdefault("own_hull_meshes", {})
-    if asset not in made:
-        meshes = []
-        for number, stored in enumerate(ctx.state.get("asset_hulls", {}).get(asset, [])):
-            mesh = mesh_from_stored("%s_%s_%02d" % (asset, COLLISION_WORD, number), stored)
-            if mesh is None:
-                for other in meshes:
-                    bpy.data.meshes.remove(other)
-                meshes = []
-                break
-            meshes.append(mesh)
-        made[asset] = meshes
-    return made[asset]
-
-
-# Gives a placed asset the collision its own model file brought: one object for each hull, sharing the asset's
-# hull meshes, placed by the matrix. Returns how many were made, 0 when the asset brought none. An asset shown
-# without some of its parts gets none either, since its author's hulls stand for the whole of it.
-def add_own_hulls(ctx, asset, hidden, target_name, plan_id, matrix, collection):
-    meshes = own_hull_meshes(ctx, asset) if not hidden else []
-    for number, mesh in enumerate(meshes):
-        obj = add_object(collision_name(target_name, number), mesh, collection, target_name, plan_id)
-        obj[OWN_HULL] = 1
-        obj.matrix_world = matrix.copy()
-    return len(meshes)
-
-
-# Makes the collision of one item, placed where the item is: the hulls its asset's own model file brought, or
-# else one hull object sharing the mesh of its asset's hull.
-def make_item_hull(ctx, floor, item, empty, collection, hulls):
-    asset = item["asset"]
-    hidden = tuple(sorted(plain_name(name) for name in item.get("hidden_parts", [])))
-    own = add_own_hulls(ctx, asset, hidden, empty.name, item["id"], empty.matrix_world, collection)
-    if own:
-        count(ctx, "collision", own, floor=floor["id"])
-        return
-    key = (asset, hidden)
-    if key not in hulls:
-        source = ctx.state.get("asset_collections", {}).get(asset)
-        hulls[key] = hull_mesh("%s_%s" % (asset, COLLISION_WORD), source, hidden) if source is not None else None
-    mesh = hulls[key]
-    if mesh is None:
-        report(ctx, "collision_failed", "warning", "The furniture %s has no collision hull." % item["id"],
-               floor["id"], item["id"])
-        return
-    obj = add_object(collision_name(empty.name, 0), mesh, collection, empty.name, item["id"])
-    obj.matrix_world = empty.matrix_world.copy()
-    count(ctx, "collision", floor=floor["id"])
-
-
-# Makes the hull object of one generator item from the convex hull of its own mesh, placed where the item is.
-# A result that is flat or has no volume gets a warning and no hull.
-def make_generator_hull(ctx, floor, item, target, collection):
-    name = collision_name(target.name, 0)
-    mesh = None
-    if len(target.data.vertices) >= 4:
-        corners = np.empty(len(target.data.vertices) * 3, dtype=np.float64)
-        target.data.vertices.foreach_get("co", corners)
-        mesh = hull_points_mesh(name, corners.reshape(-1, 3))
-    if mesh is None:
-        report(ctx, "collision_failed", "warning", "The generator item %s has no collision hull." % item["id"],
-               floor["id"], item["id"])
-        return
-    obj = add_object(name, mesh, collection, target.name, item["id"])
-    obj.matrix_world = target.matrix_world.copy()
-    count(ctx, "collision", floor=floor["id"])
-
-
-BUILD_STEPS.register("collision", Step(ORDER, "Adding collision", run))

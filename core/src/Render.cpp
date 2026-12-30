@@ -1,4 +1,5 @@
 #include "plynth/core/Render.h"
+#include "plynth/core/native/NativeBuild.h"
 
 #include "BuildLockFiles.h"
 #include "FileIo.h"
@@ -359,9 +360,9 @@ RenderPlan prepareRender(const fs::path& folder, const Project& marked, const Re
         return plan;
     }
 
-    plan.fbx = build / pathFromUtf8(kBuildFbxFileName);
+    plan.glb = build / pathFromUtf8(kBuildGlbFileName);
     auto built = readBuilt(plan.folder);
-    if (!built || !fs::is_regular_file(plan.fbx, ec)) {
+    if (!built || !fs::is_regular_file(plan.glb, ec)) {
         plan.status = fail(ErrorCode::NotFound, "There is no build of this project. Build the project first.");
         return plan;
     }

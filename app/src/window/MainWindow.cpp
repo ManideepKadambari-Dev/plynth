@@ -533,7 +533,6 @@ MainWindow::MainWindow(QWidget* parent)
     connect(topBar_, &TopBar::buildLogRequested, this, &MainWindow::showBuildLog);
     connect(buildPanel_, &BuildPanel::problemActivated, this, &MainWindow::showProblem);
     connect(buildPanel_, &BuildPanel::openFolderRequested, this, &MainWindow::openBuildFolder);
-    connect(buildPanel_, &BuildPanel::openBlenderRequested, this, &MainWindow::openInBlender);
     connect(buildPanel_, &BuildPanel::checkRequested, this, &MainWindow::checkBuild);
     connect(exportPanel_, &ExportPanel::linkBusyChanged, this, [this]() {
         updateBuildUi();
@@ -1504,18 +1503,11 @@ void MainWindow::buildMenus()
     connect(terminalAction_, &QAction::triggered, this, [this]() { toggleTerminal(); });
 
     QMenu* build = titleBar_->buildMenu();
-    buildAction_ = addMenuAction(build, tr("&Build"), tr("Build the building in Blender (Ctrl+B)"),
+    buildAction_ = addMenuAction(build, tr("&Build"), tr("Build the building (Ctrl+B)"),
                                  {QKeySequence(Qt::CTRL | Qt::Key_B)});
     connect(buildAction_, &QAction::triggered, this, &MainWindow::startBuild);
-    buildEverythingAction_ = addMenuAction(build, tr("Build &everything"),
-                                           tr("Build every floor again, even when only some floors changed since the last build"),
-                                           {});
-    connect(buildEverythingAction_, &QAction::triggered, this, &MainWindow::startFullBuild);
-    buildScratchAction_ = addMenuAction(build, tr("Build everything from &scratch"),
-                                        tr("Build everything again and use no results kept from earlier builds"), {});
-    connect(buildScratchAction_, &QAction::triggered, this, &MainWindow::startScratchBuild);
     checkBuildAction_ = addMenuAction(build, tr("Chec&k build"),
-                                      tr("List the problems a build would have without running Blender, the same list as "
+                                      tr("List the problems a build would have the same list as "
                                          "plynth build --check gives (Ctrl+Alt+B)"),
                                       {QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_B)});
     connect(checkBuildAction_, &QAction::triggered, this, &MainWindow::checkBuild);
@@ -1535,10 +1527,6 @@ void MainWindow::buildMenus()
     buildFolderAction_ = addMenuAction(build, tr("&Open build folder"), tr("Open the build folder of the project in Explorer"),
                                        {});
     connect(buildFolderAction_, &QAction::triggered, this, &MainWindow::openBuildFolder);
-    openBlenderAction_ = addMenuAction(build, tr("Open last build in &Blender"),
-                                       tr("Open the last build, building.blend, in Blender"),
-                                       {});
-    connect(openBlenderAction_, &QAction::triggered, this, &MainWindow::openInBlender);
     save3dPictureAction_ = addMenuAction(build, tr("Save 3D &picture..."),
                                          tr("Save a picture of the last build as the 3D view shows it, with its camera, roofs and cut"),
                                          {});
@@ -2599,7 +2587,6 @@ bool MainWindow::previewPictureReady() const
 void MainWindow::refreshPreview()
 {
     loadBuildReport();
-    preview_->setEngine(host_->settings().buildEngine);
     preview_->setProject(doc_.hasFolder() ? doc_.folder() : std::filesystem::path(), doc_.plan());
     applyPreviewRoofOptions();
     updateViewActions();

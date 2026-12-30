@@ -159,28 +159,6 @@ TEST_CASE("outside steps arrive on no floor and cut no hole", "[stairs][outside]
     CHECK(slabBuild(plan, 0, floorElevations(plan)) != plain);
 }
 
-TEST_CASE("outside steps cut no ceiling hole and send no floor above in the job", "[stairs][outside]")
-{
-    plynth::test::TempDir tmp("outside-steps-job");
-    Project plain = buildProject();
-    Project project = plain;
-    // Steps up to a platform inside the room: without the rise rule they would hole the ceiling.
-    project.plan.floors[0].stairs.push_back(stepsUpTo(2.0, 3.0, 0.6));
-    const BuildPlan without = makeBuildPlan(plain, sampleAssetSource(), sampleMaterialSource());
-    const BuildPlan with = makeBuildPlan(project, sampleAssetSource(), sampleMaterialSource());
-    REQUIRE(with.floors[0].stairs.size() == 1);
-    CHECK(with.floors[0].stairs[0].toFloor.empty());
-    CHECK(with.floors[0].stairs[0].riserCount == 4);
-    CHECK(with.floors[0].rooms == without.floors[0].rooms);
-    CHECK(std::none_of(with.problems.begin(), with.problems.end(),
-                       [](const BuildProblem& p) { return p.code == "stair_no_floor_above"; }));
-
-    const Json job = makeBuildJob(project, with, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    CHECK(job["params"]["floors"][0]["stairs"][0]["to_floor"].is_null());
-    const std::string problem = schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump()));
-    INFO(problem);
-    CHECK(problem.empty());
-}
 
 TEST_CASE("checkStair refuses a rise outside the range", "[stairs][outside]")
 {

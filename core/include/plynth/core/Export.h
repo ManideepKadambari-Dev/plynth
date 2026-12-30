@@ -8,7 +8,6 @@
 #include "Library.h"
 #include "Project.h"
 #include "Status.h"
-#include "native/BuildEngine.h"
 
 #include <nlohmann/json.hpp>
 
@@ -26,11 +25,10 @@ namespace plynth {
 using Json = nlohmann::ordered_json;
 
 // Exporting a project (DESIGN.md sections 7.16 and 7.17): one call that the app's Export button, "plynth export"
-// and the engine links (EngineLink.h) all use. It exports the last build (build/building.blend, with any hand
-// edits); it never builds. settings.profile picks the export profile (ExportJob.h): plain for Export, unreal for
+// and the engine links (EngineLink.h) all use. It exports the last build (build/building.glb); it never builds. settings.profile picks the export profile (ExportJob.h): plain for Export, unreal for
 // the Unreal Engine link. The plain export writes into the project's export/ folder (DESIGN.md section 5), which
 // can always be deleted; a link passes its own outputFolder inside build/. The files, in that folder:
-//   export/<Name>.fbx           one file per group of the project's exporter (Exporter.h) that got objects
+//   export/<Name>.glb           one file per group of the project's exporter (Exporter.h) that got objects
 //   export/Textures/            the images of every exported material (ExportJob.h names them)
 //   export/<Stem>_Kit.fbx       the modular kit: unreal profile only, when the link's options switch it on (Kit.h)
 //   export/<Stem>_Kit_layout.json  where each kit piece goes, written by core into the staging folder
@@ -48,11 +46,10 @@ using Json = nlohmann::ordered_json;
 // license report is written for both profiles when the export options switch it on.
 //   export/export_report.json   the report of the last export, written for every export that got past the
 //                               lock, blocked or not (schema/export-report.schema.json)
-// The worker writes into export/.staging/; only when the export is not blocked does core remove the files the
+// The export writes into export/.staging/; only when the export is not blocked does core remove the files the
 // previous report lists (group files and kit files) and the old Textures/ folder, and move the new ones in. A
-// blocked or failed export leaves the last good export in place. The job, result and Blender log go to
-// build/export_work/.
-// While it runs it holds build/build.lock, the build's lock, so a build cannot replace building.blend under it.
+// blocked or failed export leaves the last good export in place.
+// While it runs it holds build/build.lock, the build's lock, so a build cannot replace building.glb under it.
 // Nothing in the project's plan, settings or export options is changed.
 
 inline constexpr std::string_view kExportFolderName = "export";
@@ -66,10 +63,8 @@ inline constexpr int kExportReportVersion = 1;
 std::filesystem::path exportFolder(const std::filesystem::path& projectFolder);
 
 struct ExportRequest {
-    std::filesystem::path projectFolder; // must exist and hold build/building.blend
+    std::filesystem::path projectFolder; // must exist and hold build/building.glb
     Project project;                     // the app passes what it has in memory, saved or not
-    BlenderInstall blender;              // a usable install from chooseBlender
-    BlenderRunOptions run{true, kBuildTimeout, {}};
     ExportSettings settings;
     // Only the kit uses it: its faces need the same slot names as the build, which makeBuildPlan works out with
     // the materials catalog, and a material gets its tile size from it only when build/materials.json has none.
@@ -85,7 +80,7 @@ struct ExportRequest {
     // Issues 281 and 295: the light rules of the link (LightBudgetPlan.h). The unreal profile always plans its lights
     // with them (unreal is then taken as true), so the job, the gameplay file and the assembly agree.
     LightRules lightRules;
-    // Issue 170: an export whose job and building.blend equal the last one keeps its files. Issue 241: any other export
+    // Issue 170: an export whose inputs and building.glb equal the last one keeps its files. Issue 241: any other export
     // copies the files and pictures whose hash did not change (ExportReuse). False exports everything again.
     bool reuse = true;
     // Issues 183 and 184, "plynth export --format" and "--embed-textures": the plain export's file format by its
@@ -96,9 +91,6 @@ struct ExportRequest {
     // it into each file as an LOD group (true) or not (false). Empty: the project's saved plain options. An engine
     // link never uses it.
     std::optional<bool> lods;
-    // 0.7.0: which engine exports. Native runs runNativeExport (native/NativeExport.h): it reads build/building.glb
-    // instead of build/building.blend, writes GLB only and needs no Blender.
-    BuildEngine engine = kDefaultBuildEngine;
 };
 
 // What happened to the modular kit in one export.
@@ -152,7 +144,7 @@ struct ExportLicenseReport {
 
 enum class ExportStage {
     Preparing, // "preparing": the exporter's groups, the last build's report and materials, the job
-    Blender,   // "blender": the worker runs; step, index and count come from it
+    Building,  // "building": the steps run; step, index and count come from them
     Finishing, // "finishing": moving the files into export/ and writing the report
     Done,      // "done"
 };
@@ -169,15 +161,14 @@ struct ExportReport {
     // Ok when the files were exported, or when settings.write was false and the checks ran. QualityFailed when a
     // check failed and the export was not forced (nothing in export/ changed, the report is written).
     // InvalidValue when the project's export mode has no exporter or the exporter refuses; BadFile when
-    // export-options.json is not valid. NotFound when the project folder or build/building.blend does not exist
-    // ("Build the project first."). InUse when a build or another export holds the lock. BlenderNotFound,
-    // BlenderFailed (the worker's message, with the log file named), Cancelled, CannotWrite.
+    // export-options.json is not valid. NotFound when the project folder or build/building.glb does not exist
+    // ("Build the project first."). InUse when a build or another export holds the lock.
+    // Cancelled, CannotWrite.
     Status status;
     std::string errorCode;      // the worker's error code when it gave one, for example "no_geometry"
     std::string jobId;          // "export-3f9a07c1"
     SessionTime startedAt{};
     long long elapsedMs = 0;
-    std::string blenderVersion;
     std::string exporter;       // the exporter id, for example "single"
     ExportProfile profile = ExportProfile::Plain; // a report written before profiles reads as Unreal
     std::string planFingerprint;  // of the project as exported
@@ -191,7 +182,6 @@ struct ExportReport {
     std::filesystem::path texturesFolder;     // export/Textures, absolute; empty unless exported
     int textureCount = 0;
     std::filesystem::path reportFile;         // export/export_report.json, absolute
-    std::filesystem::path logFile;            // build/export_work/blender.log, once Blender ran
     long long objects = 0;
     long long triangles = 0;
     long long collisionObjects = 0;
@@ -239,9 +229,7 @@ struct ExportReport {
     std::vector<std::string> formatNotes;
     // Issue 182: what the export costs an engine, before and after the lossless cuts ("weight", only when measured).
     std::optional<ExportWeight> weight;
-    // 0.7.0: the engine that wrote it ("engine", only when native) and the Plynth Link hand-off
-    // (native/LinkBundle.h, "link_bundle_file", only when written).
-    BuildEngine engine = BuildEngine::Blender;
+    // 0.7.0: the Plynth Link hand-off (native/LinkBundle.h, "link_bundle_file", only when written).
     std::filesystem::path linkBundleFile;
     // 0.7.0: a native link export of a building with library assets also writes the library manifest
     // (native/NativeLibrarySend.h). Held in memory for the send that follows; not part of the report file.
@@ -255,22 +243,11 @@ struct ExportReport {
     int errorCount() const;   // checks that broke (QualityStatus::Error); they never block
 };
 
-// Exports a project: the exporter for its export mode (findExporter(exportModeName(mode))), the project folder
-// and build/building.blend, the groups of reviewExportGroups (ExportGroups.h: the plan of the last successful
-// build, the saved edits for a reviewable exporter; an unreadable export-options.json is its BadFile and nothing
-// runs), takes build/build.lock (as runBuild does, a stale lock is taken over), reads
-// build/build.json (readBuildReport: the plan changed when its fingerprint differs from planFingerprint, or
-// there is none) and build/materials.json (readBuiltMaterials; missing is an empty list), works out the part
-// slots (PartSlots.h) from the built plan and that file's objects and passes them to makeExportJob, empties
-// export/.staging, when the kit is switched on and a library is given modularKit of the built project with
-// makeBuildPlan (that library's materials catalog, no assets), makeExportJob, runBlenderJob in
-// build/export_work, readExportResult; then, when written and (passed or forced), writes the kit layout
-// (kitLayoutToJson) into the staging folder when the worker wrote the kit, writes the materials file
-// (exportMaterialSet with the request's library, exportMaterialsToJson) into the staging folder, moves the files
-// into export/ (with the instances file and its placements file when the worker wrote one; the previous report's
-// are removed with the group files),
-// removes export/.staging, writes export/export_report.json and removes the lock, also after a failure. Blocks;
-// the app runs it on a worker thread and passes stop for its Cancel button.
+// Exports a project: the groups of reviewExportGroups (ExportGroups.h), the last build's build/building.glb
+// (GlbReader.h) and the export steps of native/NativeBuild.h on it, then the files into export/ (or the link's
+// output folder) and export/export_report.json. Takes build/build.lock (a stale lock is taken over) and removes it,
+// also after a failure. Details in native/NativeExport.h. Blocks; the app runs it on a worker thread and passes
+// stop for its Cancel button.
 ExportReport runExport(const ExportRequest& request,
                        const std::function<void(const ExportProgress&)>& onProgress = {},
                        std::stop_token stop = {});

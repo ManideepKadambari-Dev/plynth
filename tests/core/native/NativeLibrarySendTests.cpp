@@ -167,7 +167,6 @@ TEST_CASE("a native link export with a library writes the manifest and counts th
     ExportRequest r;
     r.projectFolder = dir.path();
     r.project = project;
-    r.engine = BuildEngine::Native;
     r.settings.profile = ExportProfile::Unreal;
     r.settings.force = true;
     r.library = libraryPaths(dir.path() / "lib");
@@ -238,7 +237,6 @@ TEST_CASE("a native link export gives the Unreal job its meshes from the bundle"
     ExportRequest r;
     r.projectFolder = dir.path();
     r.project = project;
-    r.engine = BuildEngine::Native;
     r.settings.profile = ExportProfile::Unreal;
     r.settings.force = true;
     r.library = libraryPaths(dir.path() / "lib");
@@ -252,7 +250,6 @@ TEST_CASE("a native link export gives the Unreal job its meshes from the bundle"
     delivery.exported = &report;
     delivery.workFolder = work;
     delivery.jobId = "link-test";
-    delivery.engine = BuildEngine::Native;
     const nlohmann::json job = nlohmann::json::parse(makeUnrealJob(delivery, UnrealJobChecks{}, work / "result.json").dump());
     REQUIRE(job.at("meshes").size() == 1);
     const nlohmann::json& entry = job.at("meshes")[0];
@@ -305,7 +302,6 @@ TEST_CASE("the materials files of a native link follow the schema and the Unreal
     ExportRequest r;
     r.projectFolder = dir.path();
     r.project = project;
-    r.engine = BuildEngine::Native;
     r.settings.profile = ExportProfile::Unreal;
     r.settings.force = true;
     r.library = libraryPaths(dir.path() / "lib");
@@ -365,7 +361,6 @@ TEST_CASE("a native library send and a link export never link to the library's f
     ExportRequest r;
     r.projectFolder = dir.path();
     r.project = project;
-    r.engine = BuildEngine::Native;
     r.settings.profile = ExportProfile::Unreal;
     r.settings.force = true;
     r.library = library;

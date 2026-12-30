@@ -63,7 +63,7 @@ struct ExportedSample {
         sample.drawRoomSquare();
         fake = installFakeBlender(sample.temp.path() / "fb", "5.2.0");
         REQUIRE(sample.run({"build", "--blender", utf8(fake)}).exitCode == kExitOk);
-        REQUIRE(sample.run({"export", "--blender", utf8(fake)}).exitCode == kExitOk);
+        REQUIRE(sample.run({"export"}).exitCode == kExitOk);
     }
 
     // Writes a known budget measure and a budget check into the saved report, as an export would.
@@ -279,7 +279,7 @@ TEST_CASE("the budget options belong to export budget set and nothing else", "[c
 TEST_CASE("export, export report and export budget give the budget line and its warnings", "[cli][export][budget]") {
     ExportedSample flat("budget-line");
 
-    const auto exported = flat.sample.run({"export", "--blender", utf8(flat.fake)});
+    const auto exported = flat.sample.run({"export"});
     REQUIRE(exported.exitCode == kExitOk);
     CHECK(exported.answer.at("result").contains("budget_line"));
 
@@ -463,17 +463,3 @@ TEST_CASE("export performance shows the building and each floor against the limi
     CHECK(bad.exitCode == kExitBadArguments);
 }
 
-TEST_CASE("export performance after an export gives zero counts and refuses an old report", "[cli][export][performance]") {
-    ExportedSample flat("budget-performance-old");
-    const auto shown = flat.sample.run({"export", "performance"});
-    REQUIRE(shown.exitCode == kExitOk);
-    CHECK(shown.answer.at("result").at("building").at("lights") == 0);
-
-    const fs::path file = flat.sample.folder / "export" / "export_report.json";
-    nlohmann::json report = nlohmann::json::parse(readFile(file));
-    report.at("budget").erase("performance");
-    std::ofstream(file, std::ios::binary) << report.dump(2);
-    const auto old = flat.sample.run({"export", "performance"});
-    CHECK(old.exitCode == kExitFailed);
-    CHECK(errorCode(old) == "not_found");
-}

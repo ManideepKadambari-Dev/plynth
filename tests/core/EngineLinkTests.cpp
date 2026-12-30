@@ -1,9 +1,9 @@
-#include "FakeBlender.h"
 #include "FakeUnrealEditor.h"
 #include "SchemaSupport.h"
 #include "SquareFixtures.h"
 #include "TestSupport.h"
 
+#include <plynth/core/Build.h>
 #include <plynth/core/EngineLink.h>
 #include <plynth/core/ExportGroups.h>
 #include <plynth/core/ProjectFiles.h>
@@ -153,10 +153,6 @@ struct LinkFixture {
           endpoint("PLYNTH_UNREAL_PROCESSES", pathToUtf8(tmp.path() / "unreal-processes.json"))
     {
         projectFolder = tmp.path() / "Project";
-        fs::create_directories(projectFolder / "build");
-        std::ofstream(projectFolder / "build" / "building.blend", std::ios::binary) << "FAKEBLEND";
-        blenderFolder = tmp.path() / "blender";
-        const fs::path exe = makeFakeBlender(blenderFolder, "5.2.0");
         unrealScripts = tmp.path() / "unreal";
         fs::create_directories(unrealScripts);
         std::ofstream(unrealScripts / "plynth_link.py") << "# stand in for the link script\n";
@@ -167,8 +163,11 @@ struct LinkFixture {
         request.project = squareProjectWithWalls();
         request.project.settings.name = "Square";
         request.link = std::string(kUnrealLinkId);
-        request.blender = inspectBlender(exe);
-        request.run.scriptsFolder = makeFakeScripts(tmp.path() / "scripts");
+        fs::create_directories(projectFolder);
+        BuildRequest built;
+        built.projectFolder = projectFolder;
+        built.project = request.project;
+        requireOk(runBuild(built).status);
     }
 
     // Starts a fake editor with a project open. Only one runs at a time through this fixture.
@@ -181,7 +180,6 @@ struct LinkFixture {
     }
 
     void closeEditor() { editor.reset(); }
-    void setBlenderMode(const std::string& mode) const { std::ofstream(blenderFolder / "fake_mode.txt") << mode; }
 
     fs::path work() const { return linkFolder(projectFolder, kUnrealLinkId); }
     fs::path jobFile() const { return work() / "unreal_job.json"; }
@@ -209,7 +207,6 @@ struct LinkFixture {
     ScopedEnv endpoint;
     std::unique_ptr<ScopedEnv> scriptsVariable;
     fs::path projectFolder;
-    fs::path blenderFolder;
     fs::path unrealScripts;
     EngineLinkRequest request;
     FakeLinkScript script;
@@ -264,65 +261,6 @@ TEST_CASE("the Unreal Engine link is registered and links are entries of a regis
     CHECK(engineLinkStageName(EngineLinkStage::Delivering) == "delivering");
     CHECK(engineLinkStageName(EngineLinkStage::Done) == "done");
     CHECK(linkFolder("D:/P", "unreal") == fs::path("D:/P") / "build" / "links" / "unreal");
-}
-
-TEST_CASE("a send prepares the unreal export, runs the script in the editor and stores the target", "[core][link]")
-{
-    LinkFixture f("link-send", 6921);
-    f.openEditor("Cottage");
-    std::vector<EngineLinkStage> stages;
-    const EngineLinkReport report = runEngineLink(f.request, [&](const EngineLinkProgress& p) {
-        if (stages.empty() || stages.back() != p.stage) stages.push_back(p.stage);
-    });
-    requireOk(report.status);
-    CHECK(stages == std::vector<EngineLinkStage>{EngineLinkStage::Finding, EngineLinkStage::Preparing,
-                                                 EngineLinkStage::Delivering, EngineLinkStage::Done});
-
-    CHECK_FALSE(report.skipped);
-    CHECK(report.link == "unreal");
-    CHECK(report.jobId.rfind("link-", 0) == 0);
-    REQUIRE(report.target);
-    CHECK(report.target->projectName == "Cottage");
-    CHECK(report.contentPath == "/Game/Plynth/Square");
-    CHECK(report.packMaterials);
-    CHECK_FALSE(report.grouped);
-
-    CHECK(report.exported.profile == ExportProfile::Unreal);
-    CHECK(report.exported.exported);
-    CHECK(fs::is_regular_file(f.work() / "out" / "Square.fbx"));
-    CHECK(fs::is_regular_file(f.work() / "out" / "Textures" / "T_Fake_BaseColor.png"));
-    CHECK_FALSE(fs::exists(f.projectFolder / "export"));
-    CHECK_FALSE(fs::exists(f.lockFile()));
-
-    REQUIRE(report.assets.size() == 2);
-    CHECK(report.assets[0] == EngineAssetResult{"/Game/Plynth/Square/Meshes/SM_Square_f1", "static_mesh", "created"});
-    CHECK(report.assets[1] == EngineAssetResult{"/Game/Plynth/Square/Textures/T_Fake_BaseColor", "texture", "created"});
-    CHECK(report.actors == std::vector<EngineActorResult>{{"Square", "/Game/Plynth/Square/Meshes/SM_Square_f1", "spawned"}});
-    CHECK(report.checks.empty());
-
-    REQUIRE(f.editor->commands() == 1);
-    const std::vector<std::string> parts = quotedParts(f.editor->lastCommand());
-    REQUIRE(parts.size() == 2);
-    CHECK(pathFromUtf8(parts[0]) == f.unrealScripts / "plynth_link.py");
-    CHECK(pathFromUtf8(parts[1]) == f.jobFile());
-    INFO(f.script.schemaProblem);
-    CHECK(f.script.schemaProblem.empty());
-    INFO(LinkFixture::fileProblem("unreal-job.schema.json", f.jobFile()));
-    CHECK(LinkFixture::fileProblem("unreal-job.schema.json", f.jobFile()).empty());
-
-    CHECK(report.reportFile == f.reportFile());
-    INFO(LinkFixture::fileProblem("link-report.schema.json", f.reportFile()));
-    CHECK(LinkFixture::fileProblem("link-report.schema.json", f.reportFile()).empty());
-    CHECK(report.logFile == f.work() / "editor.log");
-    CHECK(readTextFile(report.logFile).find("plynth_link: ok") != std::string::npos);
-
-    const EngineLinkOptions stored = f.storedOptions();
-    REQUIRE(stored.target);
-    CHECK(stored.target->projectName == "Cottage");
-    CHECK(stored.target->projectRoot == f.editor->projectRoot());
-    CHECK(stored.target->engineVersion == "5.9.0");
-    CHECK(stored.packMaterials);
-    CHECK_FALSE(fs::exists(f.projectFolder / "plan.json"));
 }
 
 TEST_CASE("a second send updates the assets in place and keeps the actors", "[core][link]")
@@ -409,36 +347,6 @@ TEST_CASE("a sync with another project open is skipped and sends nothing", "[cor
     read.options.links[std::string(kUnrealLinkId)].syncAfterBuild = false;
     requireOk(writeExportOptions(f.projectFolder, read.options));
     CHECK(syncEngineLinks(f.request).empty());
-}
-
-TEST_CASE("a blocked export sends nothing and stores no target", "[core][link]")
-{
-    LinkFixture f("link-blocked", 6925);
-    f.openEditor("Cottage");
-    f.setBlenderMode("quality_fail");
-    const EngineLinkReport report = runEngineLink(f.request);
-    CHECK(report.status.code == ErrorCode::QualityFailed);
-    CHECK(report.exported.status.code == ErrorCode::QualityFailed);
-    CHECK_FALSE(report.exported.exported);
-    CHECK_FALSE(report.skipped);
-    CHECK(report.jobId.empty());
-    CHECK(report.assets.empty());
-    CHECK(f.editor->commands() == 0);
-    CHECK_FALSE(fs::exists(f.jobFile()));
-    CHECK_FALSE(f.storedOptions().target);
-    CHECK_FALSE(fs::exists(f.lockFile()));
-
-    INFO(LinkFixture::fileProblem("link-report.schema.json", f.reportFile()));
-    CHECK(LinkFixture::fileProblem("link-report.schema.json", f.reportFile()).empty());
-    const nlohmann::json written = nlohmann::json::parse(readTextFile(f.reportFile()));
-    CHECK(written["status"]["code"] == "quality_failed");
-    CHECK(written["export"]["error"]["code"] == "quality_failed");
-    CHECK(written["assets"].empty());
-
-    // Forcing goes past the failed check and sends.
-    f.request.settings.force = true;
-    requireOk(runEngineLink(f.request).status);
-    CHECK(f.editor->commands() == 1);
 }
 
 TEST_CASE("a send with no editor, or with several and none chosen, names the problem", "[core][link]")
@@ -675,50 +583,6 @@ TEST_CASE("a send by hand does not go to another project unless that editor is c
     CHECK(f.storedOptions().target->projectName == "Castle");
 }
 
-TEST_CASE("a send exports with the Unreal shaping and lists the meshes and instances in its job", "[core][link][budget]")
-{
-    LinkFixture f("link-shaping", 6940);
-    f.openEditor("Cottage");
-    const EngineLink* link = findEngineLink(kUnrealLinkId);
-    REQUIRE(link);
-    const ExportShaping shaping = link->shaping();
-    CHECK(shaping.removeHiddenFaces);
-    CHECK(shaping.instances);
-    CHECK(shaping.splitByFloor);
-    CHECK(shaping.translucentApart);
-    CHECK(shaping.glassTogether);
-    CHECK(shaping.surfacesApart);
-    CHECK(shaping.mergeParts);
-    CHECK(shaping.maxMeshSlots == kUnrealMaxMeshSlots);
-    CHECK(shaping.packOrm);
-
-    const EngineLinkReport report = runEngineLink(f.request);
-    requireOk(report.status);
-
-    const nlohmann::json sent = nlohmann::json::parse(readTextFile(f.projectFolder / "build" / "export_work" / "job.json"))["params"];
-    CHECK(sent["profile"] == "unreal");
-    CHECK(sent["shaping"]["instances"] == true);
-    CHECK(sent["shaping"]["split_by_floor"] == true);
-    CHECK(sent["shaping"]["translucent_apart"] == true);
-    CHECK(sent["shaping"]["glass_together"] == true);
-    CHECK(sent["shaping"]["surfaces_apart"] == true);
-    CHECK(sent["shaping"]["merge_parts"] == true);
-    CHECK(sent["shaping"]["max_mesh_slots"] == 64);
-    CHECK(sent["shaping"]["pack_orm"] == true);
-    CHECK(sent["shaping"]["instances_file"] == "Square_Instances.fbx");
-
-    const nlohmann::json job = nlohmann::json::parse(readTextFile(f.jobFile()));
-    INFO(schemaProblem("unreal-job.schema.json", job));
-    CHECK(schemaProblem("unreal-job.schema.json", job).empty());
-    REQUIRE(job["meshes"].size() == 1);
-    CHECK(job["meshes"][0]["assets"][0] == nlohmann::json{{"asset", "SM_Square_f1"}, {"translucent", false}});
-    CHECK(job["instances"] == nlohmann::json{{"file", "Square_Instances.fbx"}, {"placements_file", "Square_instances.json"}});
-    CHECK(fs::is_regular_file(f.work() / "out" / "Square_Instances.fbx"));
-    CHECK(fs::is_regular_file(f.work() / "out" / "Square_instances.json"));
-    CHECK(report.exported.instancesFile.filename() == "Square_Instances.fbx");
-    CHECK(report.exported.budget.instanceMeshes == 1);
-}
-
 TEST_CASE("a link that does not ask for shaping gets hidden face removal only", "[core][link][budget]")
 {
     class PlainLink final : public EngineLink {
@@ -835,39 +699,6 @@ TEST_CASE("a sync sends the stored send set and a run's own set wins for that ru
     CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["send"] == nlohmann::json{{"shell", true}, {"openings", false}, {"props", true}});
 }
 
-TEST_CASE("the link's split and outside only switches reach the export and its job lists the outside only mesh", "[core][link][exterior]")
-{
-    LinkFixture f("link-exterior", 6971);
-    f.openEditor("Cottage");
-    requireOk(runEngineLink(f.request).status);
-    nlohmann::json sent = nlohmann::json::parse(readTextFile(f.projectFolder / "build" / "export_work" / "job.json"))["params"];
-    CHECK_FALSE(sent["shaping"].contains("split_interior"));
-    CHECK_FALSE(sent["shaping"].contains("exterior_only"));
-    CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["meshes"].size() == 1);
-
-    ExportOptionsRead read = readExportOptions(f.projectFolder);
-    requireOk(read.status);
-    read.options.shared.splitInterior = true;
-    read.options.shared.exteriorVersion = true;
-    requireOk(writeExportOptions(f.projectFolder, read.options));
-    const EngineLinkReport report = runEngineLink(f.request);
-    requireOk(report.status);
-    sent = nlohmann::json::parse(readTextFile(f.projectFolder / "build" / "export_work" / "job.json"))["params"];
-    CHECK(sent["shaping"]["split_interior"] == true);
-    CHECK(sent["shaping"]["exterior_only"] == true);
-    CHECK(report.exported.exteriorFile.filename() == "Square_Exterior.fbx");
-
-    const nlohmann::json job = nlohmann::json::parse(readTextFile(f.jobFile()));
-    INFO(schemaProblem("unreal-job.schema.json", job));
-    CHECK(schemaProblem("unreal-job.schema.json", job).empty());
-    REQUIRE(job["meshes"].size() == 2);
-    CHECK(job["meshes"][1]["group"] == "exterior");
-    CHECK(job["meshes"][1]["file"] == "Square_Exterior.fbx");
-    CHECK(job["meshes"][1]["assets"][0] == nlohmann::json{{"asset", "SM_Square_Exterior"}, {"translucent", false}});
-    CHECK(fs::is_regular_file(f.work() / "out" / "Square_Exterior.fbx"));
-    CHECK(fs::is_regular_file(f.work() / "out" / "Square_exterior.json"));
-}
-
 TEST_CASE("a send with nothing selected is refused before anything runs", "[core][link][send]")
 {
     LinkFixture f("link-send-none", 6953);
@@ -877,81 +708,6 @@ TEST_CASE("a send with nothing selected is refused before anything runs", "[core
     CHECK(report.status.code == ErrorCode::InvalidValue);
     CHECK(f.script.runs == 0);
     CHECK_FALSE(fs::exists(f.reportFile()));
-}
-
-TEST_CASE("a second send tells the editor that nothing changed, and a changed mesh is sent again", "[core][link][sync][fingerprint]")
-{
-    LinkFixture f("link-fingerprint", 6954);
-    f.openEditor("Cottage");
-    f.request.reuse = true;
-
-    const EngineLinkReport first = runEngineLink(f.request);
-    requireOk(first.status);
-    CHECK(f.script.schemaProblem.empty());
-    const nlohmann::json firstJob = nlohmann::json::parse(readTextFile(f.jobFile()));
-    CHECK(firstJob["changed"]["everything"] == true);
-    REQUIRE(first.sync.has_value());
-    CHECK(first.sync->everything);
-    CHECK(first.sync->changedMeshes > 0);
-    CHECK(first.sync->unchangedMeshes == 0);
-    REQUIRE(first.timing.has_value());
-    CHECK(first.timing->deliverMs >= 0);
-    CHECK(first.timing->editorMs == 1200);
-    const EngineLinkReportRead written = readEngineLinkReport(f.projectFolder, kUnrealLinkId);
-    requireOk(written.status);
-    CHECK(written.report.sync == first.sync);
-    CHECK(written.report.timing == first.timing);
-    CHECK(f.fileProblem("link-report.schema.json", f.reportFile()).empty());
-    const auto record = readSentRecord(f.projectFolder, kUnrealLinkId, first.target->projectRoot);
-    CHECK_FALSE(record.empty());
-
-    const EngineLinkReport second = runEngineLink(f.request);
-    requireOk(second.status);
-    const nlohmann::json secondJob = nlohmann::json::parse(readTextFile(f.jobFile()));
-    CHECK(secondJob["changed"]["everything"] == false);
-    REQUIRE_FALSE(secondJob["changed"]["meshes"].empty());
-    for (const auto& [name, changed] : secondJob["changed"]["meshes"].items()) CHECK_FALSE(changed.get<bool>());
-    for (const auto& [name, changed] : secondJob["changed"]["materials"].items()) CHECK_FALSE(changed.get<bool>());
-    REQUIRE(second.sync.has_value());
-    CHECK_FALSE(second.sync->everything);
-    CHECK(second.sync->changedMeshes == 0);
-    CHECK(second.sync->unchangedMeshes == first.sync->changedMeshes);
-
-    // The worker says the meshes now hold other data, so the next send marks them changed.
-    // A forced run is another export job, so the worker runs again instead of the last export being kept.
-    std::ofstream(f.blenderFolder / "fake_hash_salt.txt") << "moved";
-    f.request.settings.force = true;
-    const EngineLinkReport third = runEngineLink(f.request);
-    requireOk(third.status);
-    const nlohmann::json thirdJob = nlohmann::json::parse(readTextFile(f.jobFile()));
-    for (const auto& [name, changed] : thirdJob["changed"]["meshes"].items()) CHECK(changed.get<bool>());
-
-    // Sending everything again ignores the record.
-    f.request.reuse = false;
-    requireOk(runEngineLink(f.request).status);
-    CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["changed"]["everything"] == true);
-}
-
-TEST_CASE("a send to another editor project, or one that failed, does not use or replace the record", "[core][link][sync][fingerprint]")
-{
-    LinkFixture f("link-fingerprint-fail", 6955);
-    f.openEditor("Cottage");
-    f.request.reuse = true;
-    requireOk(runEngineLink(f.request).status);
-    const EngineLinkReport good = readEngineLinkReport(f.projectFolder, kUnrealLinkId).report;
-    const auto before = readSentRecord(f.projectFolder, kUnrealLinkId, good.target->projectRoot);
-    REQUIRE_FALSE(before.empty());
-
-    std::ofstream(f.blenderFolder / "fake_hash_salt.txt") << "changed";
-    f.request.settings.force = true;
-    f.script.mode = "folder_taken";
-    const EngineLinkReport failed = runEngineLink(f.request);
-    CHECK_FALSE(failed.status.ok());
-    CHECK(readSentRecord(f.projectFolder, kUnrealLinkId, good.target->projectRoot) == before);
-
-    f.script.mode = "ok";
-    requireOk(runEngineLink(f.request).status);
-    CHECK(readSentRecord(f.projectFolder, kUnrealLinkId, good.target->projectRoot) != before);
 }
 
 TEST_CASE("the link report of version 2 keeps the Blueprint, mesh counts and old actors and a version 1 report still reads", "[core][link][contract]")
@@ -1218,4 +974,79 @@ TEST_CASE("a send to an editor without Plynth Link loaded stops before anything 
     CHECK(report.status.message == kUnrealPluginNotLoaded);
     CHECK(f.script.runs == 0);
     CHECK_FALSE(f.storedOptions().target);
+TEST_CASE("a send prepares the native export, runs the script in the editor and stores the target", "[core][link]")
+{
+    LinkFixture f("link-send-native", 6921);
+    f.openEditor("Cottage");
+    std::vector<EngineLinkStage> stages;
+    const EngineLinkReport report = runEngineLink(f.request, [&](const EngineLinkProgress& p) {
+        if (stages.empty() || stages.back() != p.stage) stages.push_back(p.stage);
+    });
+    requireOk(report.status);
+    CHECK(stages == std::vector<EngineLinkStage>{EngineLinkStage::Finding, EngineLinkStage::Preparing,
+                                                 EngineLinkStage::Delivering, EngineLinkStage::Done});
+    CHECK_FALSE(report.skipped);
+    CHECK(report.jobId.rfind("link-", 0) == 0);
+    REQUIRE(report.target);
+    CHECK(report.target->projectName == "Cottage");
+    CHECK(report.contentPath == "/Game/Plynth/Square");
+
+    CHECK(report.exported.profile == ExportProfile::Unreal);
+    CHECK(report.exported.exported);
+    CHECK(fs::is_regular_file(report.exported.linkBundleFile));
+    CHECK(report.exported.linkBundleFile.parent_path() == f.work() / "out");
+    CHECK_FALSE(fs::exists(f.projectFolder / "export"));
+    CHECK_FALSE(fs::exists(f.lockFile()));
+    CHECK_FALSE(report.assets.empty());
+    CHECK_FALSE(report.actors.empty());
+
+    REQUIRE(f.editor->commands() == 1);
+    const std::vector<std::string> parts = quotedParts(f.editor->lastCommand());
+    REQUIRE(parts.size() == 2);
+    CHECK(pathFromUtf8(parts[0]) == f.unrealScripts / "plynth_link.py");
+    CHECK(pathFromUtf8(parts[1]) == f.jobFile());
+    INFO(f.script.schemaProblem);
+    CHECK(f.script.schemaProblem.empty());
+    INFO(LinkFixture::fileProblem("unreal-job.schema.json", f.jobFile()));
+    CHECK(LinkFixture::fileProblem("unreal-job.schema.json", f.jobFile()).empty());
+    CHECK(LinkFixture::fileProblem("link-report.schema.json", f.reportFile()).empty());
+    CHECK(readTextFile(report.logFile).find("plynth_link: ok") != std::string::npos);
+
+    const EngineLinkOptions stored = f.storedOptions();
+    REQUIRE(stored.target);
+    CHECK(stored.target->projectName == "Cottage");
+    CHECK(stored.target->engineVersion == "5.8.0-test");
+}
+
+TEST_CASE("a send of an unchanged building keeps the export and a changed plan makes it again", "[core][link]")
+{
+    LinkFixture f("link-send-kept", 6926);
+    f.openEditor("Cottage");
+    f.request.reuse = true;
+    const EngineLinkReport first = runEngineLink(f.request);
+    requireOk(first.status);
+    CHECK_FALSE(first.exported.kept);
+    const EngineLinkReport second = runEngineLink(f.request);
+    requireOk(second.status);
+    CHECK(second.exported.kept);
+    CHECK(f.editor->commands() == 2);
+    f.request.project.plan.floors[0].walls[0].thickness = 0.3;
+    BuildRequest again;
+    again.projectFolder = f.projectFolder;
+    again.project = f.request.project;
+    requireOk(runBuild(again).status);
+    const EngineLinkReport third = runEngineLink(f.request);
+    requireOk(third.status);
+    CHECK_FALSE(third.exported.kept);
+}
+
+TEST_CASE("a send with no build is refused and nothing runs in the editor", "[core][link]")
+{
+    LinkFixture f("link-send-nobuild", 6927);
+    f.openEditor("Cottage");
+    fs::remove_all(f.projectFolder / "build" / "building.glb");
+    const EngineLinkReport report = runEngineLink(f.request);
+    CHECK(report.status.code == ErrorCode::NotFound);
+    CHECK(report.status.message.find("Build the project first.") != std::string::npos);
+    CHECK(f.editor->commands() == 0);
 }

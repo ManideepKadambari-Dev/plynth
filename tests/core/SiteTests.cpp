@@ -930,37 +930,6 @@ TEST_CASE("the foundation band is only on the ground level floor", "[site][parts
     CHECK(foundationParts(project, 1).parts.size() == 1);
 }
 
-TEST_CASE("the site goes through the build into the job", "[site][parts][schema]")
-{
-    plynth::test::TempDir tmp("site-job");
-    Project project = groundProject(3.0);
-    project.plan.foundation.enabled = true;
-    SiteBoundary fence = fenceOf("sb1", rectangle(-4.0, -4.0, 9.0, 9.0), true);
-    fence.gates = {gateOf("g1", 6.5, 1.2)};
-    project.plan.site.boundaries = {fence};
-    project.plan.site.surfaces = {surfaceOf("ss1", rectangle(1.5, -4.0, 2.5, -0.1))};
-    requirePlanValid(project.plan);
-    const BuildPlan plan = makeBuildPlan(project, sampleAssetSource(), sampleMaterialSource());
-    const auto named = [&](const std::string& object) {
-        return std::any_of(plan.siteParts.begin(), plan.siteParts.end(), [&](const BuildPart& p) { return p.object == object; });
-    };
-    CHECK(named("Site_Ground"));
-    CHECK(named("sb1_Fence"));
-    CHECK(named("g1_Gate"));
-    CHECK(named("ss1_Surface"));
-    REQUIRE(plan.floorParts.size() == 1);
-    CHECK(std::any_of(plan.floorParts[0].begin(), plan.floorParts[0].end(), [](const BuildPart& p) { return p.object == "Foundation"; }));
-    CHECK(withCode(plan.problems, "part_invalid").empty());
-    CHECK(withCode(plan.problems, "site_outline_invalid").empty());
-    CHECK(withCode(plan.problems, "gate_off_boundary").empty());
-
-    const Json job = makeBuildJob(project, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    REQUIRE(job["params"].contains("site_parts"));
-    CHECK(job["params"]["site_parts"].size() == plan.siteParts.size());
-    const std::string problem = schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump()));
-    INFO(problem);
-    CHECK(problem.empty());
-}
 
 TEST_CASE("boundaryLine measures the pieces and closes on a repeated first point", "[site]")
 {

@@ -8,7 +8,6 @@
 #include <plynth/core/BuildCheck.h>
 #include <plynth/core/BuildJob.h>
 #include <plynth/core/Blender.h>
-#include <plynth/core/OpenInBlender.h>
 
 #include <memory>
 #include <optional>
@@ -28,9 +27,6 @@ struct BuildOptions {
     bool quiet = false;
     bool check = false;
     bool noSync = false;
-    bool dryRun = false;
-    bool full = false;
-    bool noReuse = false;
 };
 
 // Writes one progress line: {"progress": {"stage", "step", "index", "count", "message"}}.
@@ -55,7 +51,7 @@ std::string stageMessage(BuildStage stage) {
         return "Checking the plan";
     case BuildStage::Finishing:
         return "Writing the report";
-    case BuildStage::Blender:
+    case BuildStage::Building:
     case BuildStage::Done:
         break;
     }
@@ -70,7 +66,7 @@ bool tryOpenCatalog(const std::string& command, const RunContext& context, const
     return openCatalog(command, context, libraryOption, opened, ignored);
 }
 
-// Reports the problems of a build without running Blender or writing anything, through the same check as the
+// Reports the problems of a build without writing anything, through the same check as the
 // app's Check build.
 Answer buildCheck(const std::string& command, const Project& project, const OpenedCatalog* opened) {
     const std::optional<LibraryPaths> library =
@@ -98,31 +94,6 @@ Answer buildReport(const RunContext& context, const BuildOptions& options) {
     return success(command, buildReportToJson(read.report));
 }
 
-// Opens build/building.blend in Blender, or with --dry-run says what would open.
-Answer buildOpen(const RunContext& context, const BuildOptions& options) {
-    const std::string command = "build open";
-    Answer failed;
-    if (refuseEmptyBlender(command, options.blender, failed)) {
-        return failed;
-    }
-    const std::filesystem::path folder = resolveProjectFolder(context, options.project);
-    const SettingsLoad loaded = loadSettings();
-    if (!loaded.status.ok()) {
-        return failure(command, loaded.status);
-    }
-    const OpenBuildResult opened =
-        openBuildInBlender(folder, loaded.settings, blenderOptionPath(context, options.blender), options.dryRun);
-    if (!opened.status.ok()) {
-        return failure(command, opened.status);
-    }
-    Json result = Json::object();
-    result["blend_file"] = pathToUtf8(opened.blendFile);
-    result["blender"] = pathToUtf8(opened.blender);
-    result["started"] = opened.started;
-    result["dry_run"] = options.dryRun;
-    return success(command, std::move(result));
-}
-
 }
 
 // Asks the build or export running on a project, from the app or another command, to stop. Shared with export.
@@ -138,20 +109,17 @@ Answer cancelRunning(const std::string& command, const RunContext& context, cons
 
 namespace {
 
-// Builds the project in Blender, or only checks it with --check.
+// Builds the project, or only checks it with --check.
 Answer buildProject(const RunContext& context, const BuildOptions& options) {
     if (options.what == "report") {
         return buildReport(context, options);
-    }
-    if (options.what == "open") {
-        return buildOpen(context, options);
     }
     if (options.what == "cancel") {
         return cancelRunning("build", context, options.project);
     }
     const std::string command = "build";
     Answer failed;
-    if (refuseEmptyBlender(command, options.blender, failed)) {
+    if (refuseEngine(command, options.engine, failed) || refuseEmptyBlender(command, options.blender, failed)) {
         return failed;
     }
     const std::filesystem::path folder = resolveProjectFolder(context, options.project);
@@ -177,18 +145,9 @@ Answer buildProject(const RunContext& context, const BuildOptions& options) {
         }
         opened.settings = loaded.settings;
     }
-    const std::optional<BuildEngine> engine = chooseEngine(command, options.engine, opened.settings, failed);
-    if (!engine) {
-        return failed;
-    }
-    const bool native = *engine == BuildEngine::Native;
-    BlenderChoice choice;
-    choice = chooseBlender(blenderOptionPath(context, options.blender), opened.settings);
-    // The native engine only uses Blender to convert library assets once, so a missing Blender is not an error.
-    if (!native && !choice.status.ok()) {
-        return failure(command, choice.status);
-    }
-    if (native && !choice.status.ok()) {
+    // The build only uses Blender to convert library assets once, so a missing Blender is not an error.
+    BlenderChoice choice = chooseBlender(blenderOptionPath(context, options.blender), opened.settings);
+    if (!choice.status.ok()) {
         choice = BlenderChoice{};
     }
 
@@ -198,10 +157,7 @@ Answer buildProject(const RunContext& context, const BuildOptions& options) {
     if (haveLibrary) {
         request.library = opened.paths;
     }
-    request.engine = *engine;
     request.blender = choice.install;
-    request.full = options.full;
-    request.reuse = !options.noReuse;
 
     std::ostream* progress = options.quiet ? nullptr : context.progress;
     std::optional<BuildStage> lastStage;
@@ -209,7 +165,7 @@ Answer buildProject(const RunContext& context, const BuildOptions& options) {
         if (progress == nullptr) {
             return;
         }
-        if (step.stage == BuildStage::Blender) {
+        if (step.stage == BuildStage::Building) {
             if (step.blender.index < 1) {
                 return;
             }
@@ -230,10 +186,8 @@ Answer buildProject(const RunContext& context, const BuildOptions& options) {
     }
     if (!options.noSync) {
         EngineLinkRequest sync;
-        sync.engine = *engine;
         sync.projectFolder = folder;
         sync.project = document.project();
-        sync.blender = choice.install;
         if (haveLibrary) {
             sync.library = opened.paths;
         } else if (options.library.empty() && opened.settings.library) {
@@ -250,27 +204,22 @@ Answer buildProject(const RunContext& context, const BuildOptions& options) {
 std::vector<CommandSpec> buildCommands() {
     CommandSpec build;
     build.words = {"build"};
-    build.description = "Build the project in Blender, or with --engine native in the native engine (preview, no Blender): walls, openings, floors, ceilings, furniture and "
-                        "generators. With --check, only list the problems. After a good build, every engine link with a linked "
+    build.description = "Build the project with the native engine, which needs no Blender: walls, openings, floors, ceilings, furniture and "
+                        "stairs, written to build/building.glb. With --check, only list the problems. After a good build, every engine link with a linked "
                         "project updates it when its editor is open, unless --no-sync is given. 'build report' shows the "
-                        "last report, 'build open' opens it in Blender and 'build cancel' stops a running build.";
+                        "last report and 'build cancel' stops a running build.";
     build.setup = [](CLI::App& sub) -> Handler {
         auto options = std::make_shared<BuildOptions>();
         sub.add_option("what", options->what,
-                       "Use 'report' to show the last build report, 'open' to open the last build in Blender, or 'cancel' to stop "
+                       "Use 'report' to show the last build report, or 'cancel' to stop "
                        "the build running on the project.")
-            ->check(CLI::IsMember({"report", "open", "cancel"}));
+            ->check(CLI::IsMember({"report", "cancel"}));
         addProjectOption(sub, options->project);
         addLibraryOption(sub, options->library);
         addBlenderOption(sub, options->blender);
         addEngineOption(sub, options->engine);
         sub.add_flag("--quiet", options->quiet, "Write no progress lines to standard error.");
-        sub.add_flag("--check", options->check, "List the problems without running Blender or writing anything.");
-        sub.add_flag("--dry-run", options->dryRun, "With 'open', start nothing and say what would open.");
-        sub.add_flag("--full", options->full,
-                     "Build everything. Without it, a build after a small edit makes only the floors that changed again.");
-        sub.add_flag("--no-reuse", options->noReuse,
-                     "Make everything again: keep no earlier build and use no cached step results.");
+        sub.add_flag("--check", options->check, "List the problems without building or writing anything.");
         sub.add_flag("--no-sync", options->noSync,
                      "Do not update the linked game engine editors after the build.");
         return [options](const RunContext& context) { return buildProject(context, *options); };

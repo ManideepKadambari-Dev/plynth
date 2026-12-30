@@ -34,7 +34,6 @@ struct Fixture {
         ExportRequest r;
         r.projectFolder = dir.path();
         r.project = project;
-        r.engine = BuildEngine::Native;
         return r;
     }
 
@@ -51,7 +50,6 @@ TEST_CASE("a native export needs a native build", "[core][native][export]") {
     ExportRequest r;
     r.projectFolder = dir.path();
     r.project = project;
-    r.engine = BuildEngine::Native;
     const ExportReport report = runExport(r);
     CHECK(report.status.code == ErrorCode::NotFound);
     CHECK(report.status.message == "Build the project first.");
@@ -64,7 +62,6 @@ TEST_CASE("a native export writes GLB files, the materials file and its report",
     const ExportReport report = runExport(request);
     requireOk(report.status);
     CHECK_FALSE(report.checks.empty());
-    CHECK(report.engine == BuildEngine::Native);
     CHECK(report.format == "glb");
     CHECK(report.exported);
     REQUIRE_FALSE(report.files.empty());
@@ -82,7 +79,6 @@ TEST_CASE("a native export writes GLB files, the materials file and its report",
 
     const ExportReportRead again = readExportReport(f.dir.path());
     requireOk(again.status);
-    CHECK(again.report.engine == BuildEngine::Native);
     CHECK(again.report.format == "glb");
 }
 
@@ -116,7 +112,6 @@ TEST_CASE("a native link export writes the bundle, the assembly and the mesh fil
     const ExportReport report = runExport(r);
     requireOk(report.status);
     CHECK_FALSE(report.checks.empty());
-    CHECK(report.engine == BuildEngine::Native);
     CHECK(fs::is_regular_file(report.linkBundleFile));
     CHECK(report.linkBundleFile.filename() == "Sample_link.json");
     CHECK(fs::is_regular_file(report.assemblyFile));

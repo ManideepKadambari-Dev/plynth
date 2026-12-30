@@ -28,7 +28,6 @@ TEST_CASE("a link export cuts the glass of a building mesh into a mesh of its ow
     ExportRequest r;
     r.projectFolder = dir.path();
     r.project = project;
-    r.engine = BuildEngine::Native;
     r.settings.profile = ExportProfile::Unreal;
     r.settings.force = true;
     r.outputFolder = buildFolder(dir.path()) / "links" / "unreal" / "out";

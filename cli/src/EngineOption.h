@@ -3,7 +3,6 @@
 #include "Answer.h"
 
 #include <plynth/core/Settings.h>
-#include <plynth/core/native/BuildEngine.h>
 
 #include <CLI/CLI.hpp>
 
@@ -12,25 +11,26 @@
 
 namespace plynth::cli {
 
-// Adds --engine blender|native to a command that builds, exports or sends. Without it the machine setting decides.
+// Adds --engine native to a command that builds, exports or sends. The native engine is the only one, so the option
+// is only kept so that a script written with it keeps working; blender is refused with a clear message.
 inline void addEngineOption(CLI::App& sub, std::string& value) {
     sub.add_option("--engine", value,
-                   "Build engine for this run: blender, or native (preview, needs no Blender). Default: the "
-                   "'build-engine' setting, which is blender until you change it.")
-        ->type_name("blender|native");
+                   "Accepted for scripts. The native engine is the only build engine; blender is refused.")
+        ->type_name("native");
 }
 
-// The engine of a run: the --engine word, else the setting. Empty with the refusal in failed for any other word.
-inline std::optional<BuildEngine> chooseEngine(const std::string& command, const std::string& option,
-                                               const MachineSettings& settings, Answer& failed) {
-    if (option.empty()) {
-        return settings.buildEngine;
+// Refuses any --engine word but native, with the refusal in failed. True when the run must stop.
+inline bool refuseEngine(const std::string& command, const std::string& option, Answer& failed) {
+    if (option.empty() || option == "native") {
+        return false;
     }
-    const std::optional<BuildEngine> engine = buildEngineFromName(option);
-    if (!engine) {
-        failed = badArguments(command, "bad_arguments", "--engine takes blender or native, not '" + option + "'.");
+    if (option == "blender") {
+        failed = badArguments(command, "bad_arguments",
+                              "The Blender build engine was removed in 0.7.0. The native engine is the only build engine.");
+    } else {
+        failed = badArguments(command, "bad_arguments", "--engine takes native, not '" + option + "'.");
     }
-    return engine;
+    return true;
 }
 
 }

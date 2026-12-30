@@ -24,7 +24,6 @@ add_executable(plynth_core_tests
     core/TestSetup.cpp
     core/VersionTests.cpp
     core/SettingsTests.cpp
-    core/OpenInBlenderTests.cpp
     core/RecentProjectsTests.cpp
     core/ProcessTests.cpp
     core/BlenderTests.cpp
@@ -83,9 +82,6 @@ add_executable(plynth_core_tests
     core/LowWallJoinTests.cpp
     core/BuildJobTests.cpp
     core/BuildTests.cpp
-    core/BuildPartialTests.cpp
-    core/ReuseTests.cpp
-    core/BuildPreviewTests.cpp
     core/BuildPartsTests.cpp
     core/StairAssetBuildTests.cpp
     core/StairAssetTests.cpp
@@ -118,7 +114,6 @@ add_executable(plynth_core_tests
     core/DormerCommandTests.cpp
     core/CollisionTests.cpp
     core/MaterialSlotsTests.cpp
-    core/ExportTests.cpp
     core/RenderTests.cpp
     core/RenderCameraTests.cpp
     core/PlanPictureTests.cpp
@@ -130,7 +125,6 @@ add_executable(plynth_core_tests
     core/UnpackTests.cpp
     core/GapTests.cpp
     core/JobProgressTests.cpp
-    core/ExportJobTests.cpp
     core/PartSlotsTests.cpp
     core/ExportMaterialsTests.cpp
     core/ExportGroupsTests.cpp
@@ -210,8 +204,6 @@ add_executable(plynth_core_tests
     core/BelowGroundTests.cpp
     core/LightStripTests.cpp
     core/LightOutputTests.cpp
-    core/GameplayExportTests.cpp
-    core/LicenseExportTests.cpp
     core/SampleItemsTests.cpp
     core/StairRailingsTests.cpp
     core/BuildResolveTests.cpp
@@ -296,7 +288,6 @@ add_executable(plynth_core_tests
     core/MapExtrasTests.cpp
     core/Contract050Tests.cpp
     core/ExportFormatTests.cpp
-    core/ExportWeightTests.cpp
     core/ImportSearchFoldersTests.cpp
     core/ImportNormalTests.cpp
     core/SourceNotesTests.cpp

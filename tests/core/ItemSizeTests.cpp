@@ -394,36 +394,6 @@ BuildAssetSource library()
 
 }
 
-TEST_CASE("the build job scales a resized item's asset and leaves a plain item alone", "[core][item][size][build]")
-{
-    Project p = house();
-    const Id plain = place(p, sofaAt(1.0, 1.0));
-    const Id sized = place(p, sofaAt(3.0, 3.0));
-    SetItemSizeCommand c(sized, ItemSize{1.0, 0.9, 1.7});
-    test::requireOk(c.apply(p));
-
-    const BuildPlan plan = makeBuildPlan(p, library());
-    REQUIRE(plan.floors[0].items.size() == 2);
-    CHECK(plan.floors[0].items[0].scale.x == 1.0);
-    CHECK(plan.floors[0].items[1].scale.x == Approx(0.5));
-    CHECK(plan.floors[0].items[1].scale.y == Approx(1.0));
-    CHECK(plan.floors[0].items[1].scale.z == Approx(2.0));
-    CHECK(plan.floors[0].items[1].size == ItemSize{1.0, 0.9, 1.7});
-
-    test::TempDir tmp("item-size-job");
-    const Json job = makeBuildJob(p, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    const Json& items = job["params"]["floors"][0]["items"];
-    REQUIRE(items.size() == 2);
-    CHECK_FALSE(items[0].contains("scale"));
-    REQUIRE(items[1].contains("scale"));
-    CHECK(items[1]["scale"][0].get<double>() == Approx(0.5));
-    CHECK(items[1]["scale"][2].get<double>() == Approx(2.0));
-    CHECK(items[1]["size"]["height"].get<double>() == Approx(1.7));
-    const std::string problem = test::schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump()));
-    INFO(problem);
-    CHECK(problem.empty());
-    (void)plain;
-}
 
 TEST_CASE("a lamp's bulb light follows the scaled size of the lamp", "[core][item][size][build][light]")
 {

@@ -285,31 +285,6 @@ TEST_CASE("a plan without split levels builds as before", "[core][levels][build]
     CHECK(levelProblems(p.plan).empty());
 }
 
-TEST_CASE("the build job carries the bottom of the walls only when it is not 0", "[core][levels][build]")
-{
-    test::TempDir tmp("split-levels-job");
-    const Project plain = twoRoomProject(0.0, 0.0);
-    const BuildPlan plainPlan = makeBuildPlan(plain, {});
-    Json job = makeBuildJob(plain, plainPlan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    for (const auto& solid : job["params"]["floors"][0]["wall_solids"]) CHECK_FALSE(solid.contains("bottom"));
-
-    const Project sunk = twoRoomProject(-0.45, 0.0);
-    const BuildPlan sunkPlan = makeBuildPlan(sunk, {});
-    job = makeBuildJob(sunk, sunkPlan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    for (const auto& solid : job["params"]["floors"][0]["wall_solids"]) CHECK(solid.at("bottom").get<double>() == Approx(-0.45));
-    const std::string problem = test::schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump()));
-    INFO(problem);
-    CHECK(problem.empty());
-    const auto& rooms = job["params"]["floors"][0]["rooms"];
-    bool found = false;
-    for (const auto& room : rooms) {
-        if (room.at("id") == "ra") {
-            found = true;
-            CHECK(room.at("floor_z").get<double>() == Approx(-0.45));
-        }
-    }
-    CHECK(found);
-}
 
 TEST_CASE("the collision of the walls reaches down to the lowest floor", "[core][levels][build]")
 {

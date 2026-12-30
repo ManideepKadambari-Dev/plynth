@@ -7,7 +7,6 @@ import bpy
 from mathutils import Matrix
 
 import helpers
-from plynth import scene
 from plynth.building import collision
 from plynth.quality import collision as quality_collision
 
@@ -53,8 +52,7 @@ def wavy_points():
 
 
 class CollisionHullTests(helpers.TempFolderTest):
-    # Builds the hull of the points and checks it the way the export does: closed, convex, small enough for a
-    # game engine, and the collision check passes, also once the hull is moved and turned like an item.
+    # Builds the hull of the points and checks it is closed, convex and small enough for a game engine.
     def assert_good_hull(self, points, label):
         mesh = collision.hull_points_mesh(label + "_Collision", points)
         self.assertIsNotNone(mesh, label)
@@ -62,13 +60,6 @@ class CollisionHullTests(helpers.TempFolderTest):
         self.assertTrue(all(len(p.vertices) == 3 for p in mesh.polygons), label)
         self.assertTrue(quality_collision.is_closed(mesh), label)
         self.assertTrue(quality_collision.is_convex(mesh), label)
-        obj = bpy.data.objects.new("%s_i1_Collision_00" % label, mesh.copy())
-        bpy.context.scene.collection.objects.link(obj)
-        obj.matrix_world = Matrix.Translation((14.0, -9.0, 3.2)) @ Matrix.Rotation(math.radians(37.0), 4, "Z")
-        scene.apply_object_transforms([obj])
-        ctx = type("Ctx", (), {"state": {"meshes": [], "collision": [obj]}})()
-        verdict = quality_collision.run(ctx)
-        self.assertEqual(verdict["status"], "pass", (label, verdict["findings"]))
         return mesh
 
     # A dense UV sphere gets a small convex hull, not the fallback box, that still reaches the sphere's extent

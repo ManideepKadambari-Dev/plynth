@@ -56,7 +56,7 @@ MyApartment/
   plan.json         all marks
   export-options.json  your group edits and the Unreal link switches (only once you change one)
   plans/            floor1.png, floor2.png
-  build/            building.blend, building.fbx or building.glb, build.json, blender.log
+  build/            building.glb, build.json
   export/           GLB files, reports
   renders/          images for checking results
   autosave/         a recovery copy of unsaved work
@@ -1408,19 +1408,17 @@ If Plynth was closed unexpectedly, the next time you open that project it asks: 
 
 ## Building
 
-Building turns the plan into a real 3D building. Plynth starts Blender in the background, raises the walls, cuts every opening, fits the doors and windows, lays floors and ceilings and places your furniture. You never see Blender's window.
+Building turns the plan into a real 3D building. Plynth raises the walls, cuts every opening, fits the doors and windows, lays floors and ceilings and places your furniture. You never see Blender's window.
 
 **To build**, press the **Build** button at the right of the top bar, press Ctrl+B, or use **Build > Build**. The project has to be saved first. If it never was, Plynth asks "The project has to be saved before it can be built. Save it now?" The build uses what is in the window, saved or not, so you do not need to save after every edit.
 
-While it runs, the state chip beside the Build button shows the percent, and a progress line shows the step it is on, for example "Cutting openings", with the step number, the percent, the time so far and a **Cancel** button. The Build button in the top bar turns into Cancel too. Cancel stops the build. The last building stays as it was, so a cancelled or failed build never leaves you with half a file. A small flat takes a few seconds. Many openings and a large plan take longer, because every opening is cut one at a time. You can look at the plan while you wait, but you cannot start a second build.
+While it runs, the state chip beside the Build button shows the percent, and a progress line shows the step it is on, for example "Building: openings", with the step number, the percent, the time so far and a **Cancel** button. The Build button in the top bar turns into Cancel too. Cancel stops the build. The last building stays as it was, so a cancelled or failed build never leaves you with half a file. A small flat takes a few seconds, and a large furnished building takes a few seconds more. You can look at the plan while you wait, but you cannot start a second build.
 
-**Small edits build fast.** After a build, Plynth remembers each floor. When you change only some floors, the next build makes only those floors again and keeps the others, so a small edit shows in seconds. Plynth builds everything instead when it is not sure the shortcut is safe: the first build, a change to settings or materials, a floor added or removed, a building with library furniture, doors or windows, generators, a site or light strips, or any problem during the shortcut. The result is the same either way. **Build > Build everything** forces a full build, and so does `plynth build --full`.
-
-When a build finishes, the 3D view opens by itself and the state chip says "Built 10:42", with the number of problems when there are any. If you change the plan afterwards, the chip says "Plan changed since the build". Build again to catch up. If Blender fails, the chip says "Build failed" and the Problems tab says why. Click the chip to open the Problems tab.
+When a build finishes, the 3D view opens by itself and the state chip says "Built 10:42", with the number of problems when there are any. If you change the plan afterwards, the chip says "Plan changed since the build". Build again to catch up. If the build fails, the chip says "Build failed" and the Problems tab says why. Click the chip to open the Problems tab.
 
 **The Build button and its menu.** The arrow beside **Build** opens a menu with **Build** (Ctrl+B), **Build and export** and **Open build log**. While a build runs the **Build** button itself turns into **Cancel**, and a click stops the build. The state chip next to it says one of: Not built yet, Building, Built with the time, Built with the time and its problems, Build failed, or Plan changed since the build.
 
-**Build is blocked** when a required item of the setup check is missing, such as Blender or the graphics driver. The button then opens the setup check and the status bar says what to fix. See [Setting up Plynth](SETUP.md).
+**Build is blocked** when a required item of the setup check is missing, such as the graphics driver. Blender is not needed to build. The button then opens the setup check and the status bar says what to fix. See [Setting up Plynth](SETUP.md).
 
 ### What gets made
 
@@ -1439,36 +1437,29 @@ When a build finishes, the 3D view opens by itself and the state chip says "Buil
 
 The 3D view shows the materials, metal and see-through glass included, on furniture too. See "Materials in the 3D view" and "Furniture materials".
 
-- **Collision.** Closed convex shapes for walls, floors, ceilings, slabs, stairs, roofs and furniture, named `<object>_Collision_<NN>`. See "Collision". They are in `building.blend`. The plain export leaves them out.
+- **Collision.** Closed convex shapes for walls, floors, ceilings, slabs, stairs, roofs and furniture, named `<object>_Collision_<NN>`. See "Collision". The plain export leaves them out.
 - **Slot names.** Materials are named for the surface, such as `Living_Floor`. See "Material slot names".
 
 ### Where the files go
 
 Everything is written into the project's `build` folder:
 
-- `building.blend`, the Blender file. Open it in Blender with **Build > Open building.blend in Blender**, edit it, render it.
-- `building.fbx`, the whole building in one file (Blender engine). A native build writes `building.glb` instead.
-- `preview`, a folder with one file for each floor, one for the slab above it and one for its roofs, and `parts.json` that lists them. The 3D view loads these so it can hide roofs and floors. They are written after `building.fbx`. If they cannot be written, the 3D view loads `building.fbx` instead.
-- `materials.json`, written next to the FBX. It tells the 3D view which image maps each material uses.
+- `building.glb`, the whole building in one file. The 3D view and the export read it.
 - `textures`, the plain neutral images for surfaces that have no material.
-- `preview_textures`, copies of textures larger than 1024 pixels, scaled down for the 3D view.
 - `built-plan.json`, the plan of the last successful build. "Build is up to date" is judged against it.
 - `export_work`, the files of the last export job.
 - `build.json`, the report of the last build, which fills the Problems tab when you open the project again.
-- `job.json`, `result.json` and `blender.log`, for finding out what went wrong.
+- `used-items.json`, the library items the last build used, for the license report.
 
-**Build > Open build folder** opens it in Explorer. The `build` folder can be deleted at any time. Plynth writes each model file under a temporary name and renames it at the end, so a failed build keeps the last good files.
+**Build > Open build folder** opens it in Explorer. The `build` folder can be deleted at any time. Plynth writes `building.glb` under a temporary name and renames it at the end, so a failed build keeps the last good file.
 
 ### Build engine
 
-Plynth has two ways to make the building. Choose one in **Settings** (the machine settings page), under **Build engine**.
+Plynth builds inside the program, on all the cores of your PC, with no Blender. There is nothing to choose. A furnished house builds in a few seconds. The old way of building with Blender was removed in 0.7.0, and with it **Open in Blender**, **Build everything** and the engine choice in Settings. `plynth build --engine blender` is refused; `--engine native` is accepted and does nothing.
 
-- **Blender** is the default and the proven one. It makes every part Plynth can draw.
-- **Native (preview)** builds inside Plynth, on all the cores of your PC, with no Blender. It writes `build\building.glb` and exports GLB from it. It is much faster, but it is a preview: it is not yet checked part by part against the Blender result, so a part can look a little different or be missing. Keep Blender for work you ship.
+Blender is still used for a few jobs: importing from BlenderKit, importing `.blend` and `.usd` files, and converting a library asset saved as a `.blend` file to GLB once. A build that meets an asset not converted yet converts it first and needs Blender for that. See "Converting the library to GLB".
 
-The choice applies to the next build and export. The build log says "Native (preview)" when that engine ran. A project built with one engine can be built again with the other. `plynth parity` builds a project with both and compares them. Native becomes the default only when the comparison passes for every part and the owner says so. The command line takes `--engine blender` or `--engine native` on `build`, `export` and `link unreal send`. See "Build engine" in the [Command line guide](CLI_GUIDE.md).
-
-Native needs no Blender, but a library asset saved as a `.blend` file has to be converted once first. See "Converting the library to GLB".
+Generators, the Python files that build parts in Blender, are not built any more. An item made by a generator is left out of the building with the warning `generator_unavailable`.
 
 You can also build from a terminal with `plynth build`. See the [Command line guide](CLI_GUIDE.md). A build from there and a build from the app give the same result.
 
@@ -1493,7 +1484,7 @@ The background is the theme's ground color, the same as behind the plan, and the
 
 The overlay on the plan draws only the shown floor.
 
-Before the first build the 3D view says "Build the plan to see it in 3D. (Ctrl+B)". That is not an error. When a project is opened again, the 3D view shows the last build, with the files in `preview` when they are there and `building.fbx` when they are not.
+Before the first build the 3D view says "Build the plan to see it in 3D. (Ctrl+B)". That is not an error. When a project is opened again, the 3D view shows the last build from `building.glb`.
 
 ### Large buildings in the 3D view
 
@@ -1522,7 +1513,7 @@ The 3D view follows the settings at once. The build puts the same sun and sky in
 
 ## Check build
 
-**Build > Check build** (Ctrl+Alt+B) lists the problems a build would have, without running Blender. It is quick, so use it while you work. It gives the same list as `plynth build --check`. The result shows in the Problems tab of the bottom panel, and the status bar says "Check build found no problems." or how many errors and warnings it found.
+**Build > Check build** (Ctrl+Alt+B) lists the problems a build would have, without building. It is quick, so use it while you work. It gives the same list as `plynth build --check`. The result shows in the Problems tab of the bottom panel, and the status bar says "Check build found no problems." or how many errors and warnings it found.
 
 The Problems tab has a **Check build** button at the top too. Under the heading **Check build**, it lists:
 
@@ -1542,7 +1533,7 @@ With nothing selected, the **Variation** group in the inspector has a **This see
 A build always finishes with a list of problems, even when it worked. Each problem points at something in the plan.
 
 - When there are problems, the state chip and the **Problems** button in the status bar show the count, such as "3 problems". Click either to open the **Problems** tab.
-- The **Problems** tab has the check at the top and a **Last build** card below it. In the card, **Summary** says when the build ran, how long it took, which Blender, and how many objects, triangles, cuts, doors and windows, rooms and items. The problem rows list each problem. **Files** shows where the files are, with **Open folder** and **Open in Blender**. **Steps** lists the steps with their times in milliseconds. **Build > Problems** (Ctrl+Shift+B), the state chip, or the **Problems** button in the status bar opens the tab.
+- The **Problems** tab has the check at the top and a **Last build** card below it. In the card, **Summary** says when the build ran, how long it took, and how many objects, triangles, cuts, doors and windows, rooms and items. The problem rows list each problem. **Files** shows where the files are, with **Open folder**. **Steps** lists the steps with their times in milliseconds. **Build > Problems** (Ctrl+Shift+B), the state chip, or the **Problems** button in the status bar opens the tab.
 - Each problem has an amber icon, a sentence and the id of its object. A filled icon is an **error**: the object was left out or is incomplete. An outline icon is a **warning**: it was built, but check it. Click a problem to go to the plan, select that object and centre the plan on it.
 - **Markers.** The plan shows an amber triangle at each problem, filled for an error and outlined for a warning. Point at one to read the sentence. Turn them off with **View > Build problems on plan**. The plan shows the markers of the floor you are working on.
 
@@ -1557,13 +1548,13 @@ What the problems mean:
 | No library | error | No library folder is set, so every item was left out. Set one in the setup check. When the plan has no items and only uses materials, it is a warning and every surface gets the neutral look. |
 | Could not cut | error | The opening could not be cut cleanly, so the wall was left uncut there. Try moving the opening a little. |
 | Could not fit the door or window | warning | The opening is cut but empty, for example because it is too small for a frame. Make it larger. |
-| Could not load the asset | error | Blender could not open the asset's model, so the item was left out. Press Retry render on the asset. |
+| Could not load the asset | error | The asset's model could not be loaded, so the item was left out. Press Retry render on the asset. |
 | Could not round the edges | warning | The wall edges stay sharp. The building is otherwise fine. |
 | Stair problems | warning or error | See "Stair problems" under Stairs. |
 | A hip roof needs a section without holes or inward corners | warning | A hip roof was asked for on a section that is not convex or has a hole, so it was built as a gable. Pick another type or reshape the walls. |
 | The roof entry is not in any roof section | warning | A roof entry's point lies in no roof section, or in a section another entry already governs. It has no effect. |
 | Unknown roof type | warning | The plan names a roof type this copy of Plynth does not have, so the section is built flat. |
-| Could not build a slab, stair or roof | error | Blender could not make that part from its outline, so it is left out and the building is incomplete. The export is blocked until it is fixed. The rest of the building is built. Check the walls round it. |
+| Could not build a slab, stair or roof | error | The build could not make that part from its outline, so it is left out and the building is incomplete. The export is blocked until it is fixed. The rest of the building is built. Check the walls round it. |
 | Could not write the preview parts | warning | The 3D view loads the whole building file instead, so Show roofs and Cut at the shown floor do nothing until the next good build. |
 | Furniture warnings | warning | Not in any room, overlaps a wall and the others in "Furniture warnings" are shown here too. |
 | Missing material | warning | A wall, room or project default names a material that is not in the library. The surface got the neutral look. Import the material again or pick another. For a project default the problem has no object, so there is no marker. |
@@ -1595,14 +1586,14 @@ The thumbnail shows first and stays when the asset has no 3D preview file, or wh
 - **Check the Problems tab.** A problem there may explain it. If the build failed, there is no model to show.
 - **Press Ctrl+0** to fit the view. You may be looking at empty space.
 - **The message "The 3D view cannot start."** means your graphics card or its driver cannot run the 3D view. Plynth needs a card that supports Direct3D 11. Update the graphics driver from the maker of your card (NVIDIA, AMD or Intel), restart Plynth, and open **Help > Setup check** to see the Graphics driver row. On a laptop with two graphics cards, open Windows Settings, System, Display, Graphics, add Plynth and choose High performance. A remote desktop session or a virtual machine without a graphics card often cannot run it.
-- **The message "The 3D model could not be loaded."** means `building.fbx` is missing or damaged. Delete the project's `build` folder and press Build again.
+- **The message "The 3D model could not be loaded."** means `building.glb` is missing or damaged. Delete the project's `build` folder and press Build again.
 - **If the Graphics driver row says Found and the message still appears,** the program files may be damaged. Install Plynth again.
 
 While the Graphics driver row says Missing, the Build button opens the setup check instead of building. `plynth build` in a terminal does not need the 3D view and still works.
 
 ## Setup check and the library
 
-Before you import models, Plynth needs Blender, the BlenderKit add-on signed in, a library folder and a projects folder. **Help > Setup check** shows what is ready and what is not, and it opens by itself on the first run. If Blender is missing, press **Get Blender for me** to download the official portable Blender from blender.org (checked against its checksum and kept in the Plynth folder), or install Blender yourself. Every item is explained in [Setting up Plynth](SETUP.md). The Graphics driver item is checked by the app when it starts, and it decides whether Build is allowed.
+Before you import models, Plynth needs Blender (building and exporting do not), the BlenderKit add-on signed in, a library folder and a projects folder. **Help > Setup check** shows what is ready and what is not, and it opens by itself on the first run. If Blender is missing, press **Get Blender for me** to download the official portable Blender from blender.org (checked against its checksum and kept in the Plynth folder), or install Blender yourself. Every item is explained in [Setting up Plynth](SETUP.md). The Graphics driver item is checked by the app when it starts, and it decides whether Build is allowed.
 
 The **library** is one folder on your computer that holds your assets catalog. It is shared by all projects. Choose or create it in the setup check. **Catalog > Open library folder** opens it in Explorer.
 
@@ -2186,7 +2177,7 @@ Weathering, bevels and weighted normals take effect at the next build, and tilin
 
 After a build, the 3D view shows each material with its color, bumps, shine, metal and see-through parts. The brick outside, the paint inside, a handle that reflects its surroundings and glass you can see through all show. The view tones the light the way a camera would and lights the scene from a neutral sky, so colors are not washed out. Textures are smoothed when you zoom out.
 
-The FBX file does not carry metal, roughness and see-through values, so the build writes a second file, `build\materials.json`, next to it. The 3D view reads it and gives each surface its maps. Every built material has its own base color image, so the view can tell the materials apart. If `materials.json` is missing, for example after you copied only the FBX, the view shows the FBX's own plain colors.
+`building.glb` carries each material with its own maps, so the 3D view shows metal, roughness and see-through parts without a second file. Every built material has its own base color image, so the view can tell the materials apart.
 
 The texture paths in the file point into your library. If you move the library, build again so the paths are written again. Furniture materials are in the file too, so a metal or glass part of a chair shows as it will in the exported file. To keep the view fast, it loads copies of textures no larger than 1024 pixels. The export keeps the full size.
 
@@ -2293,14 +2284,14 @@ A grouped export writes several FBX files instead of one. Every file uses the bu
 
 | Group | File ends with | What is in it |
 |---|---|---|
-| Walls | `_Walls.fbx` | The walls of every floor, and the door and window parts. It also takes anything Plynth cannot place, such as an object you added by hand in `building.blend`. |
+| Walls | `_Walls.glb` | The walls of every floor, and the door and window parts. It also takes anything Plynth cannot place, such as an object Plynth made that no other group takes. |
 | Floors | `_Floors.fbx` | Every room's floor and ceiling, the door thresholds, and every slab, stair and roof. |
 | Furniture, one for each room | `_Furniture_Living.fbx` | The furniture of one room, named by the room type. Two rooms of one type get the room id added to the name, so their files stay apart. |
 | Furniture | `_Furniture.fbx` | Furniture that is not in any room. Only made when there is some. |
 
 A group with nothing in it is not written.
 
-**The groups come from the last build.** The list is made from the plan as it was when you last built, because that is what is in `building.blend`. After you change the plan and build again, the groups are made again from the new plan.
+**The groups come from the last build.** The list is made from the plan as it was when you last built, because that is what is in `building.glb`. After you change the plan and build again, the groups are made again from the new plan.
 
 **Reviewing the groups.** Open the **Export** tab. For a grouped project it has a **Groups** section below the Export and Check buttons:
 
@@ -2403,8 +2394,8 @@ Change a number and it is saved with the project, and you can undo it. **Use def
 - **Texture size for small parts.** One size menu for each kind of part (furniture and items, doors, windows, railings, stairs and other parts): the largest side of the textures only that kind uses. Full size, the default, keeps every texture as it is. A texture that a wall or any other kind without a size also shows keeps its size. **Hero material** lists the materials whose textures always keep their full 4K or 8K: type a material id and press **Add hero material**. **Import with mipmaps and streaming** tells the engine to import the capped textures with both on.
 - **Light budget.** **Use the light budget** turns it on. Lights then send without shadows unless **Lights cast shadows by default** is ticked or the light has its own choice, **Fit each light's range to its room** gives every light a reach to the far corner of its room, and **Shadow lights per room** limits how many lights in one room cast shadows: light markers keep theirs first, then the strongest lights. The ones that lose their shadows are listed under the section after an export, with their rooms. To change one light, type its id (a light marker, a light strip, a ceiling fixture set or a lamp item), pick **Shadows on** or **Shadows off**, set **Its range** and press **Set for this light**; **Remove** goes back to the project's choice. Off, every light keeps today's shadows and range.
 - **Light roles.** Every light has a role: **Main** lights the room, **Task** lights a place in it, **Accent** only shows. A light strip (cove, soffit, edge or step) is an accent, a ceiling light and the downlights of a fixture set are main, and wall lights, standing lights and lamps are task, unless you pick **Its role** for one light. In Unreal Engine an accent light is glow only: no light is made for it, and its strip glows as brightly as its lumens give over its area, so the cove or step still reads as lit through Lumen's bounce light at almost no cost. **In Unreal** set to **Real light** gives an accent a real light again, and **Glow only** takes the real light off any light. Roles count whether the light budget is on or not, and only for Unreal Engine; other exports keep every light. The command line is `plynth budget light <id> --role accent` and `--real-light on`.
-- **Cull distance for small props.** **Stop drawing small props at a distance** turns it on. Tiny props (up to 0.15 m, 10 m by default), small props (up to 0.5 m, 25 m) and medium props (up to 1.5 m, 60 m) each get a distance; **Never** keeps a class drawn. Bigger props are never culled. In Unreal the distance is set on the instanced pieces; in FBX and GLB files each prop carries it as the property `plynth_cull_distance`.
-- **Far version of the building.** Only the outside of the building is in it. **Make a far version** writes one small merged mesh with one baked texture next to the full building (`<Name>_Far.fbx`, its picture in `Textures`). **Far texture**, **Far triangles** and **Swap distance** set its size and the distance the engine swaps to it. The full building is not changed. **Make a far version** is **Unreal sends only** until you choose: a send to Unreal Engine makes the far version, a plain FBX or GLB export does not and keeps giving the full building. **Every export** makes it for plain exports too, **Never** turns it off for Unreal as well. A send takes longer with it, because the build bakes it. In a test of 500 visible buildings in the Unreal 5.8 editor it took the fixed camera from 36 to 53 frames a second, draw calls from 23,000 to 12,800 and GPU time from 8.7 to 6.75 ms; nothing changes up close. In Unreal the far mesh is imported under `Meshes/Far` and the building's Blueprint shows it only from the swap distance on, where the building and its door and window leaves stop, so the two never show at once. It casts no shadow and stays out of Lumen, distance field lighting and ray tracing, so it never darkens the rooms. With an HLOD layer set the merged far mesh is the far version.
+- **Cull distance for small props.** **Stop drawing small props at a distance** turns it on. Tiny props (up to 0.15 m, 10 m by default), small props (up to 0.5 m, 25 m) and medium props (up to 1.5 m, 60 m) each get a distance; **Never** keeps a class drawn. Bigger props are never culled. In Unreal the distance is set on the instanced pieces; in GLB files each prop carries it as the property `plynth_cull_distance`.
+- **Far version of the building.** Only the outside of the building is in it. **Make a far version** writes one small merged mesh with one baked texture as the mesh `SM_<Name>_Far` in the link bundle (its picture in `Textures`). **Far texture**, **Far triangles** and **Swap distance** set its size and the distance the engine swaps to it. The full building is not changed. **Make a far version** is **Unreal sends only** until you choose: a send to Unreal Engine makes the far version, a plain GLB export does not and keeps giving the full building. **Every export** makes it for plain exports too, **Never** turns it off for Unreal as well. A send takes longer with it, because the build bakes it. In a test of 500 visible buildings in the Unreal 5.8 editor it took the fixed camera from 36 to 53 frames a second, draw calls from 23,000 to 12,800 and GPU time from 8.7 to 6.75 ms; nothing changes up close. In Unreal the far mesh is imported under `Meshes/Far` and the building's Blueprint shows it only from the swap distance on, where the building and its door and window leaves stop, so the two never show at once. It casts no shadow and stays out of Lumen, distance field lighting and ray tracing, so it never darkens the rooms. With an HLOD layer set the merged far mesh is the far version.
 
 **Turn all off** puts the four choices back to their defaults. Picking a quality target keeps them.
 
@@ -2421,9 +2412,9 @@ The picture files you gave Plynth are never changed. Only the copies in `Texture
 
 **Rooms apart, and an outside only version.** Two switches in the Export options block of the Export page are off until you tick them, and neither changes what the export writes for the building. They are saved with the project and used by every export and every send to Unreal. **Rooms as separate meshes** cuts every mesh into the faces that look into rooms and the rest, and writes them as separate objects, the rooms ending in `_Inside`, so a game can hide the rooms while the player stands outside. A wall face is inside when it looks into a room, and a wall with a room on both sides is inside whole. The street side of a wall, the faces around a window or door opening, wall tops, roofs and the outside of slabs are outside. Furniture is inside, and the faces of floors, ceilings and roofs are told by whether they can see out of the building. No triangle is lost: the two halves add up to the building. **Also make an outside only version** writes one more file, `<name>_Exterior`, for buildings that are never entered: one mesh of the outside faces with no rooms, inside walls or furniture, and every window and door opening closed by a flat back plane in its own material slot, `Window_Back`. The mesh has no collision. From the command line these are `plynth export options set --split-interior on` and `--exterior-version on`, or `plynth export --split-interior` and `plynth export --exterior-only` for one export.
 
-**What the Unreal Engine link adds.** The plain FBX stays as it is. When you send to Unreal, the link also:
+**What the Unreal Engine link adds.** The plain GLB stays as it is. When you send to Unreal, the link also:
 
-- Writes each repeated item, such as ten identical chairs or the windows of one kind, once, in `<Name>_Instances.fbx`. Their places are in `<Name>_instances.json`. In Unreal each becomes one instanced static mesh with all its placements, so it is drawn once with many copies. A mirrored door or window uses a mirrored copy of the mesh. An item with its own look, or an asset used only once, stays a real copy in its group.
+- Writes each repeated item, such as ten identical chairs or the windows of one kind, once, (this choice is not applied by the native export yet, and the export report says so). Their places would be in `<Name>_instances.json`. In Unreal each becomes one instanced static mesh with all its placements, so it is drawn once with many copies. A mirrored door or window uses a mirrored copy of the mesh. An item with its own look, or an asset used only once, stays a real copy in its group.
 - Turns Nanite on for every mesh it sends, the small parts, kit pieces and door leaves included, except those with see-through faces. Glass cannot use Nanite, so it goes into its own mesh. Nanite keeps every triangle, and the fallback mesh is built at full detail.
 - Splits a building into one mesh for each floor, and glass apart, with no more than 64 material slots on any one mesh, so every mesh can use Nanite.
 - Sets collision to simple shapes used as complex, so the engine keeps the collision made from the building and does not read the render mesh.
@@ -2473,7 +2464,7 @@ Plynth Link listens on your own PC only (127.0.0.1) while Unreal runs, and only 
 - **Each Unreal version.** A plugin only loads in the Unreal minor version it was built for. Plynth ships it prebuilt for Unreal 5.9, so it loads without compiling. For any other version Unreal builds it from its sources when it opens the project, which needs Visual Studio with the C++ tools and takes a few minutes the first time; those versions are not tested. Settings > Engines says which of the two your project gets.
 - **Remove.** Delete the `Plugins\PlynthLink` folder of the project. The buildings already in the project stay.
 
-Use the native engine for a send (`Build engine: Native (preview)`, or `plynth link unreal send --engine native`) and Plynth needs no Blender for it.
+A send to Unreal Engine needs no Blender. The building goes to the Plynth Link plugin as a link bundle.
 
 ### Sending the building
 
@@ -2613,7 +2604,7 @@ The send's check `near_lights` makes sure no light of the building could show be
 
 Without any setting, a send also joins components that show the same mesh with the same materials into one instanced component, makes the parts that never move static when the project has no baked lighting (as in Unreal 5.8's own templates) so their shadows stay cached, leaves the shadow off small props in the rooms (up to 0.5 m), and gives props without a cull distance the one of their size class (the project's cull budget when it is on, else 10 m up to 0.15 m, 25 m up to 0.5 m and 60 m up to 1.5 m). Doors, windows and lights stay movable. Every mesh keeps its shadow cached until it moves, small glowing pieces such as bulbs light their room in Lumen, and with an HLOD layer but no far version the inside of the building and the props stay out of the HLOD mesh, as does glass that has a far opaque twin. The send's Nanite check says how many meshes use Nanite. Nanite needs shader model 6: a project whose Windows shaders are SM5 only (Project Settings, Platforms, Windows, D3D12 Targeted Shader Formats) draws the full detail fallback of every Nanite mesh instead, and the send says so in its notes. Unreal 5.8's own templates have SM6. Meshes without Nanite, such as glass, each cost Unreal one occlusion query every frame they are in view, which adds up with many copies (about 9,900 a frame in the 500 copy test). Setting `r.HZBOcclusion=1` under `[SystemSettings]` in your project's `Config/DefaultEngine.ini` makes Unreal test them all in one pass instead, with the same picture. Plynth never changes your project's settings files, so a send to a project without it says so in its notes. Doors and windows are still meshes away from the player (see "Doors, windows and lights for your game").
 
-**Small parts joined for each floor.** Unreal pays for every mesh component in every frame, however small its mesh, and a city of buildings with a component for each trim and post adds up (about 49,000 in the 500 copy test). Since 0.6.0 a send joins the small parts that never move into one mesh for each floor: trims, bands, frames, surrounds, rails, posts, rafters, slat screens, the still frames of doors and windows and every other Plynth-made part up to 4 m long. Each joined mesh holds at most four materials, so every material keeps its own colour lane and the building looks exactly as before; a floor with more materials gets a second mesh. Every part keeps its own simple collision inside the joined mesh. Furniture and other props (which keep their own shadow and distance rules), stairs, gates, lights and glowing parts, bigger parts such as canopies and decks, library assets you swapped in and the doors and windows that open keep components of their own, and a swapped part still arrives as its asset. With a kit that replaces the walls, the wall, floor and ceiling pieces it places join the building's walls, floors and ceilings meshes of their floor instead of being placed one by one (a kit stair stays a placed piece). Walls, floors and ceilings stay separate meshes for Lumen, and the glass stays in its one glass mesh. A change to one part sends only its floor's joined mesh again. Plain FBX and GLB exports are not joined. **Merge small parts per floor** under **Send options** in the Unreal Engine card (on by default) turns this off for games that look up trims or kit pieces one by one; the command line is `plynth link unreal set --merge-parts off`.
+**Small parts joined for each floor.** Unreal pays for every mesh component in every frame, however small its mesh, and a city of buildings with a component for each trim and post adds up (about 49,000 in the 500 copy test). Since 0.6.0 a send joins the small parts that never move into one mesh for each floor: trims, bands, frames, surrounds, rails, posts, rafters, slat screens, the still frames of doors and windows and every other Plynth-made part up to 4 m long. Each joined mesh holds at most four materials, so every material keeps its own colour lane and the building looks exactly as before; a floor with more materials gets a second mesh. Every part keeps its own simple collision inside the joined mesh. Furniture and other props (which keep their own shadow and distance rules), stairs, gates, lights and glowing parts, bigger parts such as canopies and decks, library assets you swapped in and the doors and windows that open keep components of their own, and a swapped part still arrives as its asset. With a kit that replaces the walls, the wall, floor and ceiling pieces it places join the building's walls, floors and ceilings meshes of their floor instead of being placed one by one (a kit stair stays a placed piece). Walls, floors and ceilings stay separate meshes for Lumen, and the glass stays in its one glass mesh. A change to one part sends only its floor's joined mesh again. Plain GLB exports are not joined. **Merge small parts per floor** under **Send options** in the Unreal Engine card (on by default) turns this off for games that look up trims or kit pieces one by one; the command line is `plynth link unreal set --merge-parts off`.
 
 ### Updates after a build
 
@@ -2684,9 +2675,9 @@ The checks look at the real objects that go into the FBX. A plain export runs th
 |---|---|---|
 | Build is up to date | The plan has not changed since the last successful build. | Press Build, then export. |
 | Build is complete | The last build left nothing out: no missing assets, no openings that were not cut, no rooms that do not close, no slab, stair or roof that could not be built. Each finding names the item. | Fix the problems on the Build report window, then build again. |
-| Scale and units | The scene is in metres with scale 1, and the walls are the size the plan says, within 1 mm. | Do not change the scale in `building.blend`. Build again. |
+| Scale and units | The scene is in metres with scale 1, and the walls are the size the plan says, within 1 mm. | Do not change the scale of the model. Build again. |
 | Pivots and applied transforms | Every object sits at the building's origin with no rotation, scale or parent. In the file, repeated items share one mesh placed by their transform. | The export does this itself. A fail means a hand edit made a parent. Remove it. |
-| Naming | Names are not repeated, use only letters, digits and `_`, and do not start with `SM_` or `UCX_`, which game engines read as their own naming. | Rename the object in `building.blend`. |
+| Naming | Names are not repeated, use only letters, digits and `_`, and do not start with `SM_` or `UCX_`, which game engines read as their own naming. | Change the name in the plan and build again. |
 | UVs | Every textured mesh has UVs. A face whose UVs have no area, or furniture whose UVs overlap, is a warning. | Add UVs in Blender. Walls, floors and ceilings always have them. |
 | Texture sharpness | How many pixels of texture each metre of surface gets. A warning below half the median of the building or below 256 pixels per metre, and a warning, not a fail, below a quarter of the median. The finding names the asset and the fix. | Use a bigger texture, or a smaller tile size, for the material the finding names. |
 | Triangle counts | A mesh with no triangles fails. A warning above 1,000,000 triangles in one mesh or 10,000,000 in all. | Remove the empty mesh, or use lighter furniture. |
@@ -2792,7 +2783,7 @@ To choose the brightness yourself, set **Light brightness** in the folded **Game
 
 ## Collision
 
-The build makes simple shapes that stop the player walking through things. Each is a closed convex mesh named `<object name>_Collision_<NN>`, for example `f1_Walls_Collision_00`. They are in `building.blend`. The plain export leaves them out, because most tools have no use for them. The Unreal Engine link sends them with the `UCX_` names Unreal reads.
+The build makes simple shapes that stop the player walking through things. Each is a closed convex mesh named `<object name>_Collision_<NN>`, for example `f1_Walls_Collision_00`. The plain export leaves them out, because most tools have no use for them. The Unreal Engine link sends them with the `UCX_` names Unreal reads.
 
 - **Walls** are cut into pieces. A piece is convex, so a wall with a doorway becomes a piece left of the door, a piece right of it and a piece over it. You can walk through the doorway. A plain opening gets a piece under it. A **window** does not cut the wall: the glass area stays blocked.
 - **Floors and ceilings** get a collision slab 10 cm thick, under the floor and above the ceiling, or as thin as the slab between the floors when that is thinner, so nothing pokes into the next floor. Rooms that are not rectangles are split into several slabs. Columns and holes stay open.
@@ -2803,7 +2794,7 @@ The build makes simple shapes that stop the player walking through things. Each 
 - **Door leaves and window fills** get none.
 - **Furniture** gets one convex hull around each item. A model that was imported with collision shapes of its own (see "Engine helpers are left out" under importing models) gets those in place of the hull, placed and turned with each copy. An item shown without some of its parts gets the one hull, since its author's shapes stand for the whole model. The native engine does not make hulls for furniture: each item mesh gets one tight box around it (simple box collision in an engine), which is what a game needs and builds in milliseconds.
 
-The collision meshes are in `building.blend` and not in `building.fbx`, which the 3D view loads. If you open `building.blend` you will see a closed top over the building. That is the backs of the ceilings and the collision slabs.
+The 3D view does not show the collision meshes. They are sent to Unreal Engine with the `UCX_` names.
 
 ## Material slot names
 
@@ -2833,11 +2824,11 @@ The room type is written with a capital at each word: `guest_room` gives `GuestR
 
 If one slot would show two different materials, each gets the material added. With oak floors in one bedroom and tiles in another, you get `Bedroom_Floor_OakPlanks` and `Bedroom_Floor_GreyTile`. A surface with no material gets `_Neutral`. Furniture materials are named `<Asset>_<Material>`, for example `Sofa_Fabric`.
 
-The same names are used in `building.blend` and in `building.fbx`. Builds from earlier versions used the catalog ids as material names, such as `oak_planks`. Build again to get the slot names, and assign your own materials again once.
+The same names are used in `building.glb` and in the 3D view. Builds from earlier versions used the catalog ids as material names, such as `oak_planks`. Build again to get the slot names, and assign your own materials again once.
 
 ## Changing a material in your engine
 
-The slots above are the ones in `building.blend` and in the 3D view. An export goes further: every wall face and every other part of the building gets a slot of its own, so you can put a different material on one wall side, one door or one roof plane in your engine without touching the rest.
+The slots above are the ones in `building.glb` and in the 3D view. An export goes further: every wall face and every other part of the building gets a slot of its own, so you can put a different material on one wall side, one door or one roof plane in your engine without touching the rest.
 
 After an export, the **Material slots** list on the Export page shows each slot with a plain description and a **Copy** button for its name. In your engine, open the mesh's Details panel, find the Materials list and look for that name. In Unreal Engine, paste it into the search box of the Materials list. The same list is on the command line with `plynth export slots`.
 
@@ -2878,7 +2869,7 @@ The Unreal Engine link makes real, adjustable materials, not flat copies. Everyt
 
 ### The materials file
 
-Every export, plain or for a link, writes `export\<Name>_materials.json` beside the FBX files. It lists each Plynth material of the building once, with its class (see "Material classes"), its texture files, whether it is opaque, cut out (masked) or see-through (translucent), whether it shows both sides, and the settings below. It also lists every material slot of the meshes and the material each one shows. It does not belong to Unreal: any engine or script can read it, and a link for another engine makes its materials from the same file. `plynth export slots` prints it. Plynth never reads it back.
+Every export, plain or for a link, writes `export\<Name>_materials.json` beside the GLB files. It lists each Plynth material of the building once, with its class (see "Material classes"), its texture files, whether it is opaque, cut out (masked) or see-through (translucent), whether it shows both sides, and the settings below. It also lists every material slot of the meshes and the material each one shows. It does not belong to Unreal: any engine or script can read it, and a link for another engine makes its materials from the same file. `plynth export slots` prints it. Plynth never reads it back.
 
 A cut-out material of a library model also has `opacity_clip`, the opacity level it is cut at: the model file's own level when it names one (a glTF file can), else 0.5. A model file can also say that a material shows both sides or that its see-through parts fade instead of being cut out; Plynth keeps that from import to the engine, so a double sided cloth or leaf shows both sides and a faded material is see-through.
 
@@ -3078,5 +3069,5 @@ The assets and materials catalogs have an **Author** field under License. Type w
 
 - The report describes the last build, so build again after you change the plan. Without a build the export goes on and the tab says why no report was written.
 - Notes in amber point at items with an unknown license, a CC BY item with no author, an item that is no longer in the library, or a personal use license. They never block an export.
-- Materials inside an asset are covered by that asset. Generators and changes you make by hand in `building.blend` are not listed.
+- Materials inside an asset are covered by that asset. Generators are not built, so they are not listed.
 - The report lists what Plynth knows about each item. It is not legal advice.

@@ -38,7 +38,6 @@ signals:
     // A problem was clicked: the plan id of its object, empty when it has none.
     void problemActivated(const QString& objectId);
     void openFolderRequested();
-    void openBlenderRequested();
     void checkRequested();
     // The Build button of the empty page was pressed.
     void buildRequested();

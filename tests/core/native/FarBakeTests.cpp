@@ -9,7 +9,6 @@
 #include <plynth/core/Library.h>
 #include <plynth/core/Settings.h>
 #include <plynth/core/native/GlbReader.h>
-#include <plynth/core/native/Parity.h>
 #include <plynth/core/native/NativeFarBake.h>
 
 #include <catch2/catch_approx.hpp>
@@ -693,120 +692,6 @@ cv::Mat referenceView(const Reference& ref, int axis, int sign, Float3 lo, Float
 
 }
 
-// The whole send of a project with the native engine, then the baked picture and the Blender one drawn on their own far
-// meshes from four sides and compared. PLYNTH_FAR_PERF_PROJECT is the project folder, PLYNTH_FAR_PERF_OUT a work folder,
-// PLYNTH_FAR_PERF_BLENDER the folder of the Blender send ("Modern_House_Far.fbx" and its picture in Textures).
-TEST_CASE("far bake of a project sent with the native engine", "[.far_send]") {
-    const char* project = std::getenv("PLYNTH_FAR_PERF_PROJECT");
-    const char* outText = std::getenv("PLYNTH_FAR_PERF_OUT");
-    const char* blenderText = std::getenv("PLYNTH_FAR_PERF_BLENDER");
-    if (project == nullptr || outText == nullptr) return;
-    const fs::path out = outText;
-    Document document;
-    REQUIRE(document.open(project).ok());
-    const SettingsLoad settings = loadSettings();
-    ExportRequest request;
-    request.projectFolder = project;
-    request.project = document.project();
-    request.engine = BuildEngine::Native;
-    const bool viaBlender = std::getenv("PLYNTH_FAR_PERF_ENGINE") != nullptr && std::string(std::getenv("PLYNTH_FAR_PERF_ENGINE")) == "blender";
-    if (viaBlender) {
-        request.engine = BuildEngine::Blender;
-        const BlenderChoice choice = chooseBlender(fs::path("C:/Program Files/Blender Foundation/Blender 5.2/blender.exe"), settings.settings);
-        INFO(choice.status.message);
-        REQUIRE(choice.status.ok());
-        request.blender = choice.install;
-    }
-    request.settings.profile = ExportProfile::Unreal;
-    request.settings.force = true;
-    request.reuse = false;
-    request.outputFolder = out / (viaBlender ? "send_blender" : "send");
-    if (settings.settings.library) request.library = libraryPaths(*settings.settings.library);
-    std::error_code ec;
-    fs::remove_all(request.outputFolder, ec);
-    const auto start = std::chrono::steady_clock::now();
-    const ExportReport report = runExport(request);
-    std::cout << "export: " << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() << " ms "
-              << report.status.message << "\n";
-    for (const BuildStepTime& step : report.steps) std::cout << "  " << step.step << " " << step.ms << " ms\n";
-    REQUIRE(report.status.ok());
-    if (viaBlender) return;
-    // The far mesh, from the bundle.
-    Json bundle;
-    {
-        std::ifstream in(request.outputFolder / "Modern_House_link.json");
-        REQUIRE(in);
-        bundle = Json::parse(in);
-    }
-    fs::path meshFile;
-    for (const Json& m : bundle["meshes"]) {
-        if (m["asset"].get<std::string>() == "SM_Modern_House_Far") meshFile = request.outputFolder / m["file"].get<std::string>();
-    }
-    REQUIRE_FALSE(meshFile.empty());
-    GlbRead far = readGlb(meshFile);
-    REQUIRE(far.status.ok());
-    const NativeMesh& farMesh = far.scene.meshes[0];
-    std::cout << "far mesh: " << farMesh.indices.size() / 3 << " triangles\n";
-    const fs::path colour = request.outputFolder / "Textures" / "Modern_House_Far_BaseColor.png";
-    REQUIRE(fs::exists(colour));
-    fs::copy_file(colour, out / "native_BaseColor.png", fs::copy_options::overwrite_existing, ec);
-    {
-        // The reference: the full detail building from the same four sides and distance as the far version.
-        GlbReadOptions options;
-        options.imageFolder = fs::path(project) / "build" / "export_work" / "images";
-        const GlbRead built = readGlb(fs::path(project) / "build" / "building.glb", options);
-        REQUIRE(built.status.ok());
-        const Reference reference = referenceOf(built.scene);
-        const Soup3 nativeFar = soupOfMesh(farMesh, colour);
-        Float3 lo{1e30f, 1e30f, 1e30f};
-        Float3 hi{-1e30f, -1e30f, -1e30f};
-        for (const nativefar::SourceTri& t : reference.tris) {
-            for (const Float3& q : t.p) {
-                lo = {std::min(lo.x, q.x), std::min(lo.y, q.y), std::min(lo.z, q.z)};
-                hi = {std::max(hi.x, q.x), std::max(hi.y, q.y), std::max(hi.z, q.z)};
-            }
-        }
-        const char* viewNames[4] = {"front", "back", "left", "right"};
-        const int viewAxes[4] = {1, 1, 0, 0};
-        const int viewSigns[4] = {1, -1, 1, -1};
-        ParityReport full;
-        for (int v = 0; v < 4; ++v) {
-            const cv::Mat a = referenceView(reference, viewAxes[v], viewSigns[v], lo, hi, 512);
-            const cv::Mat b = sideView(nativeFar, viewAxes[v], viewSigns[v], lo, hi, 512);
-            cv::imwrite((out / (std::string("view_full_") + viewNames[v] + ".png")).string(), a);
-            cv::imwrite((out / (std::string("view_far_") + viewNames[v] + ".png")).string(), b);
-            REQUIRE(comparePictures(out / (std::string("view_full_") + viewNames[v] + ".png"), out / (std::string("view_far_") + viewNames[v] + ".png"),
-                                    viewNames[v], ParityLimits{}, full).ok());
-        }
-        for (const ParityCheck& c : full.checks) std::cout << "full vs far: " << c.check << " " << c.kind << " " << c.value << " (limit " << c.limit << ")\n";
-    }
-    if (blenderText == nullptr) return;
-    const fs::path blender = blenderText;
-    const Soup3 nativeSoup = soupOfMesh(farMesh, colour);
-    const Soup3 blenderSoup = soupOfFbx(blender / "Modern_House_Far.fbx", blender / "Textures" / "Modern_House_Far_BaseColor.png");
-    std::cout << "blender far mesh: " << blenderSoup.p.size() << " triangles\n";
-    Float3 lo{1e30f, 1e30f, 1e30f};
-    Float3 hi{-1e30f, -1e30f, -1e30f};
-    for (const auto& tri : nativeSoup.p) {
-        for (const Float3& q : tri) {
-            lo = {std::min(lo.x, q.x), std::min(lo.y, q.y), std::min(lo.z, q.z)};
-            hi = {std::max(hi.x, q.x), std::max(hi.y, q.y), std::max(hi.z, q.z)};
-        }
-    }
-    const char* names[4] = {"front", "back", "left", "right"};
-    const int axes[4] = {1, 1, 0, 0};
-    const int signs[4] = {1, -1, 1, -1};
-    ParityReport parity;
-    for (int v = 0; v < 4; ++v) {
-        const cv::Mat a = sideView(blenderSoup, axes[v], signs[v], lo, hi, 512);
-        const cv::Mat b = sideView(nativeSoup, axes[v], signs[v], lo, hi, 512);
-        cv::imwrite((out / (std::string("view_blender_") + names[v] + ".png")).string(), a);
-        cv::imwrite((out / (std::string("view_native_") + names[v] + ".png")).string(), b);
-        REQUIRE(comparePictures(out / (std::string("view_blender_") + names[v] + ".png"), out / (std::string("view_native_") + names[v] + ".png"),
-                                names[v], ParityLimits{}, parity).ok());
-    }
-    for (const ParityCheck& c : parity.checks) std::cout << c.check << " " << c.kind << " " << c.value << " (limit " << c.limit << ")\n";
-}
 
 
 // Compares what the native build gave each object and slot with the Blender build of the same project, which stays

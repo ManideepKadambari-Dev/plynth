@@ -306,15 +306,11 @@ public:
     bool terminalFailed() const;
     // Starts a build of the project in memory. Asks to save a project that was never saved.
     void startBuild();
-    // Starts a build that makes everything again, even when only some floors changed.
-    void startFullBuild();
-    // Starts a build that keeps nothing from the last build and uses no cached step results.
-    void startScratchBuild();
-    void beginBuild(bool full, bool reuse = true);
+    void beginBuild();
     // Lists the problems a build of the project in memory would have, as "plynth build --check" does, in the
     // Problems tab. Runs no Blender and writes nothing.
     void checkBuild();
-    // For checks only: marks build/building.blend as written now, as a new build does, so the last export dates
+    // For checks only: marks build/building.glb as written now, as a new build does, so the last export dates
     // from an older build. Only the file time changes.
     void touchBuildForCheck();
     // For checks only: previews the project's seed in the Variation group of Properties.
@@ -501,7 +497,6 @@ private:
     void loadBuildReport();
     void showProblem(const QString& objectId);
     void openBuildFolder();
-    void openInBlender();
     void save3dPicture();
     void showSelectionIn3d(int mode);
     void updateSelectionViewButtons();
@@ -647,14 +642,11 @@ private:
     std::optional<plynth::ExportReport> exportReport_;
     QString exportError_;
     QAction* buildAction_ = nullptr;
-    QAction* buildEverythingAction_ = nullptr;
-    QAction* buildScratchAction_ = nullptr;
     QAction* checkBuildAction_ = nullptr;
     std::optional<plynth::BuildCheck> buildCheck_;
     QAction* cancelBuildAction_ = nullptr;
     QAction* reportAction_ = nullptr;
     QAction* buildFolderAction_ = nullptr;
-    QAction* openBlenderAction_ = nullptr;
     QAction* save3dPictureAction_ = nullptr;
     QPointer<QDialog> checkPackDialog_;
     QPointer<QDialog> checkNewProjectDialog_;

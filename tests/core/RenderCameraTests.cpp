@@ -79,7 +79,7 @@ struct CameraFixture {
         json["plan_fingerprint"] = planFingerprint(project);
         json["plan"] = planToJson(project.plan);
         std::ofstream(folder / "build" / "built-plan.json", std::ios::binary) << json.dump(2);
-        std::ofstream(folder / "build" / "building.fbx", std::ios::binary) << "FBX";
+        std::ofstream(folder / "build" / "building.glb", std::ios::binary) << "FBX";
     }
 
     RenderPlan prepare(const RenderOptions& options) const { return prepareRender(folder, project, options); }

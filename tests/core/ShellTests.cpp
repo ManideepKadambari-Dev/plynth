@@ -257,46 +257,6 @@ TEST_CASE("shellRadius and shellCentre read a square", "[shells]")
     CHECK(shellOutlineIsRound(square, c));
 }
 
-TEST_CASE("a shell goes through the build into the job with its floor", "[shells][parts][schema]")
-{
-    plynth::test::TempDir tmp("shell-job");
-    const Project project = shellProject(shellOf("dome", 3.0, 3.0,
-                                                 {openingOf("so1", OpeningType::Door, 90.0, 1.0, 2.1), openingOf("so2", OpeningType::Window, 200.0, 0.8, 1.0, 1.0)}));
-    const BuildPlan plan = makeBuildPlan(project, sampleAssetSource(), sampleMaterialSource());
-    const BuildPart* shell = partOfKind(plan, "shell");
-    const BuildPart* floor = partOfKind(plan, "shell_floor");
-    REQUIRE(shell != nullptr);
-    REQUIRE(floor != nullptr);
-    CHECK(shell->object == "f1_sh1_Shell");
-    CHECK(floor->object == "f1_sh1_ShellFloor");
-    REQUIRE(shell->shell);
-    CHECK_FALSE(shell->shell->slotSet.outer.empty());
-    CHECK_FALSE(shell->shell->slotSet.inner.empty());
-    CHECK_FALSE(shell->shell->slotSet.edge.empty());
-    CHECK_FALSE(shell->shell->slotSet.frame.empty());
-    CHECK_FALSE(shell->shell->slotSet.glass.empty());
-    CHECK(shell->shell->slotSet.outer != shell->shell->slotSet.inner);
-    REQUIRE(floor->prisms.size() == 1);
-    CHECK(floor->prisms[0].top - floor->prisms[0].bottom == Approx(kShellFloorThickness));
-    CHECK_FALSE(floor->collision.empty());
-    for (const BuildProblem& p : plan.problems) CHECK(p.code.rfind("shell_", 0) != 0);
-
-    const Json job = makeBuildJob(project, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    const Json& parts = job["params"]["floors"][0]["parts"];
-    bool found = false;
-    for (const Json& part : parts) {
-        if (part["plynth_kind"] != "shell") continue;
-        found = true;
-        CHECK(part["shell"]["type"] == "dome");
-        CHECK(part["shell"]["openings"].size() == 2);
-        CHECK(part["shell"]["slots"].contains("glass"));
-        CHECK(part["prisms"].empty());
-    }
-    CHECK(found);
-    const std::string problem = schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump()));
-    INFO(problem);
-    CHECK(problem.empty());
-}
 
 TEST_CASE("a shell with a door only has no glass slot", "[shells][parts]")
 {

@@ -10,7 +10,6 @@
 #include <plynth/core/Build.h>
 #include <plynth/core/BuildGeometry.h>
 #include <plynth/core/BuildJob.h>
-#include <plynth/core/BuildPreview.h>
 #include <plynth/core/Roofs.h>
 #include <plynth/core/native/NativeBuild.h>
 
@@ -403,13 +402,11 @@ void PreviewView::buildingBounds(const plynth::Plan& plan, QVector3D* low, QVect
     *high = QVector3D(maxX + kBoundsPad, top, maxZ + kBoundsPad);
 }
 
-// Loads building.fbx of the project, or shows the empty state.
+// Loads building.glb of the project, or shows the empty state.
 void PreviewView::setProject(const std::filesystem::path& folder, const plynth::Plan& plan)
 {
-    fbx_.clear();
     glb_.clear();
     if (!folder.empty()) {
-        fbx_ = folder / std::string(plynth::kBuildFolderName) / std::string(plynth::kBuildFbxFileName);
         glb_ = folder / std::string(plynth::kBuildFolderName) / std::string(plynth::kBuildGlbFileName);
     }
     loadFile(plan);
@@ -421,28 +418,7 @@ void PreviewView::reload(const plynth::Plan& plan)
     loadFile(plan);
 }
 
-// Reads the preview parts of the build that holds this fbx.
-QList<ModelView::Part> PreviewView::readParts(const std::filesystem::path& fbx, const std::vector<std::string>& floorIds)
-{
-    QList<ModelView::Part> list;
-    const plynth::PreviewPartsRead read = plynth::readPreviewParts(fbx.parent_path());
-    if (!read.status.ok())
-        return list;
-    for (const plynth::PreviewPart& part : read.parts) {
-        const auto it = std::find(floorIds.begin(), floorIds.end(), part.floor);
-        if (it == floorIds.end())
-            continue;
-        ModelView::Part out;
-        out.file = QUrl::fromLocalFile(QString::fromStdWString(part.file.wstring()));
-        out.floorIndex = static_cast<int>(it - floorIds.begin());
-        out.roof = part.kind == plynth::PreviewPartKind::Roof;
-        out.slab = part.kind == plynth::PreviewPartKind::Slab;
-        list.append(out);
-    }
-    return list;
-}
-
-// Gives the scene the parts (or building.fbx without parts) and the bounds of the plan, or the empty state
+// Gives the scene the building and the bounds of the plan, or the empty state
 // when the file is missing.
 void PreviewView::loadFile(const plynth::Plan& plan)
 {
@@ -453,8 +429,7 @@ void PreviewView::loadFile(const plynth::Plan& plan)
     delete reader_;
     reader_ = nullptr;
     std::error_code ignored;
-    const bool nativeFile = engine_ == plynth::BuildEngine::Native && !glb_.empty() && std::filesystem::exists(glb_, ignored);
-    if (!nativeFile && (fbx_.empty() || !std::filesystem::exists(fbx_, ignored))) {
+    if (glb_.empty() || !std::filesystem::exists(glb_, ignored)) {
         scene_->clearModel(tr("Build the plan to see it in 3D. (Ctrl+B)"));
         buildButton_->show();
         placeButtons();
@@ -474,10 +449,7 @@ void PreviewView::loadFile(const plynth::Plan& plan)
     }
     if (scene_->modelFile().isEmpty())
         scene_->clearModel(QString());
-    if (nativeFile)
-        loadNative();
-    else
-        loadFbx();
+    loadNative();
 }
 
 // Reads the native building on a worker (the GLB, the instance batches, the view levels and the display textures),
@@ -508,19 +480,12 @@ void PreviewView::loadNative()
     });
 }
 
-// Gives the scene the finished view scene. A building that cannot be read falls back to the FBX when there is one.
+// Gives the scene the finished view scene.
 void PreviewView::nativeRead(const std::shared_ptr<plynth::ViewSceneLoad>& view)
 {
     if (scene_ == nullptr)
         return;
     if (!view->status.ok()) {
-        std::error_code ignored;
-        if (!fbx_.empty() && std::filesystem::exists(fbx_, ignored)) {
-            reader_->deleteLater();
-            reader_ = nullptr;
-            loadFbx();
-            return;
-        }
         scene_->clearModel(tr("The 3D preview could not be read. %1").arg(QString::fromStdString(view->status.message)));
         endLoadSteps();
         return;
@@ -542,83 +507,6 @@ void PreviewView::updateWarning()
     warningText_->setText(text);
     warning_->setVisible(!text.isEmpty());
     placeButtons();
-}
-
-// Reads the FBX parts of the build on a worker, then lets the scene load them one at a time.
-void PreviewView::loadFbx()
-{
-    scene_->setLoadingText(tr("Reading the 3D preview"));
-    showLoadStep(tr("Reading files"), 1, 0);
-    // The files are read once on a worker, so the disk wait is off the window's thread and the scene then finds
-    // them in the system's file cache. The scene still loads each part on the window's thread, one at a time.
-    const std::filesystem::path fbx = fbx_;
-    const std::vector<std::string> floorIds = floorIds_;
-    auto parts = std::make_shared<QList<ModelView::Part>>();
-    // Reading ahead writes nothing, so a close does not wait for it.
-    reader_ = new BackgroundTask(nullptr, tr("Read the 3D preview"), this);
-    connect(reader_, &BackgroundTask::progress, this, [this](const QString& text, int percent) {
-        if (scene_ != nullptr)
-            scene_->setLoadingText(text);
-        showLoadStep(text, 1, percent);
-    });
-    connect(reader_, &BackgroundTask::finished, this, [this, parts](const QVariant&, bool cancelled) {
-        if (!cancelled)
-            partsRead(*parts);
-    });
-    reader_->start([fbx, floorIds, parts](std::stop_token stop, const std::function<void(const QString&, int)>& progress) {
-        QList<ModelView::Part> found = readParts(fbx, floorIds);
-        if (found.isEmpty())
-            found.append(ModelView::Part{QUrl::fromLocalFile(QString::fromStdWString(fbx.wstring())), 0, false});
-        *parts = found;
-        std::set<std::filesystem::path> files;
-        for (const ModelView::Part& part : found)
-            files.insert(std::filesystem::path(part.file.toLocalFile().toStdWString()));
-        const std::filesystem::path buildFolder = fbx.parent_path();
-        const plynth::BuiltMaterialsRead materials = plynth::readBuiltMaterials(buildFolder.parent_path());
-        if (materials.status.ok()) {
-            for (const plynth::BuiltMaterial& m : materials.materials)
-                for (const std::filesystem::path& map : {m.baseColor, m.normal, m.roughness, m.metallic, m.opacity, m.occlusion})
-                    if (!map.empty())
-                        files.insert(map);
-        }
-        qint64 total = 0;
-        for (const std::filesystem::path& file : files)
-            total += QFileInfo(QString::fromStdWString(file.wstring())).size();
-        const QLocale locale;
-        qint64 done = 0;
-        QByteArray chunk;
-        for (const std::filesystem::path& file : files) {
-            QFile in(QString::fromStdWString(file.wstring()));
-            if (!in.open(QIODevice::ReadOnly))
-                continue;
-            while (!in.atEnd()) {
-                if (stop.stop_requested())
-                    return QVariant(false);
-                chunk = in.read(kReadChunk);
-                if (chunk.isEmpty())
-                    break;
-                done += chunk.size();
-                const int percent = total > 0 ? static_cast<int>(done * 100 / total) : -1;
-                progress(tr("Reading files, %1 of %2")
-                             .arg(locale.formattedDataSize(done), locale.formattedDataSize(total)),
-                         percent);
-            }
-        }
-        return QVariant(true);
-    });
-}
-
-// Gives the scene the parts once their files have been read.
-void PreviewView::partsRead(const QList<ModelView::Part>& parts)
-{
-    if (scene_ == nullptr)
-        return;
-    scene_->setLoadingText(tr("Loading 3D preview"));
-    scene_->setParts(parts, low_, high_);
-    applyFilter();
-    // A scene that could not start loading never reports the end of the load.
-    if (scene_->state() != ModelView::State::Loading)
-        endLoadSteps();
 }
 
 // Passes the roof and cut choices to the scene with the bounds that frame what stays.

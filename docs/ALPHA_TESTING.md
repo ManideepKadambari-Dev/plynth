@@ -34,7 +34,7 @@ Fill in the [alpha feedback form](https://github.com/ManideepKadambari-Dev/plynt
 - What would make you use Plynth in a real project?
 - One thing you would remove, and one thing you would add.
 
-If a build or export failed, attach the log. Plynth names the log file in the error. Builds write `build\blender.log` in the project folder, exports write a `blender.log` under `build\export_work`, and sends to Unreal write `build\links\unreal\editor.log`.
+If a build or export failed, attach the log. Plynth names the log file in the error. The build and the export put their problems in `build\build.json` and `export\export_report.json`, and sends to Unreal write `build\links\unreal\editor.log`. An import that uses Blender writes a `blender.log` next to its work.
 
 Your plan image and project stay on your PC. Plynth has no analytics and sends no crash reports, so we only learn about a problem when you tell us. The one request it makes by itself is the update check at start. See [Privacy](PRIVACY.md).
 

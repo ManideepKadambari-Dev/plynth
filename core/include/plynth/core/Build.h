@@ -9,7 +9,6 @@
 #include "Status.h"
 #include "catalog/AssetCatalog.h"
 #include "catalog/MaterialCatalog.h"
-#include "native/BuildEngine.h"
 
 #include <nlohmann/json.hpp>
 
@@ -30,22 +29,14 @@ using Json = nlohmann::ordered_json;
 
 // Building a project (DESIGN.md section 7.13): one call that the app's Build button and "plynth build" both
 // use. It writes into the project's build/ folder (DESIGN.md section 5), which can always be deleted:
-//   build/building.blend   the Blender file, a normal file the user can open and edit
-//   build/building.fbx     what the 3D preview loads
-//   build/materials.json   which image goes into which channel of each built material, for the 3D preview
-//   build/textures/        constant images of the neutral looks
-//   build/preview_textures/ copies of large images scaled to kPreviewTextureSize, used by building.fbx only
+//   build/building.glb     the whole building, what the 3D view loads and what the export reads
 //   build/build.json       the report of the last build, schema/build-report.schema.json
 //   build/built-plan.json  the plan and fingerprint of the last successful build, for the export checks
-//   build/job.json, build/result.json, build/blender.log   the last job, its result and Blender's output
-//   build/build.lock       while a build or an export runs (an export reads building.blend, so the two never
+//   build/build.lock       while a build or an export runs (an export reads building.glb, so the two never
 //                          run at the same time)
 //   build/progress.json    while a build or an export runs, how far it has come (JobProgress.h)
-//   build/export_work/     the job, result and Blender log of the last export (Export.h)
-// Nothing in the project's plan or settings is changed.
-//
-// Generators: a build reads the library's generators and always runs with factory startup. No Blender
-// add-on is used.
+// Nothing in the project's plan or settings is changed. The build runs inside Plynth and needs no Blender, except
+// to convert a library asset that is a .blend file, once.
 
 inline constexpr std::string_view kBuildReportFileName = "build.json";
 inline constexpr std::string_view kBuiltPlanFileName = "built-plan.json";
@@ -86,23 +77,13 @@ struct BuildRequest {
     std::filesystem::path projectFolder;  // must exist; the plan is taken from project, not from the folder
     Project project;                      // the app passes what it has in memory, saved or not
     std::optional<LibraryPaths> library;  // empty: no library, items are left out (no_library)
-    BlenderInstall blender;               // a usable install from chooseBlender
-    BlenderRunOptions run{true, kBuildTimeout, {}};
+    BlenderInstall blender;               // only for converting a library asset saved as .blend; empty is fine
     BuildSettings settings;
-    // True builds everything, even when only some floors changed ("plynth build --full", the app's "Build
-    // everything"). False lets runBuild rebuild only the changed floors when it can do so safely (BuildPartial.h).
-    bool full = false;
-    // Issue 170. True: a build whose prints, settings and input files equal the last build's keeps it (no Blender
-    // run), and the worker reuses cached step results in build/cache/. False ("plynth build --no-reuse", the app's
-    // "Build everything from scratch") makes everything again and writes no cache.
-    bool reuse = true;
-    // 0.7.0: which engine builds. Native runs runNativeBuild (native/NativeBuild.h) and needs no Blender.
-    BuildEngine engine = kDefaultBuildEngine;
 };
 
 enum class BuildStage {
     Preparing, // "preparing": checks, the build plan and the job
-    Blender,   // "blender": the worker runs; step, index and count come from it
+    Building,  // "building": the steps run; step, index and count come from them
     Finishing, // "finishing": reading the result and writing build.json
     Done,      // "done"
 };
@@ -124,39 +105,25 @@ struct BuildReport {
     std::string jobId;             // "build-3f9a07c1"
     SessionTime startedAt{};
     long long elapsedMs = 0;
-    std::string blenderVersion;
     std::string planFingerprint;
-    std::filesystem::path blendFile; // absolute; empty when the build failed
-    std::filesystem::path fbxFile;   // absolute; empty when the build failed or none was asked for
-    std::filesystem::path materialsFile; // build/materials.json, absolute; empty when fbxFile is
-    std::filesystem::path logFile;   // build/blender.log, once Blender ran
-    // 0.7.0: the engine that made it ("engine", written only when native) and, for native, build/building.glb
-    // ("outputs.glb_file"). A native build has no blendFile, fbxFile, materialsFile or logFile.
-    BuildEngine engine = BuildEngine::Blender;
-    std::filesystem::path glbFile;
+    std::filesystem::path glbFile;   // build/building.glb, absolute; empty when the build failed
     long long objects = 0;
     long long triangles = 0;
     BuildCounts counts;
-    std::vector<BuildStepTime> steps; // "check" from core first, then the worker's steps in order
-    // Core's problems (makeBuildPlan), then the worker's, each list in its own order.
+    std::vector<BuildStepTime> steps; // "check" from core first, then the steps in order
+    // Core's problems (makeBuildPlan), then the steps', each list in its own order.
     std::vector<BuildProblem> problems;
-    // The floors this build made again while it kept the others from the last build, in job order. Empty for a
-    // build of everything, which says why in fullBuildReason (empty when the report was read from a file).
-    std::vector<std::string> rebuiltFloors;
-    std::string fullBuildReason;
-    // Issue 170.
-    bool kept = false;      // nothing changed, the last build was kept; build.json "kept", written only when true
-    int reusedResults = 0;  // cached step results the worker used; "reused_results", written only when above 0
-
     int errorCount() const;
     int warningCount() const;
 };
 
 // Builds a project: checkBuildable, takes build/build.lock (InUse while another build holds a lock that is
-// younger than kBuildTimeout and whose process still runs; a stale lock is taken over), makeBuildPlan with
-// the library's catalogs and generators, makeBuildJob, runBlenderJob in build/, readBuildResult, then writes build/build.json
-// and removes the lock, also after a failure. A report is written for every build that got past the lock,
-// failed or not. Blocks; the app runs it on a worker thread and passes stop for its Cancel button.
+// younger than kBuildTimeout and whose process still runs; a stale lock is taken over), makeBuildPlan with the
+// library's catalogs, the native steps (native/NativeBuild.h) and build/building.glb (GlbWriter.h, textures not
+// embedded, written through a temporary file and a rename), then build/build.json, and removes the lock, also after
+// a failure. steps holds "check" from core first, then each native step, then "write_glb". A report is written for
+// every build that got past the lock, failed or not. Blocks; the app runs it on a worker thread and passes stop for
+// its Cancel button.
 BuildReport runBuild(const BuildRequest& request, const std::function<void(const BuildProgress&)>& onProgress = {},
                      std::stop_token stop = {});
 
@@ -193,11 +160,6 @@ enum class AlphaMode {
     Opaque, // "opaque"
     Blend,  // "blend": the opacity map is used
 };
-
-// Issue 174. The build cache shared by every project of a library, under its root: the build job's cache
-// "library_folder" (schema/blender-job.schema.json), written with the cache object when a library is set. It sits
-// beside the library export cache, is deleted with it, and is never packed or listed.
-inline constexpr std::string_view kLibraryBuildCacheFolder = "cache/build";
 
 struct BuiltMaterial {
     std::string name;                 // the Blender and FBX material name: the slot name, for example "Living_Floor"

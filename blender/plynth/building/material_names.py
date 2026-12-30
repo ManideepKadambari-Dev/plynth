@@ -1,8 +1,7 @@
 import re
 
 # The rules that match an asset's materials to the library's list by name (issue 284), in plain Python with no
-# Blender, so they are tested on their own (tests/plain/test_material_names.py). building/assets.py and
-# tasks/export_library.py apply them. An asset's material is known by its name in the asset's own blend file, number
+# Blender, so they are tested on their own (tests/plain/test_material_names.py). building/assets.py applies them. An asset's material is known by its name in the asset's own blend file, number
 # suffix and all: X and X.001 are two materials with maps of their own.
 
 NUMBER = re.compile(r"\.\d{3}$")

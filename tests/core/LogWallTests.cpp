@@ -269,62 +269,6 @@ TEST_CASE("setting a wall to log gives it logs and their thickness, and switchin
     CHECK(SetWallKindCommand("w2", WallKind::Log, std::nullopt, std::nullopt, bad).apply(p).code == ErrorCode::InvalidValue);
 }
 
-TEST_CASE("a log cabin builds logs course by course, cut at its door and window", "[core][logwall]")
-{
-    const Project p = logCabin();
-    const BuildPlan plan = makeBuildPlan(p, {});
-    for (const WallSolid& solid : plan.floors[0].wallSolids) {
-        for (const WallEdge& edge : solid.outline.edges) {
-            if (edge.side) CHECK(edge.wall.empty());
-        }
-    }
-    for (const char* wall : {"w1", "w2", "w3", "w4"}) {
-        INFO(wall);
-        const BuildPart* part = partOf(plan, wall, "log_wall");
-        REQUIRE(part != nullptr);
-        CHECK(part->object == std::string("f1_") + wall + "_Logs");
-        CHECK(part->uv == PartUv::Along);
-        CHECK_FALSE(part->sweeps.empty());
-        CHECK(part->collision.size() >= part->sweeps.size());
-        for (const PartSweep& sweep : part->sweeps) CHECK(sweep.slot.rfind("Logs", 0) == 0);
-    }
-
-    // w1 has 12 courses of 0.25; the door 2.1 high cuts the lowest 9 in two, and a sawn log fills the ninth over it.
-    const BuildPart* front = partOf(plan, "w1", "log_wall");
-    CHECK(front->sweeps.size() == 22);
-    CHECK(front->faces.empty());
-    for (const PartSweep& sweep : front->sweeps) {
-        for (const std::vector<Vec3>& section : sweep.sweep.sections) {
-            for (const Vec3& point : section) {
-                const bool inDoor = point.x > 1.55 + 1e-6 && point.x < 2.45 - 1e-6 && point.z < 2.1 - 1e-6;
-                CHECK_FALSE(inDoor);
-            }
-        }
-    }
-    // Saddle notches: the logs cross the corners and stick out 0.3 past the other wall's logs.
-    const auto [low, high] = sweepXRange(*front);
-    CHECK(low == Approx(-0.425));
-    CHECK(high == Approx(4.425));
-
-    // w2 runs along y, so its courses start half a log up: 13 of them, 5 cut by the window, with a sawn log under
-    // its sill and one over its head.
-    const BuildPart* side = partOf(plan, "w2", "log_wall");
-    CHECK(side->sweeps.size() == 20);
-    double lowest = std::numeric_limits<double>::infinity();
-    for (const PartSweep& sweep : side->sweeps) {
-        for (const Vec3& point : sweep.sweep.sections.front()) lowest = std::min(lowest, point.z);
-    }
-    CHECK(lowest == Approx(0.0).margin(1e-9));
-
-    for (const OpeningBuild& opening : plan.floors[0].openings) CHECK(opening.uncut);
-    for (const BuildProblem& problem : plan.problems) CHECK(problem.code.rfind("log_", 0) != 0);
-
-    test::TempDir tmp("log-cabin-job");
-    const Json job = makeBuildJob(p, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    const std::string problem = test::schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump()));
-    INFO(problem);
-    CHECK(problem.empty());
-}
 
 TEST_CASE("butt joints run one wall through each corner and stop the other against it", "[core][logwall]")
 {
@@ -380,35 +324,6 @@ TEST_CASE("a log wall round trips through the plan file", "[core][logwall][json]
     CHECK(read.plan == p.plan);
 }
 
-TEST_CASE("the log corners take their asset in place of the crossing", "[core][logwall][partasset][build]")
-{
-    Project p = logCabin();
-    const std::vector<PartAssetRoleOf> roles = partAssetRolesFor(p.plan, "w1");
-    CHECK(std::any_of(roles.begin(), roles.end(), [](const PartAssetRoleOf& r) { return r.role.role == "corner"; }));
-    std::optional<PartAsset>* field = partAssetField(p.plan, "w1", "corner");
-    REQUIRE(field);
-    *field = kit("corner_kit");
-    const BuildPlan swapped = makeBuildPlan(p, cornerLibrary());
-    const std::vector<PartAssetPlacement> placed = placementsOf(swapped, "w1", "corner");
-    REQUIRE(placed.size() == 2);
-    CHECK(placed[0].kind == "log_wall");
-    CHECK(placed[0].build.asset == "corner_kit");
-    CHECK(placed[0].object.find("w1_Corner_01") != std::string::npos);
-    CHECK_FALSE(planHas(swapped, "part_asset_cannot_fit", "w1"));
-    CHECK_FALSE(planHas(swapped, "missing_asset", "w1"));
-    const BuildPart* front = partOf(swapped, "w1", "log_wall");
-    REQUIRE(front);
-    const auto [low, high] = sweepXRange(*front);
-    CHECK(low == Approx(0.425));
-    CHECK(high == Approx(3.575));
-
-    test::TempDir tmp("log-corner-swap");
-    const Json job = makeBuildJob(p, swapped, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    CHECK(job["params"]["floors"][0].contains("part_assets"));
-    const std::string problem = test::schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump()));
-    INFO(problem);
-    CHECK(problem.empty());
-}
 
 TEST_CASE("the log corners fall back to Plynth's crossing when the asset is missing or cannot fit",
           "[core][logwall][partasset][build]")

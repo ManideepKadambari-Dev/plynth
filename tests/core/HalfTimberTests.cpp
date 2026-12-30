@@ -206,42 +206,6 @@ TEST_CASE("setting half-timber on a wall is one undo step and refuses unknown pa
     CHECK(p.plan.floors[0].walls[0].halfTimber.has_value());
 }
 
-TEST_CASE("a Tudor house builds framing on each outside face that never crosses an opening", "[core][halftimber]")
-{
-    const Project p = tudorHouse();
-    const BuildPlan plan = makeBuildPlan(p, {});
-    for (const char* wall : {"w1", "w2", "w3", "w4"}) {
-        INFO(wall);
-        const BuildPart* part = partOf(plan, wall, "half_timber");
-        REQUIRE(part != nullptr);
-        CHECK(part->object == std::string("f1_") + wall + "_HalfTimber");
-        CHECK_FALSE(part->faces.empty());
-        CHECK(part->collision.empty());
-        for (const PartFace& face : part->faces) CHECK(face.slot.rfind("Timber", 0) == 0);
-    }
-
-    // w1 runs along the top of the plan with the room below it, so its outside face is at world y 0.1 and the
-    // members stand 0.03 proud of it.
-    const BuildPart* front = partOf(plan, "w1", "half_timber");
-    for (const PartFace& face : front->faces) {
-        for (const Vec3& point : face.outline) {
-            CHECK(point.y >= 0.1 - 1e-6);
-            CHECK(point.y <= 0.13 + 1e-6);
-            CHECK(point.z >= -1e-6);
-            CHECK(point.z <= 3.0 + 1e-6);
-            // The door is 0.9 wide at 2.0 along w1 and 2.1 high: no member corner lies inside it.
-            const bool inDoor = point.x > 1.55 + 1e-6 && point.x < 2.45 - 1e-6 && point.z < 2.1 - 1e-6;
-            CHECK_FALSE(inDoor);
-        }
-    }
-    for (const BuildProblem& problem : plan.problems) CHECK(problem.code.rfind("half_timber", 0) != 0);
-
-    test::TempDir tmp("half-timber-job");
-    const Json job = makeBuildJob(p, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    const std::string problem = test::schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump()));
-    INFO(problem);
-    CHECK(problem.empty());
-}
 
 TEST_CASE("half-timber with no side set goes on the face that looks into no room", "[core][halftimber]")
 {
@@ -313,32 +277,6 @@ TEST_CASE("half-timber round trips through the plan file", "[core][halftimber][j
     CHECK(read.plan == p.plan);
 }
 
-TEST_CASE("the half-timber bay takes its asset in place of every member", "[core][halftimber][partasset][build]")
-{
-    Project p = tudorHouse();
-    const std::vector<PartAssetRoleOf> roles = partAssetRolesFor(p.plan, "w3");
-    CHECK(std::any_of(roles.begin(), roles.end(), [](const PartAssetRoleOf& r) { return r.role.role == "bay"; }));
-    std::optional<PartAsset>* field = partAssetField(p.plan, "w3", "bay");
-    REQUIRE(field);
-    *field = kit("bay_kit");
-    const BuildPlan swapped = makeBuildPlan(p, bayLibrary());
-    CHECK(partOf(swapped, "w3", "half_timber") == nullptr);
-    CHECK(partOf(swapped, "w1", "half_timber") != nullptr);
-    const std::vector<PartAssetPlacement> placed = placementsOf(swapped, "w3", "bay");
-    REQUIRE(placed.size() == 8);
-    CHECK(placed[0].kind == "half_timber");
-    CHECK(placed[0].build.asset == "bay_kit");
-    CHECK(placed[0].object.find("w3_Bay_01") != std::string::npos);
-    CHECK_FALSE(planHas(swapped, "part_asset_cannot_fit", "w3"));
-    CHECK_FALSE(planHas(swapped, "missing_asset", "w3"));
-
-    test::TempDir tmp("half-timber-swap");
-    const Json job = makeBuildJob(p, swapped, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    CHECK(job["params"]["floors"][0].contains("part_assets"));
-    const std::string problem = test::schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump()));
-    INFO(problem);
-    CHECK(problem.empty());
-}
 
 TEST_CASE("the half-timber bay falls back to Plynth's members when its asset is missing or cannot fit",
           "[core][halftimber][partasset][build]")

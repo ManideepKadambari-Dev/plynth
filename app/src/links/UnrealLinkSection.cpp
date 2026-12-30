@@ -1070,7 +1070,7 @@ void UnrealLinkSection::addLastSend()
     }
     if (r.timing) {
         const plynth::EngineLinkReport::Timing& tm = *r.timing;
-        const QString worker = tm.workerMs > 0 ? tr(" (Blender %1 s)").arg(tm.workerMs / 1000.0, 0, 'f', 1) : tr(" (kept)");
+        const QString worker = tm.workerMs > 0 ? tr(" (export %1 s)").arg(tm.workerMs / 1000.0, 0, 'f', 1) : tr(" (kept)");
         addRow(grid, tr("Time"),
                tr("Export %1 s%2, Unreal import %3 s, whole send %4 s")
                    .arg(tm.exportMs / 1000.0, 0, 'f', 1)

@@ -116,7 +116,7 @@ E and F work when the canvas or the wall view has focus. F does something only w
 
 | Shortcut | Action |
 |---|---|
-| Ctrl+B | Build the building with the build engine you chose (Blender or Native preview) |
+| Ctrl+B | Build the building |
 | Ctrl+Alt+B | Check build: list the problems a build would have, without running Blender (Build > Check build) |
 | Ctrl+E | Export the last build as a plain GLB and its report (Build > Export) |
 | Ctrl+Shift+E | Check the export: run the quality checks and write no file (Build > Check export) |

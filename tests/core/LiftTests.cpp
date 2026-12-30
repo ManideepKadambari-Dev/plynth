@@ -249,13 +249,3 @@ TEST_CASE("lift commands change the kind and undo", "[core][lift][commands]")
     CHECK(SetStairCoreCommand(values.id, values).apply(p).code == ErrorCode::InvalidValue);
 }
 
-TEST_CASE("the build job of a lift fits the job schema", "[core][lift][json]")
-{
-    const Project p = withLift();
-    const BuildPlan plan = makeBuildPlan(p, BuildAssetSource{});
-    TempDir tmp("lift-job");
-    const Json job = makeBuildJob(p, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    const std::string problem = schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump()));
-    INFO(problem);
-    CHECK(problem.empty());
-}

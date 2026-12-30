@@ -75,35 +75,6 @@ TEST_CASE("an opening is built with a large fill only when it fits its type", "[
     CHECK(checkOpeningFill(std::string("shop_front"), OpeningType::Door).code == ErrorCode::InvalidValue);
 }
 
-TEST_CASE("a large fill can be set on an opening with undo and goes into the job", "[commands][fill]")
-{
-    Project p = squareProjectWithWalls();
-    Opening door = doorOn("w1", 2.0);
-    door.id = "o1";
-    Opening window = shopWindow();
-    p.plan.floors[0].openings = {door, window};
-    const Project before = p;
-
-    SetOpeningFillCommand set("o1", std::string("roller_shutter"));
-    requireOk(set.apply(p));
-    SetOpeningFillCommand shop("o2", std::string("shop_front"));
-    requireOk(shop.apply(p));
-    requirePlanValid(p.plan);
-    CHECK(p.plan.floors[0].openings[0].fill == std::optional<std::string>("roller_shutter"));
-
-    const BuildPlan plan = makeBuildPlan(p, sampleAssetSource(), sampleMaterialSource());
-    CHECK(std::none_of(plan.problems.begin(), plan.problems.end(), [](const BuildProblem& b) { return b.code == "fill_unknown"; }));
-    TempDir tmp("large-fills");
-    const Json job = makeBuildJob(p, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    const Json& openings = job["params"]["floors"][0]["openings"];
-    CHECK(openings[0]["fill"] == "roller_shutter");
-    CHECK(openings[1]["fill"] == "shop_front");
-    CHECK(schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump())).empty());
-
-    shop.undo(p);
-    set.undo(p);
-    CHECK(p == before);
-}
 
 TEST_CASE("a large fill on the wrong type is reported and the opening gets its own fill", "[core][fill]")
 {

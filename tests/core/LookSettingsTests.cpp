@@ -47,15 +47,6 @@ Status checkWeathering(Change change)
     return checkLookSettings(look, "/look");
 }
 
-// The build job of a small square project with the given look.
-Json jobWithLook(const LookSettings& look, const std::string& tag)
-{
-    Project p = test::squareProjectWithWalls();
-    p.settings.look = look;
-    const BuildPlan plan = makeBuildPlan(p, {});
-    test::TempDir tmp(tag);
-    return makeBuildJob(p, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-}
 
 }
 
@@ -182,39 +173,4 @@ TEST_CASE("project.json keeps every look field, the seed included, and fits the 
     CHECK_FALSE(settingsFromJson(badAmount).status.ok());
 }
 
-TEST_CASE("the build job has no look for the defaults or tiling breakup alone", "[core][look][build][json]")
-{
-    const Json none = jobWithLook(LookSettings{}, "look-none");
-    CHECK_FALSE(none["params"].contains("look"));
-    LookSettings breakup;
-    breakup.tilingBreakup = true;
-    const Json job = jobWithLook(breakup, "look-none");
-    CHECK_FALSE(job["params"].contains("look"));
-    CHECK(job.dump() == none.dump());
-}
 
-TEST_CASE("the build job writes weathering with its seed, the bevel and weighted normals and fits the schema", "[core][look][build][json]")
-{
-    const Json job = jobWithLook(everyField(), "look-all");
-    const Json& look = job["params"]["look"];
-    CHECK(look["weathering"]["amount"] == 0.75);
-    CHECK(look["weathering"]["dirt_height"] == 1.2);
-    CHECK(look["weathering"]["streaks"] == false);
-    CHECK(look["weathering"]["edge_wear"] == false);
-    CHECK(look["weathering"]["seed"] == 1234);
-    CHECK(look["bevel"] == 0.02);
-    CHECK(look["weighted_normals"] == true);
-    CHECK_FALSE(look.contains("tiling_breakup"));
-    const std::string problem = test::schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump()));
-    INFO(problem);
-    CHECK(problem.empty());
-
-    LookSettings bevelOnly;
-    bevelOnly.bevel = 0.004;
-    const Json bevelJob = jobWithLook(bevelOnly, "look-bevel");
-    CHECK(bevelJob["params"]["look"]["weathering"].is_null());
-    CHECK(bevelJob["params"]["look"]["bevel"] == 0.004);
-    CHECK(bevelJob["params"]["look"]["weighted_normals"] == false);
-    // The build's own bevel setting stays as it is; Blender takes the look's width.
-    CHECK(bevelJob["params"]["settings"]["bevel_width"] == kBuildBevelWidth);
-}
