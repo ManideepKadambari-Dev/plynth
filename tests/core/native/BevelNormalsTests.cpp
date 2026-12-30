@@ -157,6 +157,7 @@ TEST_CASE("a slab rounds with the walls and keeps the edges a wall stands agains
 
     // With the project's own the free edges round too, but not the one over the wall.
     const NativeMesh own = bevelled(plan, {slab()}, 0.05)[0].mesh;
+    INFO(test::openEdges(own));
     CHECK(test::meshIsClosed(own));
     CHECK(hasPoint(own, 0.0, 3.0));
     CHECK_FALSE(hasPoint(own, 4.0, 3.0));

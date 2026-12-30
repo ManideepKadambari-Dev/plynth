@@ -8,6 +8,7 @@
 #include <cmath>
 #include <tuple>
 #include <map>
+#include <sstream>
 #include <set>
 #include <string>
 #include <vector>
@@ -61,6 +62,33 @@ inline bool meshIsClosed(const NativeMesh& mesh) {
         }
     }
     return true;
+}
+
+// The edges of a mesh that do not have two faces, one a line, for a failed check.
+inline std::string openEdges(const NativeMesh& mesh) {
+    std::map<std::tuple<long long, long long, long long>, int> ids;
+    std::vector<Float3> places;
+    auto id = [&](const Float3& p) {
+        const auto key = std::make_tuple(std::llround(p.x * 1e4), std::llround(p.y * 1e4), std::llround(p.z * 1e4));
+        const auto [at, fresh] = ids.emplace(key, static_cast<int>(ids.size()));
+        if (fresh) places.push_back(p);
+        return at->second;
+    };
+    std::map<std::pair<int, int>, int> edges;
+    for (std::size_t k = 0; k + 2 < mesh.indices.size(); k += 3) {
+        const int v[3] = {id(mesh.positions[mesh.indices[k]]), id(mesh.positions[mesh.indices[k + 1]]), id(mesh.positions[mesh.indices[k + 2]])};
+        for (int c = 0; c < 3; ++c) ++edges[{std::min(v[c], v[(c + 1) % 3]), std::max(v[c], v[(c + 1) % 3])}];
+    }
+    std::ostringstream text;
+    const auto say = [&](int i) { text << "(" << places[static_cast<std::size_t>(i)].x << " " << places[static_cast<std::size_t>(i)].y << " " << places[static_cast<std::size_t>(i)].z << ")"; };
+    for (const auto& [edge, n] : edges) {
+        if (n == 2) continue;
+        say(edge.first);
+        text << " to ";
+        say(edge.second);
+        text << " has " << n << "\n";
+    }
+    return text.str();
 }
 
 // Runs the Build phase step with an id on a context.

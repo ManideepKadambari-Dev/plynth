@@ -440,7 +440,9 @@ void splitOutline(const Outline& outline, Vec2 a, Vec2 b, Outline& right, Outlin
         const Vec2 other = outline[(i + 1) % outline.size()];
         const double here = sideOf(a, b, point);
         const double there = sideOf(a, b, other);
-        (here >= 0.0 ? left : right).push_back(point);
+        // A corner on the line belongs to both parts, or the right one would lose what lies behind it.
+        if (here >= 0.0) left.push_back(point);
+        if (here <= 0.0) right.push_back(point);
         if ((here > 0.0 && there < 0.0) || (here < 0.0 && there > 0.0)) {
             const double t = here / (here - there);
             const Vec2 cut{point.x + (other.x - point.x) * t, point.y + (other.y - point.y) * t};

@@ -840,6 +840,19 @@ bool bevelMesh(NativeMesh& mesh, const BevelParams& params, SlotLooks& looks, st
         while (ring.size() > 1 && same(ring.front(), ring.back())) {
             ring.pop_back();
         }
+        // Where two roundings end on the same curve beside a sharp edge, the ring runs out and back along it. Such a fold
+        // has nothing to fill, since the two roundings already meet there.
+        for (std::size_t k = 0; ring.size() >= 3 && k < ring.size();) {
+            const std::size_t n = ring.size();
+            if (!same(ring[(k + n - 1) % n], ring[(k + 1) % n])) {
+                ++k;
+                continue;
+            }
+            const std::size_t next = (k + 1) % n;
+            ring.erase(ring.begin() + static_cast<std::ptrdiff_t>(std::max(k, next)));
+            ring.erase(ring.begin() + static_cast<std::ptrdiff_t>(std::min(k, next)));
+            k = 0;
+        }
         if (ring.size() < 3) {
             continue;
         }

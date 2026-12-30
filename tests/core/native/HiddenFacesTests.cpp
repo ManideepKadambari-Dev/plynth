@@ -88,6 +88,14 @@ std::vector<std::pair<int, std::string>> hiddenOf(const NativeScene& scene, cons
 
 using Names = std::vector<std::pair<int, std::string>>;
 
+// The hidden faces in words, for a failed check.
+std::string inWords(const Names& names)
+{
+    std::string text;
+    for (const auto& [instance, face] : names) text += std::to_string(instance) + " " + face + ", ";
+    return text;
+}
+
 // A wall that ends inside another one: only that end is hidden.
 void addWallIntoWall(NativeScene& scene, const std::string& slot = "Solid")
 {
@@ -199,6 +207,7 @@ TEST_CASE("a narrow slot between two covers keeps the face under it", "[core][na
     box(scene, {0, 0, -0.2}, {4, 4, 0.0}, "slab");
     box(scene, {0, 0, 0.0}, {1.7, 4, 0.02}, "floor");
     box(scene, {1.8, 0, 0.0}, {4, 4, 0.02}, "floor");
+    INFO(inWords(hiddenOf(scene)));
     CHECK(hiddenOf(scene) == Names{{1, "bottom"}, {2, "bottom"}});
 
     NativeScene shut = emptyScene();
