@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <fstream>
+#include <set>
 
 using namespace plynth;
 using namespace plynth::test;

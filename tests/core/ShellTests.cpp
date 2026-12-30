@@ -18,6 +18,7 @@
 #include <numbers>
 #include <string>
 #include <vector>
+#include <set>
 
 using namespace plynth;
 using namespace plynth::test;

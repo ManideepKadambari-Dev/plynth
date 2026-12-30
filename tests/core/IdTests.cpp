@@ -25,6 +25,7 @@
 #include <stdexcept>
 #include <thread>
 #include <vector>
+#include <set>
 
 using namespace plynth;
 using namespace plynth::test;
