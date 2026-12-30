@@ -184,7 +184,10 @@ TEST_CASE("build writes progress lines in stage order on the progress stream", "
             stages.push_back(stage);
         }
         if (stage == "building") {
-            CHECK(line.at("index").get<int>() == lastIndex + 1);
+            // A long step may say more than once how far it is, so the index stays or goes up by one.
+            const int index = line.at("index").get<int>();
+            CHECK((index == lastIndex || index == lastIndex + 1));
+            CHECK(index >= 1);
             CHECK(line.at("count").get<int>() >= line.at("index").get<int>());
             CHECK_FALSE(line.at("step").get<std::string>().empty());
             lastIndex = line.at("index");
