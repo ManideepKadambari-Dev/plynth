@@ -28,7 +28,7 @@ namespace plynth {
 // Collision: the slab as convex pieces, and a hull for each convex piece of a roof covering.
 // Problems (object the canopy): canopy_outline_invalid (error: the outline crosses itself, or nothing is left of
 // it outside the building; it is left out), canopy_type_fallback (warning, as roof_type_fallback and
-// roof_type_unknown), canopy_unsupported (warning: no generator item, wall or deck lies under it within 0.3 m of
+// roof_type_unknown), canopy_unsupported (warning: no column, wall or deck lies under it within 0.3 m of
 // its outline; it is built anyway, a cantilever).
 //
 // Overhanging upper floors (issue 20): a floor whose footprint reaches past the floor below already gets a slab
@@ -51,9 +51,8 @@ inline constexpr double kCanopySupportReach = 0.3;
 // and refuses an outline that crosses itself. InvalidValue with a plain sentence.
 Status checkCanopy(const Canopy& canopy);
 
-// The posts that hold a canopy up: the generator items of its floor (columns, posts, brackets), then its floor's columns
-// (Columns.h), whose centre lies
-// inside the canopy's outline grown by kCanopySupportReach, in the floor's item order. The build reports
+// The posts that hold a canopy up: its floor's columns (Columns.h) whose centre lies inside the canopy's outline grown
+// by kCanopySupportReach, in the floor's order. Generator items are not built, so they hold nothing up. The build reports
 // canopy_unsupported when there are none and no wall or deck lies under it within the same reach. Empty for an
 // outline with fewer than three points.
 std::vector<Id> canopyPosts(const Floor& floor, const Canopy& canopy);

@@ -1618,7 +1618,7 @@ void PlanCanvas::paintCanopies(QPainter* painter)
     painter->restore();
 }
 
-// Paints the posts of every canopy as a ring with a cross over the item, then the canopy name in a chip. The
+// Paints the posts of every canopy as a ring with a cross over the column, then the canopy name in a chip. The
 // painter works in canvas pixels here.
 void PlanCanvas::paintCanopyMarks(QPainter* painter)
 {

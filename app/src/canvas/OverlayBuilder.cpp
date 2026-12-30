@@ -250,7 +250,9 @@ OverlayRoof makeOverlayRoof(const plynth::RoofArea& roof, double ppm)
     return out;
 }
 
-// Turns every canopy of the floor into its outline, label and tip in image pixels, with the posts that hold it up
+static OverlayColumn makeOverlayColumn(const plynth::Column& column, double ppm);
+
+// Turns every canopy of the floor into its outline, label and tip in image pixels, with the columns that hold it up
 // (canopyPosts) shown as its posts.
 void addOverlayCanopies(OverlayData& overlay, const plynth::Floor& floor, double ppm)
 {
@@ -276,14 +278,12 @@ void addOverlayCanopies(OverlayData& overlay, const plynth::Floor& floor, double
                         .arg(entry.id, roof)
                         .arg(canopy.height, 0, 'f', 2);
         for (const plynth::Id& postId : plynth::canopyPosts(floor, canopy)) {
-            const plynth::Item* found = plynth::findItem(floor, postId);
-            if (found == nullptr)
+            const plynth::Column* column = plynth::findColumn(floor, postId);
+            if (column == nullptr)
                 continue;
-            const plynth::Item& item = *found;
-            QPolygonF post;
-            for (const plynth::Vec2& corner : plynth::itemFootprint(item).corners)
-                post << QPointF(corner.x * ppm, corner.y * ppm);
-            entry.posts.append(post);
+            const QPolygonF post = makeOverlayColumn(*column, ppm).outline;
+            if (!post.isEmpty())
+                entry.posts.append(post);
         }
         overlay.canopies.append(entry);
     }
