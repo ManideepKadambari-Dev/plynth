@@ -8274,6 +8274,8 @@ Options: `<text>`, `--group <id>`, `--tag <tag>` (repeat to require several), `-
 
 The class says what a material is made of, not where it goes (groups say that). The names are `metal`, `wood`, `stone`, `brick`, `concrete`, `plaster`, `ceramic`, `glass`, `fabric`, `plastic`, `ground`, `light` and `other`. A material whose `info.json` has no class is shown with a class guessed from its tags, then its groups, then the words of its name, and the guess is saved the next time the material is saved. Change it with `materials set --class`.
 
+The materials file of an export has a class for each material. A library material has its own. A surface with no library material has the class of what it is: glass, door handles are metal, ground, paving is stone, light strips and bulbs are light, and everything else is `other`. A material that came with a library asset has the class the words of its own name give, and is `glass` when it has a transmission map, never by its name alone.
+
 ### materials list
 
 The same as `materials search` without the words. It takes the same filters.
