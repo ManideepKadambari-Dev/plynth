@@ -13,6 +13,7 @@
 #include <plynth/core/native/GlbReader.h>
 #include <plynth/core/native/LibraryGlb.h>
 #include <plynth/core/native/NativeBuild.h>
+#include <plynth/core/native/NativeOverlap.h>
 
 #include <algorithm>
 #include <chrono>
@@ -159,6 +160,10 @@ Answer libraryConvert(const RunContext& context, const ConvertOptions& options) 
 
 }
 
+struct OverlapsOptions {
+    std::string file;
+};
+
 std::vector<CommandSpec> nativeCommands() {
     CommandSpec convert;
     convert.words = {"library", "convert"};
@@ -177,7 +182,18 @@ std::vector<CommandSpec> nativeCommands() {
         return [options](const RunContext& context) { return libraryConvert(context, *options); };
     };
 
-    return {convert};
+    CommandSpec overlaps;
+    overlaps.words = {"overlaps"};
+    overlaps.description =
+        "Read a built building (a building.glb) and list the faces of different parts that lie in the same plane, face "
+        "the same way and cover the same ground. Those faces flicker through each other when drawn. Answers with the "
+        "totals, the area for each pair of part kinds and the largest pairs.";
+    overlaps.setup = [](CLI::App& sub) -> Handler {
+        auto options = std::make_shared<OverlapsOptions>();
+        sub.add_option("file", options->file, "The building.glb file.")->required()->type_name("file");
+        return [options](const RunContext& context) { return overlapsRun(context, *options); };
+    };
+    return {convert, overlaps};
 }
 
 }
