@@ -2,11 +2,15 @@
 #include "plynth/core/BuildGeometry.h"
 #include "plynth/core/BuildParts.h"
 #include "plynth/core/Collision.h"
+#include "plynth/core/Columns.h"
 #include "plynth/core/Decks.h"
+#include "plynth/core/Facade.h"
+#include "plynth/core/FacadeTrim.h"
 #include "plynth/core/Railings.h"
 #include "plynth/core/Site.h"
 #include "plynth/core/Stairs.h"
 #include "plynth/core/Storeys.h"
+#include "plynth/core/WallGeometry.h"
 
 #include "SiteSupport.h"
 #include "parts/FoundationBand.h"
@@ -146,6 +150,103 @@ CollisionPiece runBox(const RailingRun& run, double half, double top)
     box.bottom = run.start.z;
     box.top = run.start.z + top;
     return box;
+}
+
+// The convex hull of some world points, anticlockwise.
+std::vector<Vec2> hullOf(std::vector<Vec2> points)
+{
+    std::sort(points.begin(), points.end(), [](const Vec2& a, const Vec2& b) { return a.x < b.x || (a.x == b.x && a.y < b.y); });
+    points.erase(std::unique(points.begin(), points.end(),
+                             [](const Vec2& a, const Vec2& b) { return std::fabs(a.x - b.x) < 1e-9 && std::fabs(a.y - b.y) < 1e-9; }),
+                 points.end());
+    if (points.size() < 3) return {};
+    const auto cross = [](const Vec2& o, const Vec2& a, const Vec2& b) { return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x); };
+    std::vector<Vec2> hull(points.size() * 2);
+    std::size_t k = 0;
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        while (k >= 2 && cross(hull[k - 2], hull[k - 1], points[i]) <= 0.0) --k;
+        hull[k++] = points[i];
+    }
+    for (std::size_t i = points.size() - 1, low = k + 1; i > 0; --i) {
+        while (k >= low && cross(hull[k - 2], hull[k - 1], points[i - 1]) <= 0.0) --k;
+        hull[k++] = points[i - 1];
+    }
+    hull.resize(k - 1);
+    return hull;
+}
+
+// What the ground floor's cladding, bands and stairs cover on the plan where they reach down into a surface of up to
+// maxThickness: the outside strip of each cladding zone, the footprint of each stretch of a band and of each stair, so
+// a surface is cut back round them and does not run through them. Doorways are left open at floor level.
+Clipper2Lib::PathsD facadeStanding(const PartInput& input, const Floor& ground, double maxThickness)
+{
+    Clipper2Lib::PathsD out;
+    const FloorBuild* build = nullptr;
+    if (input.floors) {
+        for (const FloorBuild& candidate : *input.floors) {
+            if (candidate.id == ground.id) build = &candidate;
+        }
+    }
+    Clipper2Lib::PathsD doorways;
+    for (const Wall& wall : ground.walls) {
+        if (!isSolidWall(wall) || wall.cladding.empty()) continue;
+        const WallCurve curve = wallCurve(ground, wall);
+        if (!curve.valid || !(curve.length > 0.0)) continue;
+        for (const CladdingZone& zone : wall.cladding) {
+            if (zone.bottom > maxThickness + 1e-9 || zone.depth <= 0.0) continue;
+            const double side = zone.side == WallSide::Right ? 1.0 : -1.0;
+            const double from = std::clamp(zone.start, 0.0, curve.length);
+            const double to = std::clamp(zone.end, 0.0, curve.length);
+            if (to - from <= 1e-6) continue;
+            const int steps = curve.curved ? std::max(2, static_cast<int>(std::ceil((to - from) / 0.25))) : 1;
+            std::vector<Vec2> near;
+            std::vector<Vec2> far;
+            for (int i = 0; i <= steps; ++i) {
+                const double at = from + (to - from) * i / steps;
+                const Vec2 centre = pointAlong(curve, at);
+                const Vec2 right = rightOf(tangentAlong(curve, at));
+                near.push_back(planToWorld({centre.x + right.x * side * wall.thickness / 2.0, centre.y + right.y * side * wall.thickness / 2.0}));
+                const double out2 = wall.thickness / 2.0 + zone.depth;
+                far.push_back(planToWorld({centre.x + right.x * side * out2, centre.y + right.y * side * out2}));
+            }
+            std::vector<Vec2> ring = near;
+            ring.insert(ring.end(), far.rbegin(), far.rend());
+            out.push_back(leftPath(detail::withoutRepeats(ring)));
+            if (build) {
+                for (const OpeningBuild& opening : build->openings) {
+                    if (opening.wall == wall.id && opening.sill <= 1e-9) {
+                        doorways.push_back(parts::doorwayCut(opening, wall.thickness / 2.0 + zone.depth + parts::kDoorwayCutMargin));
+                    }
+                }
+            }
+        }
+    }
+    if (build) {
+        for (const StairBuild& stair : build->stairs) {
+            if (stair.hole.outline.size() >= 3) out.push_back(leftPath(detail::withoutRepeats(stair.hole.outline)));
+        }
+        for (const FacadeBand& band : ground.bands) {
+            for (const Sweep& sweep : bandBuild(ground, *build, band).sweeps) {
+                for (std::size_t i = 0; i + 1 < sweep.sections.size(); ++i) {
+                    std::vector<Vec2> points;
+                    double low = std::numeric_limits<double>::infinity();
+                    for (const std::size_t k : {i, i + 1}) {
+                        for (const Vec3& p : sweep.sections[k]) {
+                            points.push_back({p.x, p.y});
+                            low = std::min(low, p.z);
+                        }
+                    }
+                    if (low > maxThickness + 1e-9) continue;
+                    const std::vector<Vec2> hull = hullOf(points);
+                    if (hull.size() >= 3) out.push_back(leftPath(hull));
+                }
+            }
+        }
+    }
+    if (out.empty()) return out;
+    Clipper2Lib::PathsD united = clipped(Clipper2Lib::ClipType::Union, out, {});
+    if (!doorways.empty()) united = clipped(Clipper2Lib::ClipType::Difference, united, doorways);
+    return united;
 }
 
 // The ground floor's footprint shrunk by a little, as pieces, for telling whether a boundary crosses it.
@@ -324,7 +425,12 @@ public:
         }
 
         Clipper2Lib::PathsD surfaceOutlines;
-        surfaceParts(project, ground, footprint, standing, wallBands, out, surfaceOutlines);
+        double thickest = 0.0;
+        for (const SiteSurface& surface : plan.site.surfaces) thickest = std::max(thickest, surface.thickness);
+        Clipper2Lib::PathsD paved = standing;
+        const Clipper2Lib::PathsD facade = facadeStanding(input, ground, thickest);
+        paved.insert(paved.end(), facade.begin(), facade.end());
+        surfaceParts(project, ground, footprint, paved, wallBands, out, surfaceOutlines);
         const std::vector<RingPiece> inside = buildingInside(footprint);
         for (std::size_t i = 0; i < plan.site.boundaries.size(); ++i) {
             const SiteBoundary& boundary = plan.site.boundaries[i];

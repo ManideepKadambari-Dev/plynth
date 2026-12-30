@@ -1035,3 +1035,60 @@ TEST_CASE("siteProblems gives the build problems of one site element", "[site]")
     CHECK(siteProblems(plan, "w1").empty());
     CHECK(siteProblems(plan, "").empty());
 }
+
+namespace {
+
+// The area of every prism of every surface part of a built project.
+double surfacePrismArea(const BuildPlan& plan)
+{
+    double area = 0.0;
+    for (const BuildPart& part : plan.siteParts) {
+        if (part.kind == "site") area += prismArea(part);
+    }
+    return area;
+}
+
+// A building with one wide path round it, and what that path covers once a wall carries cladding on a side.
+double pavedAreaWithCladding(std::optional<WallSide> side)
+{
+    Project project = buildProject();
+    project.plan.site.surfaces = {surfaceOf("ss1", rectangle(-3.0, -8.0, 8.0, 3.0), SiteSurfaceKind::Paving, 0.1)};
+    if (side) {
+        CladdingZone zone;
+        zone.id = "cl1";
+        zone.side = *side;
+        zone.start = 0.0;
+        zone.end = 4.0;
+        zone.bottom = 0.0;
+        zone.top = 2.0;
+        project.plan.floors[0].walls[2].cladding = {zone};
+    }
+    return surfacePrismArea(makeBuildPlan(project, {}));
+}
+
+}
+
+TEST_CASE("paving is cut back round cladding that stands outside the wall", "[site][parts][cladding]")
+{
+    const double bare = pavedAreaWithCladding(std::nullopt);
+    const double left = bare - pavedAreaWithCladding(WallSide::Left);
+    const double right = bare - pavedAreaWithCladding(WallSide::Right);
+    CHECK(std::max(left, right) == Approx(4.0 * kDefaultCladdingDepth).margin(0.02));
+    CHECK(std::min(left, right) == Approx(0.0).margin(1e-6));
+}
+
+TEST_CASE("paving is cut back round a band that starts at the ground", "[site][parts][band]")
+{
+    Project project = buildProject();
+    project.plan.site.surfaces = {surfaceOf("ss1", rectangle(-3.0, -8.0, 8.0, 3.0), SiteSurfaceKind::Paving, 0.1)};
+    const double bare = surfacePrismArea(makeBuildPlan(project, {}));
+    FacadeBand band;
+    band.height = 0.0;
+    band.profileHeight = 0.2;
+    band.profileDepth = 0.1;
+    band.walls = {"w3"};
+    band.id = "b1";
+    project.plan.floors[0].bands = {band};
+    const double cut = bare - surfacePrismArea(makeBuildPlan(project, {}));
+    CHECK(cut == Approx(4.0 * 0.1).margin(0.05));
+}
