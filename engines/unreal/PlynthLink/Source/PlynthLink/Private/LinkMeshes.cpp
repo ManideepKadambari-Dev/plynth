@@ -653,7 +653,7 @@ void BuildLinkMeshes(const FLinkBundle& Bundle, const TSet<FString>& Wanted, TAr
 		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 	};
 
-	// Builds what is waiting, notes its memory, and releases memory first when the editor is running low.
+	// Builds what is waiting, notes its memory, then saves and unloads it, so the editor stays as small as one batch.
 	const auto Flush = [&]()
 	{
 		if (Batch.IsEmpty())
@@ -676,16 +676,8 @@ void BuildLinkMeshes(const FLinkBundle& Bundle, const TSet<FString>& Wanted, TAr
 		Report.Ms = static_cast<int32>((FPlatformTime::Seconds() - Start) * 1000.0);
 		Report.UsedAfter = After.UsedPhysical;
 		Report.PeakBytes = After.PeakUsedPhysical;
-		if (After.AvailablePhysical < kLinkFreeFloorBytes + 2ull * 1024 * 1024 * 1024)
-		{
-			Release();
-			Report.bReleased = true;
-		}
-		else
-		{
-			FLinkStepTimer Timer(Steps, TEXT("collect_garbage"));
-			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
-		}
+		Release();
+		Report.bReleased = true;
 		Batches.Add(Report);
 		Batch.Reset();
 		BatchEstimate = 0;
@@ -844,7 +836,7 @@ void BuildLinkMeshes(const FLinkBundle& Bundle, const TSet<FString>& Wanted, TAr
 		Next = End;
 	}
 	Flush();
-	if (!Unsaved.IsEmpty() && FPlatformMemory::GetStats().AvailablePhysical < kLinkFreeFloorBytes + 2ull * 1024 * 1024 * 1024)
+	if (!Unsaved.IsEmpty())
 	{
 		Release();
 	}

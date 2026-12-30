@@ -4,6 +4,7 @@
 #include "MaterialEditingLibrary.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Dom/JsonObject.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/Texture.h"
 #include "FileHelpers.h"
 #include "PackageTools.h"
@@ -12,6 +13,7 @@
 #include "UObject/Package.h"
 #include "UObject/ReferenceChainSearch.h"
 #include "UObject/UObjectGlobals.h"
+#include "UObject/UObjectIterator.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformMemory.h"
 #include "LinkBundle.h"
@@ -166,6 +168,49 @@ bool UPlynthLinkLibrary::WaitForMemory(int64 EstimateBytes)
 	}
 	// With everything released, a batch goes on below the floor too, as long as the PC can hold it.
 	return FPlatformMemory::GetStats().AvailablePhysical >= Need - kLinkFreeFloorBytes + kLinkAloneFloorBytes;
+}
+
+FString UPlynthLinkLibrary::ReleaseMemory(const FString& ContentFolder)
+{
+	const uint64 Before = FPlatformMemory::GetStats().UsedPhysical;
+	FinishCompiles();
+	const FString Root = ContentFolder.EndsWith(TEXT("/")) ? ContentFolder : ContentFolder + TEXT("/");
+	TArray<UPackage*> Packages;
+	for (TObjectIterator<UPackage> It; It; ++It)
+	{
+		UPackage* Package = *It;
+		if (!Package->GetName().StartsWith(Root) || Package->IsDirty() || Package->HasAnyPackageFlags(PKG_NewlyCreated))
+		{
+			continue;
+		}
+		// Meshes and textures hold nearly all of the memory. Blueprints, materials and levels are left alone.
+		const UObject* Asset = Package->FindAssetInPackage();
+		if (Asset && (Asset->IsA<UStaticMesh>() || Asset->IsA<UTexture>()))
+		{
+			Packages.Add(Package);
+		}
+	}
+	const int32 Loaded = Packages.Num();
+	TArray<FString> Names;
+	for (const UPackage* Package : Packages)
+	{
+		Names.Add(Package->GetName());
+	}
+	if (Loaded > 0)
+	{
+		// The engine gives the assets something still uses their flags back and keeps them.
+		FText Problem;
+		UPackageTools::UnloadPackages(Packages, Problem);
+	}
+	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+	int32 Left = 0;
+	for (const FString& Name : Names)
+	{
+		Left += FindPackage(nullptr, *Name) ? 1 : 0;
+	}
+	FMemory::Trim();
+	return FString::Printf(TEXT("Released memory after the send: %d meshes and textures were loaded, %d stay in use, %llu MB before and %llu MB after."),
+		Loaded, Left, Before / (1024 * 1024), FPlatformMemory::GetStats().UsedPhysical / (1024 * 1024));
 }
 
 FString UPlynthLinkLibrary::FinishTextureBatch(const TArray<FString>& PackagePaths)

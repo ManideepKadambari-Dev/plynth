@@ -36,6 +36,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Plynth Link")
 	static FString FinishTextureBatch(const TArray<FString>& PackagePaths);
 
+	// Ends a send: finishes the compiles, unloads every saved mesh and texture under a content folder that nothing, such as
+	// the open level, uses any more, and collects garbage, so one send after another does not fill the memory. Unsaved ones stay.
+	// Returns one line for the send's notes: how many were loaded and how many stay, and the editor's used memory in megabytes before and after.
+	UFUNCTION(BlueprintCallable, Category = "Plynth Link")
+	static FString ReleaseMemory(const FString& ContentFolder);
+
 	// Switches the editor's data validation of saved assets and of changelists on or off, and returns whether it was on.
 	// That check loads every saved asset again, which for a whole building and its library fills the memory a send
 	// worked to keep free. Plynth turns it off for the length of a send and puts it back after.
