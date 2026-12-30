@@ -1,5 +1,6 @@
 #include "StepTestSupport.h"
 
+#include "native/steps/ExportState.h"
 #include "native/steps/Hull.h"
 
 #include <catch2/catch_approx.hpp>
@@ -107,6 +108,55 @@ TEST_CASE("an item mesh that already has collision keeps it") {
     context.scene.instances.push_back(instance);
     REQUIRE(test::runStep("collision", context).ok());
     CHECK(context.scene.meshes[0].collision == AssemblyCollision::Ucx);
+}
+
+TEST_CASE("a strip round a room gets no box in a link, and a straight strip beside it gets one of its own") {
+    // Four strips 0.1 m thick that meet round a 4 m square, as skirting does, and one straight strip away from them.
+    NativeMesh strips;
+    strips.name = "SM_Trim";
+    strips.uvs.emplace_back();
+    const auto add = [&strips](Vec3 low, Vec3 high) {
+        const NativeMesh box = test::boxMesh(low, high, "Trim");
+        const auto first = static_cast<std::uint32_t>(strips.positions.size());
+        strips.positions.insert(strips.positions.end(), box.positions.begin(), box.positions.end());
+        strips.normals.insert(strips.normals.end(), box.normals.begin(), box.normals.end());
+        strips.uvs[0].resize(strips.positions.size());
+        for (const std::uint32_t index : box.indices) strips.indices.push_back(first + index);
+    };
+    add({0, 0, 0}, {4, 0.1, 0.2});
+    add({0, 3.9, 0}, {4, 4, 0.2});
+    add({0, 0.1, 0}, {0.1, 3.9, 0.2});
+    add({3.9, 0.1, 0}, {4, 3.9, 0.2});
+    NativeMesh ring = strips;
+    add({10, 0, 0}, {12, 0.1, 0.2});
+    for (NativeMesh* mesh : {&ring, &strips}) {
+        mesh->submeshes.push_back(NativeSubmesh{0, static_cast<std::uint32_t>(mesh->indices.size()), "Trim"});
+        setMeshHash(*mesh);
+    }
+
+    NativeBuildContext context;
+    context.scene.meshes = {ring, strips, test::boxMesh({0, 0, 0}, {1, 0.05, 2}, "Door")};
+    for (std::size_t m = 0; m < context.scene.meshes.size(); ++m) {
+        NativeInstance instance;
+        instance.mesh = m;
+        instance.kind = m == 2 ? "door" : "trim";
+        if (m == 2) instance.opening = NativeOpening{};
+        context.scene.instances.push_back(instance);
+    }
+    nativeexport::State state;
+    state.link = true;
+    const nativeexport::Scope scope(state);
+    REQUIRE(test::runStep("box_parts", context).ok());
+
+    CHECK(context.scene.meshes[0].collision == AssemblyCollision::None);
+    CHECK(context.scene.meshes[0].hulls.empty());
+    const NativeMesh& both = context.scene.meshes[1];
+    CHECK(both.collision == AssemblyCollision::Ucx);
+    REQUIRE(both.hulls.size() == 1);
+    REQUIRE(both.hulls[0].size() == 8);
+    CHECK(both.hulls[0].front().x == Catch::Approx(10.0f));
+    CHECK(both.hulls[0].back().x == Catch::Approx(12.0f));
+    CHECK(context.scene.meshes[2].collision == AssemblyCollision::Box);
 }
 
 TEST_CASE("the convex hull of a dense sphere is fast and keeps only outer points") {
