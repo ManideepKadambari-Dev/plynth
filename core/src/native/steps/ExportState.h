@@ -25,6 +25,7 @@ struct State {
     bool link = false;                      // an engine link's output folder, not a plain export
     bool write = true;                      // false for a run that only checks: no picture is made
     ExportBudget budget;                    // the project's budget, for the texture size limits
+    ExportShaping shaping;                  // what the engine link asks of the meshes, with the project's quality target
     bool embedTextures = false;
     bool lods = false;
     bool packOrm = false;                   // occlusion, roughness and metallic maps of a material in one image

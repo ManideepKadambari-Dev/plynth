@@ -6,6 +6,7 @@
 #include "../Sha1.h"
 #include "GlbInternal.h"
 #include "steps/ExportState.h"
+#include "steps/SlotLook.h"
 
 #include "plynth/core/Build.h"
 #include "plynth/core/GameplayData.h"
@@ -119,6 +120,20 @@ std::string keySafe(const std::string& text)
 // How the key of a library asset's material starts: "asset:<asset id>:<material name>".
 constexpr std::string_view kAssetPrefix = "asset:";
 
+// The places of the materials the building's own meshes show, for a link: the glass of a library asset is a part of the
+// building's glass, so its material goes with the building.
+std::set<std::size_t> buildingLooks(const NativeScene& scene)
+{
+    std::set<std::size_t> out;
+    const nativelook::SlotLook look(scene);
+    for (const NativeInstance& inst : scene.instances) {
+        if (inst.library || inst.mesh >= scene.meshes.size()) continue;
+        const std::vector<NativeSubmesh>& submeshes = scene.meshes[inst.mesh].submeshes;
+        for (std::size_t s = 0; s < submeshes.size(); ++s) out.insert(look.of(inst, s, submeshes[s].slot));
+    }
+    return out;
+}
+
 // The export materials file's set for the scene: each material with its texture files inside the export folder. A link
 // leaves out the materials of library assets ("asset:<id>:..."): they live in each asset's own materials file, which the
 // library manifest lists. A plain export has no such files, so its set names the asset each of them belongs to.
@@ -128,9 +143,10 @@ ExportMaterialSet materialSetOf(const NativeScene& scene, const std::map<std::st
     ExportMaterialSet set;
     std::set<std::string> taken;
     std::set<std::string> takenSlots;
+    const std::set<std::size_t> ownLooks = link ? buildingLooks(scene) : std::set<std::size_t>{};
     for (const NativeMaterial& m : scene.materials) {
         const bool ofAsset = m.key.rfind(kAssetPrefix, 0) == 0;
-        if (ofAsset && link) continue;
+        if (ofAsset && link && ownLooks.count(static_cast<std::size_t>(&m - scene.materials.data())) == 0) continue;
         std::string key = keySafe(m.key);
         for (int n = 2; !taken.insert(key).second; ++n) key = keySafe(m.key) + "_" + std::to_string(n);
         ExportMaterial entry = nativeExportMaterial(m, textureFile, catalog);
@@ -496,6 +512,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     // The choices of the request, the project's quality target and the project's saved shared options together.
     ExportShaping shaping = request.settings.shaping;
     applyProjectQualityTarget(shaping, request.project.settings);
+    state.shaping = shaping;
     {
         const ExportOptionsRead saved = readExportOptions(request.projectFolder);
         const SharedExportOptions shared = saved.status.ok() ? saved.options.shared : SharedExportOptions{};

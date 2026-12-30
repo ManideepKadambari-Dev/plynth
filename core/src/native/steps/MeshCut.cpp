@@ -8,6 +8,9 @@ namespace plynth::nativecut {
 
 namespace {
 
+// The baked wear of an open flat face.
+constexpr Float4 kNoWear{1.0f, 0.5f, 1.0f, 1.0f};
+
 Float3 turned(const NativeMatrix& m, Float3 v)
 {
     return Float3{static_cast<float>(m[0] * v.x + m[4] * v.y + m[8] * v.z), static_cast<float>(m[1] * v.x + m[5] * v.y + m[9] * v.z),
@@ -89,6 +92,8 @@ MeshJoin::Run& MeshJoin::run(const std::string& slot)
 // Adds the chosen triangles of a mesh, moved by its placement.
 void MeshJoin::add(const NativeMesh& mesh, const NativeMatrix& placement, const std::vector<char>& chosen)
 {
+    const bool worn = !mesh.colours.empty() && mesh.colours.size() == mesh.positions.size();
+    worn_ = worn_ || worn;
     const bool flip = determinantOf(placement) < 0.0;
     const bool hasUv = !mesh.uvs.empty() && mesh.uvs[0].size() == mesh.positions.size();
     const bool hasNormal = mesh.normals.size() == mesh.positions.size();
@@ -107,6 +112,7 @@ void MeshJoin::add(const NativeMesh& mesh, const NativeMatrix& placement, const 
                     continue;
                 }
                 const auto fresh = static_cast<std::uint32_t>(positions_.size());
+                wear_.push_back(worn ? mesh.colours[old] : kNoWear);
                 positions_.push_back(moved(placement, mesh.positions[old]));
                 Float3 n = hasNormal ? turned(placement, mesh.normals[old]) : Float3{0, 0, 1};
                 const float length = std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
@@ -128,6 +134,7 @@ void MeshJoin::addTriangle(const std::string& slot, const Float3 (&points)[3], F
     Run& target = run(slot);
     for (int c = 0; c < 3; ++c) {
         target.indices.push_back(static_cast<std::uint32_t>(positions_.size()));
+        wear_.push_back(kNoWear);
         positions_.push_back(points[c]);
         normals_.push_back(normal);
         uvs_.push_back(uv[c]);
@@ -139,6 +146,7 @@ NativeMesh MeshJoin::finish(const std::string& name) const
 {
     NativeMesh out;
     out.name = name;
+    if (worn_) out.colours = wear_;
     out.positions = positions_;
     out.normals = normals_;
     out.uvs.push_back(uvs_);

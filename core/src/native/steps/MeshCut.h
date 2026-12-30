@@ -18,7 +18,7 @@ Float3 moved(const NativeMatrix& matrix, Float3 point);
 NativeMesh pickTriangles(const NativeMesh& mesh, const std::vector<char>& chosen);
 
 // Joins meshes into one: each added mesh is moved by its placement first, so the result is in world coordinates. Slots are
-// kept in the order of first use. The second UV set and the simpler versions are not carried.
+// kept in the order of first use. The baked wear stays, with its neutral values where a mesh has none. The second UV set and the simpler versions are not carried.
 class MeshJoin {
 public:
     // Adds the triangles of mesh whose entry in chosen is set, or all when chosen is empty.
@@ -37,6 +37,8 @@ private:
     Run& run(const std::string& slot);
 
     std::vector<Float3> positions_;
+    std::vector<Float4> wear_;
+    bool worn_ = false; // an added mesh has the baked wear, so the joined one gets the layer
     std::vector<Float3> normals_;
     std::vector<Float2> uvs_;
     std::vector<Run> slots_;
