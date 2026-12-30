@@ -556,15 +556,20 @@ TEST_CASE("every sample project builds and exports natively", "[core][native][ru
     }
 }
 
-TEST_CASE("a shaping choice the native export does not apply yet is named in the report", "[core][native][run][export]") {
-    Run f("nrun-unapplied");
+TEST_CASE("the atlas, trim sheet, wear and outside only choices are applied and leave no note in the report", "[core][native][run][export]") {
+    Run f("nrun-applied");
     requireOk(runExport(f.request).status);
     CHECK(readExportReport(f.folder).report.formatNotes.empty());
     f.request.settings.shaping.atlas = true;
+    f.request.settings.shaping.trimSheet = true;
+    f.request.settings.shaping.bakeWear = true;
     f.request.settings.shaping.exteriorOnly = true;
     const ExportReport report = runExport(f.request);
     requireOk(report.status);
-    REQUIRE(report.formatNotes.size() == 1);
-    CHECK(report.formatNotes[0].find("atlas") != std::string::npos);
-    CHECK(report.formatNotes[0].find("outside only version") != std::string::npos);
+    CHECK(report.formatNotes.empty());
+    CHECK(report.budget.sheets.contains("atlas"));
+    CHECK(report.budget.sheets.contains("trim_sheet"));
+    CHECK(report.budget.sheets.contains("bake_wear"));
+    CHECK(fs::is_regular_file(report.exteriorFile));
+    CHECK(fs::is_regular_file(report.exteriorData));
 }
