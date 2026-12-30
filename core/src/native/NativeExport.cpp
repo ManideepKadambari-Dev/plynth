@@ -4,6 +4,7 @@
 #include "../BuiltPlan.h"
 #include "../FileIo.h"
 #include "../Sha1.h"
+#include "ExportStamp.h"
 #include "GlbInternal.h"
 #include "ReplacedFiles.h"
 #include "steps/ExportState.h"
@@ -159,7 +160,7 @@ ExportMaterialSet materialSetOf(const NativeScene& scene, const std::map<std::st
 }
 
 
-// What decides a link export's files: the build, the project's plan and every setting the steps read. When it equals the
+// What decides an export's files: the build, the project's plan and every setting the steps read. When it equals the
 // stamp the last export left, that export's files are still right and the export is not made again. Every field of the
 // shaping is listed by hand, so a new field must be added here.
 std::string exportStamp(const ExportRequest& request, const fs::path& glbFile, const std::string& planFingerprint, int optionBits)
@@ -509,13 +510,16 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     progressFile = &shownProgress;
     report.planFingerprint = planFingerprint(request.project);
 
-    // A link export whose inputs equal the last one's keeps its files, which is most sends of an unchanged building.
-    const std::string stamp = link && request.settings.write && request.reuse ? exportStamp(request, glbFile, report.planFingerprint, (state.splitInterior ? 1 : 0) | (state.exteriorOnly ? 2 : 0) | (state.packOrm ? 4 : 0) | (state.atlas ? 8 : 0) | (state.trimSheet ? 16 : 0) | (state.bakeWear ? 32 : 0)) : std::string();
-    const fs::path stampFile = exportDir / "export_stamp.txt";
+    // An export whose inputs equal the last one's keeps its files, which is most sends of an unchanged building.
+    const std::string stamp = request.settings.write && request.reuse ? exportStamp(request, glbFile, report.planFingerprint, (state.splitInterior ? 1 : 0) | (state.exteriorOnly ? 2 : 0) | (state.packOrm ? 4 : 0) | (state.atlas ? 8 : 0) | (state.trimSheet ? 16 : 0) | (state.bakeWear ? 32 : 0)) + exportStampExtras(request, exportDir) : std::string();
+    // A plain export folder holds only what the user asked for, so its stamp waits in the build folder.
+    const fs::path stampFile = (link ? exportDir : build) / "export_stamp.txt";
     if (!stamp.empty()) {
         std::ifstream in(stampFile, std::ios::binary);
         std::string previous;
+        std::string files;
         if (in) std::getline(in, previous);
+        if (in) std::getline(in, files);
         if (previous == stamp) {
             const ExportReportRead kept = readExportReportIn(exportDir);
             const auto picturesThere = [&] {
@@ -523,8 +527,12 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
                 const std::optional<ExportInteriors>& rooms = kept.report.interiors;
                 return rooms && (rooms->rooms == 0 || (fs::is_regular_file(rooms->file, ec) && fs::is_regular_file(exportDir / pathFromUtf8(rooms->atlas), ec)));
             };
-            if (kept.status.ok() && kept.report.exported && picturesThere() && fs::is_regular_file(kept.report.linkBundleFile, ec) &&
-                fs::is_regular_file(kept.report.assemblyFile, ec) && fs::is_regular_file(kept.report.materialsFile, ec)) {
+            const auto filesThere = [&] {
+                if (!link) return exportedFilesMark(kept.report) == files;
+                return fs::is_regular_file(kept.report.linkBundleFile, ec) && fs::is_regular_file(kept.report.assemblyFile, ec) &&
+                       fs::is_regular_file(kept.report.materialsFile, ec);
+            };
+            if (kept.status.ok() && kept.report.exported && picturesThere() && filesThere()) {
                 ExportReport again = kept.report;
                 again.kept = true;
                 again.jobId = report.jobId;
@@ -968,7 +976,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     }
     report.exported = true;
     finish(true);
-    if (!stamp.empty() && report.status.ok()) fileio::writeAtomic(stampFile, stamp + "\n");
+    if (!stamp.empty() && report.status.ok()) fileio::writeAtomic(stampFile, stamp + "\n" + (link ? std::string() : exportedFilesMark(report)) + "\n");
     progress(ExportStage::Done);
     return report;
 }
