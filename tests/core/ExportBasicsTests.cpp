@@ -176,7 +176,7 @@ TEST_CASE("rounded corners shorten the bounds of a turned wall and not of a stra
     // A wall at 45 degrees ends in a corner that points along x and y.
     Project turned = makeNewProject();
     Floor& floor = turned.plan.floors[0];
-    floor.points = {{"p1", 1.0, -1.0, 0.0}, {"p2", 2.0, -2.0, 0.0}};
+    floor.points = {{"p1", 1.0, 1.0, 0.0}, {"p2", 2.0, 2.0, 0.0}};
     Wall wall;
     wall.id = "w1";
     wall.from = "p1";
