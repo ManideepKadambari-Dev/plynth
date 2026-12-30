@@ -153,7 +153,7 @@ public:
         UnrealJobChecks checks;
         checks.enabled = delivery.selfCheck;
         if (delivery.selfCheck) {
-            checks.expectedBounds = expectedWallBounds(delivery.project);
+            checks.expectedBounds = expectedWallBounds(delivery.project, wallRoundingWidth(delivery.project));
             checks.screenshot = delivery.screenshot;
             checks.swapProbe = delivery.swapProbe;
         }

@@ -10,7 +10,9 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -161,6 +163,43 @@ TEST_CASE("expectedWallBounds follows the floor elevation", "[core][export]") {
     REQUIRE(bounds);
     REQUIRE(bounds->min.z == Approx(0.0));
     REQUIRE(bounds->max.z > 3.0);
+}
+
+TEST_CASE("rounded corners shorten the bounds of a turned wall and not of a straight one", "[core][export]") {
+    const std::optional<ExportBounds> square = expectedWallBounds(plynth::test::squareProjectWithWalls(), 0.05);
+    REQUIRE(square);
+    CHECK(square->min.x == Approx(-0.1));
+    CHECK(square->min.y == Approx(-4.1));
+    CHECK(square->max.x == Approx(4.1));
+    CHECK(square->max.y == Approx(0.1));
+
+    // A wall at 45 degrees ends in a corner that points along x and y.
+    Project turned = makeNewProject();
+    Floor& floor = turned.plan.floors[0];
+    floor.points = {{"p1", 1.0, -1.0, 0.0}, {"p2", 2.0, -2.0, 0.0}};
+    Wall wall;
+    wall.id = "w1";
+    wall.from = "p1";
+    wall.to = "p2";
+    wall.thickness = 0.2;
+    floor.walls = {wall};
+    const std::optional<ExportBounds> sharp = expectedWallBounds(turned);
+    const std::optional<ExportBounds> rounded = expectedWallBounds(turned, 0.01);
+    REQUIRE(sharp);
+    REQUIRE(rounded);
+    CHECK(sharp->min.x == Approx(0.8586).margin(1e-4));
+    CHECK(sharp->max.y == Approx(-0.8586).margin(1e-4));
+    const double back = 0.01 * std::sqrt(0.5);
+    CHECK(rounded->min.x == Approx(sharp->min.x + back));
+    CHECK(rounded->min.y == Approx(sharp->min.y + back));
+    CHECK(rounded->max.x == Approx(sharp->max.x - back));
+    CHECK(rounded->max.y == Approx(sharp->max.y - back));
+    CHECK(rounded->min.z == sharp->min.z);
+    CHECK(rounded->max.z == sharp->max.z);
+
+    CHECK(wallRoundingWidth(turned) == Approx(0.01));
+    turned.settings.look.bevel = 0.03;
+    CHECK(wallRoundingWidth(turned) == Approx(0.03));
 }
 
 TEST_CASE("trim, railings and guards have their export groups", "[core][exportgroups][finish]")

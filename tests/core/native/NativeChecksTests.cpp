@@ -90,6 +90,24 @@ TEST_CASE("the walls' bounds are compared with the plan", "[native][checks]") {
     CHECK(find(runNativeQualityChecks(cleanScene(), params), "scale")->status == QualityStatus::Fail);
 }
 
+TEST_CASE("walls that end inside their rounded corners match the plan and a wrong scale still fails", "[native][checks]") {
+    const auto scaleOf = [](const NativeCheckParams& params) { return find(runNativeQualityChecks(cleanScene(), params), "scale")->status; };
+    NativeCheckParams params;
+    params.wallsMin = std::array<double, 3>{0, 0, 0};
+    params.wallsMax = std::array<double, 3>{12.004, 0.3, 3};
+    CHECK(scaleOf(params) == QualityStatus::Fail);
+    params.wallsMinRounded = std::array<double, 3>{0, 0, 0};
+    params.wallsMaxRounded = std::array<double, 3>{11.997, 0.3, 3};
+    CHECK(scaleOf(params) == QualityStatus::Pass);
+    // Too large for the plan, then too small even for its rounded corners.
+    params.wallsMax = std::array<double, 3>{11.998, 0.3, 3};
+    params.wallsMaxRounded = std::array<double, 3>{11.991, 0.3, 3};
+    CHECK(scaleOf(params) == QualityStatus::Fail);
+    params.wallsMax = std::array<double, 3>{12.02, 0.3, 3};
+    params.wallsMaxRounded = std::array<double, 3>{12.013, 0.3, 3};
+    CHECK(scaleOf(params) == QualityStatus::Fail);
+}
+
 TEST_CASE("a texture much blurrier than the rest is flagged", "[native][checks]") {
     NativeScene scene = cleanScene();
     NativeMaterial sharp;

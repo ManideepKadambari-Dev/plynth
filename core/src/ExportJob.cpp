@@ -1,6 +1,7 @@
 #include "plynth/core/ExportJob.h"
 
 #include "plynth/core/BuildGeometry.h"
+#include "plynth/core/BuildJob.h"
 #include "plynth/core/ExportBudgetReport.h"
 #include "plynth/core/ExportFormat.h"
 #include "plynth/core/Exporter.h"
@@ -10,6 +11,7 @@
 #include "plynth/core/WallGeometry.h"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 
 namespace plynth {
@@ -71,8 +73,40 @@ std::optional<ExportProfile> exportProfileFromName(std::string_view name)
     return std::nullopt;
 }
 
+namespace {
+
+// A unit step from one corner toward another. Zero when they are the same point.
+Vec2 stepToward(Vec2 from, Vec2 to)
+{
+    const double x = to.x - from.x;
+    const double y = to.y - from.y;
+    const double size = std::hypot(x, y);
+    return size > 1e-9 ? Vec2{x / size, y / size} : Vec2{0.0, 0.0};
+}
+
+// Adds a corner of a wall to the bounds, pulled back to where a rounding of this width starts on the side that keeps
+// the most of it.
+void addCorner(ExportBounds& bounds, Vec2 before, Vec2 at, Vec2 after, double width)
+{
+    const Vec2 a = stepToward(at, before);
+    const Vec2 b = stepToward(at, after);
+    const auto back = [width](double first, double second) { return width * std::max(0.0, std::min(first, second)); };
+    bounds.min.x = std::min(bounds.min.x, at.x + back(a.x, b.x));
+    bounds.min.y = std::min(bounds.min.y, at.y + back(a.y, b.y));
+    bounds.max.x = std::max(bounds.max.x, at.x - back(-a.x, -b.x));
+    bounds.max.y = std::max(bounds.max.y, at.y - back(-a.y, -b.y));
+}
+
+}
+
+// The widest rounding of the walls: the build's own width, or the project's when that is wider.
+double wallRoundingWidth(const Project& project)
+{
+    return std::max(kBuildBevelWidth, project.settings.look.bevel.value_or(0.0));
+}
+
 // The world bounds of every wall of the project.
-std::optional<ExportBounds> expectedWallBounds(const Project& project)
+std::optional<ExportBounds> expectedWallBounds(const Project& project, double rounding)
 {
     const std::vector<double> levels = floorElevations(project.plan);
     constexpr double inf = std::numeric_limits<double>::infinity();
@@ -82,15 +116,23 @@ std::optional<ExportBounds> expectedWallBounds(const Project& project)
         for (const WallSolid& solid : wallSolids(project.plan.floors[i])) {
             const double low = levels[i] + solid.bottom;
             const double high = levels[i] + solid.height;
-            for (std::size_t i2 = 0; i2 < solid.outline.points.size(); ++i2) {
-                const Vec2 p = solid.outline.points[i2];
-                bounds.min = {std::min(bounds.min.x, p.x), std::min(bounds.min.y, p.y), std::min(bounds.min.z, low)};
-                bounds.max = {std::max(bounds.max.x, p.x), std::max(bounds.max.y, p.y), std::max(bounds.max.z, high)};
-                if (i2 < solid.outline.slope.size()) {
-                    const Vec2 top{p.x + solid.outline.slope[i2].x * solid.height, p.y + solid.outline.slope[i2].y * solid.height};
-                    bounds.min = {std::min(bounds.min.x, top.x), std::min(bounds.min.y, top.y), bounds.min.z};
-                    bounds.max = {std::max(bounds.max.x, top.x), std::max(bounds.max.y, top.y), bounds.max.z};
-                }
+            const std::vector<Vec2>& points = solid.outline.points;
+            const std::vector<Vec2>& slope = solid.outline.slope;
+            const std::size_t count = points.size();
+            const auto topOf = [&](std::size_t k) {
+                if (k >= slope.size()) return points[k];
+                return Vec2{points[k].x + slope[k].x * solid.height, points[k].y + slope[k].y * solid.height};
+            };
+            for (std::size_t k = 0; k < count; ++k) {
+                const std::size_t before = (k + count - 1) % count;
+                const std::size_t after = (k + 1) % count;
+                // The rounding of a leaning corner is measured square to it, which reaches further along the ground.
+                const double lean = k < slope.size() ? std::hypot(slope[k].x, slope[k].y) : 0.0;
+                const double width = rounding * std::sqrt(1.0 + lean * lean);
+                addCorner(bounds, points[before], points[k], points[after], width);
+                if (k < slope.size()) addCorner(bounds, topOf(before), topOf(k), topOf(after), width);
+                bounds.min.z = std::min(bounds.min.z, low);
+                bounds.max.z = std::max(bounds.max.z, high);
                 any = true;
             }
         }

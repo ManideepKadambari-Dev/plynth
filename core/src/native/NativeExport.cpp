@@ -635,6 +635,11 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         checkParams.wallsMin = std::array<double, 3>{bounds->min.x, bounds->min.y, bounds->min.z};
         checkParams.wallsMax = std::array<double, 3>{bounds->max.x, bounds->max.y, bounds->max.z};
     }
+    // The build rounds the walls' upright corners, so a turned wall ends a few millimetres short of the plan's corner.
+    if (const std::optional<ExportBounds> bounds = expectedWallBounds(boundsProject, wallRoundingWidth(boundsProject))) {
+        checkParams.wallsMinRounded = std::array<double, 3>{bounds->min.x, bounds->min.y, bounds->min.z};
+        checkParams.wallsMaxRounded = std::array<double, 3>{bounds->max.x, bounds->max.y, bounds->max.z};
+    }
     // A link's far pictures are in the staging folder until the files move; the checks look at them there.
     NativeScene& checked = context.scene;
     std::vector<std::pair<LibraryTexture*, fs::path>> staged;
