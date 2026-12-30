@@ -261,9 +261,9 @@ TEST_CASE("a plan without walls has no walls member but keeps the rest group", "
 
 TEST_CASE("group files are named from the project and the group", "[core][exportgroups]") {
     std::vector<ExportGroup> groups = automatic(flatProject());
-    CHECK(group(groups, "structure")->file == "Flat_Walls.fbx");
-    CHECK(group(groups, "surfaces")->file == "Flat_Floors.fbx");
-    CHECK(group(groups, "furniture_r1")->file == "Flat_Furniture_Living.fbx");
+    CHECK(group(groups, "structure")->file == "Flat_Walls.glb");
+    CHECK(group(groups, "surfaces")->file == "Flat_Floors.glb");
+    CHECK(group(groups, "furniture_r1")->file == "Flat_Furniture_Living.glb");
 
     std::vector<ExportGroup> props(2);
     props[0].id = "a";
@@ -271,8 +271,8 @@ TEST_CASE("group files are named from the project and the group", "[core][export
     props[1].id = "b";
     props[1].name = "props";
     nameExportGroupFiles(props, "Flat");
-    CHECK(props[0].file == "Flat_Props.fbx");
-    CHECK(props[1].file == "Flat_props_2.fbx");
+    CHECK(props[0].file == "Flat_Props.glb");
+    CHECK(props[1].file == "Flat_props_2.glb");
 }
 
 TEST_CASE("group rules register once and give their groups after the built in ones", "[core][exportgroups]") {
@@ -314,7 +314,7 @@ TEST_CASE("edits rename groups and the file follows", "[core][exportgroups]") {
     const ExportGroupsApplied applied = applyExportGroupEdits(automatic(project), edits, "Flat");
     CHECK(applied.notes.empty());
     CHECK(group(applied.groups, "furniture_r1")->name == "Lounge props");
-    CHECK(group(applied.groups, "furniture_r1")->file == "Flat_Lounge_props.fbx");
+    CHECK(group(applied.groups, "furniture_r1")->file == "Flat_Lounge_props.glb");
 }
 
 TEST_CASE("edits merge groups", "[core][exportgroups]") {
@@ -362,7 +362,7 @@ TEST_CASE("edits move members between groups", "[core][exportgroups]") {
     applied = applyExportGroupEdits(base, edits, "Flat");
     REQUIRE(group(applied.groups, "group_1"));
     CHECK(group(applied.groups, "group_1")->members == std::vector<ExportMember>{{"item", "i1"}});
-    CHECK(group(applied.groups, "group_1")->file == "Flat_Hero.fbx");
+    CHECK(group(applied.groups, "group_1")->file == "Flat_Hero.glb");
     CHECK(groupIds(applied.groups).back() == "group_1");
 
     edits = {};
@@ -527,13 +527,13 @@ TEST_CASE("the grouped exporter is reviewable and gives named files", "[core][ex
     const Exporter* exporter = findExporter("grouped");
     REQUIRE(exporter);
     CHECK(exporter->reviewable());
-    CHECK(exporter->name() == "Grouped FBX");
+    CHECK(exporter->name() == "Grouped GLB");
     CHECK_FALSE(findExporter("single")->reviewable());
 
     std::vector<ExportGroup> groups;
     REQUIRE(exporter->groups(flatProject(), groups).ok());
     REQUIRE(groups.size() == 5);
-    CHECK(groups[0].file == "Flat_Walls.fbx");
+    CHECK(groups[0].file == "Flat_Walls.glb");
 }
 
 TEST_CASE("the review of a single project has the one building group", "[core][exportgroups]") {
@@ -547,7 +547,7 @@ TEST_CASE("the review of a single project has the one building group", "[core][e
     CHECK_FALSE(review.fromBuild);
     REQUIRE(review.groups.size() == 1);
     CHECK(review.groups[0].id == "building");
-    CHECK(review.groups[0].file == "Flat.fbx");
+    CHECK(review.groups[0].file == "Flat.glb");
 }
 
 TEST_CASE("the review uses the built plan when there is one", "[core][exportgroups]") {
@@ -697,9 +697,9 @@ TEST_CASE("the kit file name is never given to a group", "[core][exportgroups]")
     groups[2].id = "c";
     groups[2].name = "Walls";
     nameExportGroupFiles(groups, "Flat");
-    CHECK(groups[0].file == "Flat_Kit_2.fbx");
-    CHECK(groups[1].file == "Flat_kit_3.fbx");
-    CHECK(groups[2].file == "Flat_Walls.fbx");
+    CHECK(groups[0].file == "Flat_Kit_2.glb");
+    CHECK(groups[1].file == "Flat_kit_3.glb");
+    CHECK(groups[2].file == "Flat_Walls.glb");
 }
 
 TEST_CASE("the review carries the plan its member labels come from", "[core][exportgroups]") {

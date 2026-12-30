@@ -45,10 +45,10 @@ struct ExportMember {
     auto operator<=>(const ExportMember&) const = default;
 };
 
-// One FBX file of an export.
+// One file of an export.
 struct ExportGroup {
     std::string id;                 // lower case, for example "building"
-    std::string file;               // the file name inside export/, for example "Flat.fbx"
+    std::string file;               // the file name inside export/, for example "Flat.glb"
     std::vector<std::string> kinds; // plynth_kind values of the objects it takes; empty does not narrow by kind
     std::vector<Id> ids;            // plynth_id values it takes; empty does not narrow by id
     std::string name;               // shown to the user and used for the file name, for example "Walls"
@@ -65,14 +65,14 @@ public:
 
     // Stable lower case id, the export mode name, for example "single".
     virtual std::string_view id() const = 0;
-    // Short name for the app, for example "Single FBX".
+    // Short name for the app, for example "Single GLB".
     virtual std::string_view name() const = 0;
     // One plain sentence on what it writes.
     virtual std::string_view description() const = 0;
     // The files of an export of this project. Every built object must fall into exactly one group.
     // InvalidValue with a plain sentence when the project cannot be exported this way. runExport passes the
     // project with the plan of the last successful build (build/built-plan.json) when there is one, so the
-    // groups match the objects in building.blend.
+    // groups match the objects in building.glb.
     virtual Status groups(const Project& project, std::vector<ExportGroup>& out) const = 0;
     // True when the user reviews and edits the groups before an export (rename, merge, move members), so
     // runExport applies the project's saved edits (ExportGroups.h) to what groups gives. False by default.
@@ -98,12 +98,12 @@ std::vector<const Exporter*> allExporters();
 // nothing is left. "My Flat 2" gives "My_Flat_2".
 std::string exportFileStem(std::string_view projectName);
 
-// The single exporter (id "single", name "Single FBX"): one group "building", file exportFileStem(name) plus
-// ".fbx", taking every object (DESIGN.md section 7.16 "Single").
+// The single exporter (id "single", name "Single GLB"): one group "building", file exportFileStem(name) plus
+// ".glb", taking every object (DESIGN.md section 7.16 "Single").
 inline constexpr std::string_view kSingleExporterId = "single";
 inline constexpr std::string_view kSingleExportGroup = "building";
 
-// The grouped exporter (id "grouped", name "Grouped FBX", reviewable): the groups of automaticExportGroups
+// The grouped exporter (id "grouped", name "Grouped GLB", reviewable): the groups of automaticExportGroups
 // (ExportGroups.h), one file each, named by nameExportGroupFiles (DESIGN.md section 7.16 "Grouped").
 inline constexpr std::string_view kGroupedExporterId = "grouped";
 
