@@ -1,4 +1,5 @@
 #include "BuildFixtures.h"
+#include "NativeSceneSupport.h"
 #include "SchemaSupport.h"
 #include "TestSupport.h"
 
@@ -375,4 +376,17 @@ TEST_CASE("outsideStepHeight finds the deck or door outside steps lead to", "[de
     // The nearer of a deck and a door along the line wins.
     floor.decks.push_back(deckOf("dk2", rectangle(1.0, -1.0, 3.0, -0.5), 0.45));
     CHECK(outsideStepHeight(floor, {2.0, -2.0}, {2.0, -1.8}) == Approx(0.45));
+}
+
+TEST_CASE("a deck reaches the native build with its object name", "[decks][parts][native]")
+{
+    Project project = deckProject(deckOf("dk1", rectangle(4.1, 0.0, 7.0, 2.0)));
+    setMaterialDefault(project.settings.materials, Surface::Deck, std::string(kSampleOakPlanks));
+    const auto built = test::buildNatively(project, "deck-native");
+    const NativeInstance* deck = built->named("f1_dk1_Deck");
+    REQUIRE(deck != nullptr);
+    CHECK(deck->kind == "deck");
+    CHECK(deck->id == "dk1");
+    CHECK_FALSE(built->scene.meshes[deck->mesh].indices.empty());
+    CHECK(built->problems("deck_outline_invalid") == 0);
 }

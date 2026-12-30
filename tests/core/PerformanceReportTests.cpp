@@ -202,6 +202,134 @@ ExportPartsMesh libraryMesh()
 
 }
 
+namespace {
 
+// A measured building of two floors and a row for what is on no floor, with 12 draw calls and 3 lights.
+PerformanceReport measuredBuilding()
+{
+    PerformanceReport report;
+    report.measured = true;
+    report.building.meshes = 4;
+    report.building.triangles = 4540;
+    report.building.drawCalls = 12;
+    report.building.textures = 3;
+    report.building.textureMemory = 9LL * 1024 * 1024;
+    report.building.lights = 3;
+    report.building.shadowLights = 1;
+    PerformanceFloor ground;
+    ground.id = "f1";
+    ground.name = "Ground";
+    ground.counts.meshes = 2;
+    ground.counts.triangles = 3000;
+    ground.counts.drawCalls = 7;
+    PerformanceFloor upper;
+    upper.id = "f2";
+    upper.name = "Upper";
+    upper.counts.meshes = 1;
+    upper.counts.triangles = 1500;
+    upper.counts.drawCalls = 5;
+    PerformanceFloor rest;
+    rest.name = "Not on one floor";
+    rest.counts.meshes = 1;
+    rest.counts.triangles = 40;
+    report.floors = {ground, upper, rest};
+    return report;
+}
 
+}
 
+TEST_CASE("performanceOver names each limit the building is over and nothing else", "[core][performance]")
+{
+    const PerformanceReport report = measuredBuilding();
+    CHECK(performanceOver(report, ExportBudget{}).empty());
+
+    ExportBudget budget;
+    budget.drawCalls = 10;
+    budget.lights = 2;
+    budget.shadowLights = 2;
+    const std::vector<PerformanceOver> over = performanceOver(report, budget);
+    REQUIRE(over.size() == 2);
+    CHECK(over[0].limit == "draw_calls");
+    CHECK(over[0].value == 12);
+    CHECK(over[0].budget == 10);
+    CHECK(over[0].message == "The building makes 12 draw calls and the budget is 10.");
+    CHECK(over[1].limit == "lights");
+
+    budget.drawCalls = 12;
+    budget.lights = 3;
+    CHECK(performanceOver(report, budget).empty());
+    CHECK(performanceOver(PerformanceReport{}, ExportBudget{.drawCalls = 1}).empty());
+}
+
+TEST_CASE("the budget check warns for performance limits that are exceeded", "[core][performance]")
+{
+    ExportBudgetReport report;
+    report.budget.drawCalls = 5;
+    report.performance = measuredBuilding();
+    const QualityCheckResult check = budgetCheck(report, ExportShaping{});
+    CHECK(check.status == QualityStatus::Warning);
+    REQUIRE(check.findings.size() == 1);
+    CHECK(check.findings[0].message.find("draw calls") != std::string::npos);
+
+    report.budget.drawCalls.reset();
+    CHECK(budgetCheck(report, ExportShaping{}).status == QualityStatus::Pass);
+}
+
+TEST_CASE("the performance report round trips through its JSON and matches the schema", "[core][performance][json]")
+{
+    ExportBudgetReport report;
+    report.budget.drawCalls = 5;
+    report.performance = measuredBuilding();
+
+    const Json json = exportBudgetToJson(report);
+    REQUIRE(json.contains("performance"));
+    CHECK(json["limits"]["draw_calls"] == 5);
+    CHECK_FALSE(json["limits"].contains("lights"));
+    CHECK(json["performance"]["over"][0]["limit"] == "draw_calls");
+    CHECK(json["performance"]["floors"].size() == 3);
+    CHECK(json["performance"]["floors"][2]["id"] == "");
+
+    Status status;
+    const auto back = exportBudgetFromJson(json, status);
+    test::requireOk(status);
+    REQUIRE(back.has_value());
+    CHECK(back->performance == report.performance);
+    CHECK(back->budget.drawCalls == 5);
+    CHECK(exportBudgetToJson(*back) == json);
+
+    ExportBudgetReport old;
+    CHECK_FALSE(exportBudgetToJson(old).contains("performance"));
+    CHECK_FALSE(exportBudgetToJson(old)["limits"].contains("draw_calls"));
+    Status oldStatus;
+    const auto oldBack = exportBudgetFromJson(exportBudgetToJson(old), oldStatus);
+    test::requireOk(oldStatus);
+    CHECK_FALSE(oldBack->performance.measured);
+}
+
+TEST_CASE("the library placements, partial marks and the kit of a performance report round trip through JSON", "[core][performance][json]")
+{
+    PerformanceReport report = measuredBuilding();
+    report.building.libraryPlacements = 2;
+    report.building.memoryPartial = true;
+    PerformanceCounts kit;
+    kit.meshes = 1;
+    kit.triangles = 10;
+    kit.drawCalls = 1;
+    report.kit = kit;
+
+    const Json json = performanceToJson(report, ExportBudget{});
+    CHECK(json["building"]["library_placements"] == 2);
+    CHECK(json["building"]["memory_partial"] == true);
+    CHECK_FALSE(json["building"].contains("triangles_partial"));
+    CHECK(json.contains("kit"));
+
+    Status status;
+    const auto back = performanceFromJson(json, status);
+    test::requireOk(status);
+    REQUIRE(back.has_value());
+    CHECK(*back == report);
+
+    const Json plainJson = performanceToJson(measuredBuilding(), ExportBudget{});
+    CHECK_FALSE(plainJson["building"].contains("library_placements"));
+    CHECK_FALSE(plainJson.contains("kit"));
+}

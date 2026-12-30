@@ -639,5 +639,131 @@ TEST_CASE("each floor's pieces go down by the slab of the floor below, the lowes
     }
 }
 
+TEST_CASE("makeBuildPlan lists each usable material once and reports the others", "[core][build][materials]") {
+    const Project project = materialsProject();
+    const BuildPlan plan = makeBuildPlan(project, {}, sampleMaterialSource());
 
+    std::vector<std::string> ids;
+    for (const BuildMaterial& m : plan.materials) ids.push_back(m.id);
+    REQUIRE(ids == std::vector<std::string>{"brushed_steel", "clear_glass", "concrete", "oak_planks", "painted_wood", "tile", "white_paint"});
+    REQUIRE(plan.materials[1].tileSize == TileSize{2.0, 1.0});
+    REQUIRE(plan.materials[1].baseColor == fs::path("D:/Library/materials/items/clear_glass/textures/base_color.png"));
+    REQUIRE_FALSE(plan.materials[1].opacity.empty());
+    REQUIRE(plan.materials[0].opacity.empty());
 
+    REQUIRE(plan.problems.size() == 2);
+    REQUIRE(plan.problems[0].code == "material_broken");
+    REQUIRE(plan.problems[0].severity == BuildSeverity::Warning);
+    REQUIRE(plan.problems[0].object == "w5");
+    REQUIRE(plan.problems[0].floor == "f1");
+    REQUIRE(plan.problems[0].step == kCheckStep);
+    REQUIRE(plan.problems[0].message.find("plaster") != std::string::npos);
+    REQUIRE(plan.problems[0].message.find("The base color map is missing.") != std::string::npos);
+    REQUIRE(plan.problems[1].code == "missing_material");
+    REQUIRE(plan.problems[1].object.empty());
+    REQUIRE(plan.problems[1].floor.empty());
+    REQUIRE(plan.problems[1].message.find("red_brick") != std::string::npos);
+    REQUIRE(plan.problems[1].message.find("wall_outside") != std::string::npos);
+}
+
+TEST_CASE("materials of stairs, slabs and roofs follow the rules and a missing one is reported once", "[core][build][materials]") {
+    Project project = stairProject();
+    project.settings.materials = MaterialDefaults{};
+    const BuildPlan plan = makeBuildPlan(project, {}, [](std::string_view id) -> std::optional<BuildMaterialState> {
+        if (id == "roof_tiles") return std::nullopt;
+        BuildMaterialState state;
+        state.material.id = std::string(id);
+        state.material.baseColor = "D:/Library/" + std::string(id) + ".png";
+        return state;
+    });
+    REQUIRE(plan.floorMaterials[0].stairs.size() == 1);
+    REQUIRE(plan.floorMaterials[0].stairs[0].material == "oak_planks");
+    REQUIRE(plan.floorMaterials[0].slab.edge == "red_brick");
+    REQUIRE(plan.floorMaterials[0].slab.well == "white_paint");
+    REQUIRE(plan.floorMaterials[0].slab.underside.empty()); // no undersides are built, so no material
+    REQUIRE(plan.floorMaterials[1].roofs.size() == 1);
+    REQUIRE(plan.floorMaterials[1].roofs[0].covering == "concrete");
+    REQUIRE(plan.problems.empty());
+
+    project.plan.roof.type = "gable";
+    const BuildPlan gable = makeBuildPlan(project, {}, [](std::string_view id) -> std::optional<BuildMaterialState> {
+        if (id == "roof_tiles") return std::nullopt;
+        BuildMaterialState state;
+        state.material.id = std::string(id);
+        state.material.baseColor = "D:/Library/" + std::string(id) + ".png";
+        return state;
+    });
+    REQUIRE(gable.floorMaterials[1].roofs[0].covering.empty());
+    int missing = 0;
+    for (const BuildProblem& p : gable.problems) missing += p.code == "missing_material" ? 1 : 0;
+    REQUIRE(missing == 1);
+}
+
+TEST_CASE("a flat roof has a hull per covering piece and prisms for its parapet", "[core][build][collision][roofs]") {
+    const Project project = stairProject();
+    const BuildPlan plan = makeBuildPlan(project, {});
+    const CollisionShape* roof = shapeOf(plan.collision[1], CollisionTargetKind::Roof, "f2");
+    REQUIRE(roof);
+    REQUIRE(roof->index == plan.floors[1].roofs[0].index);
+    REQUIRE_FALSE(roof->hulls.empty());
+    REQUIRE_FALSE(roof->pieces.empty());
+    for (const std::vector<Vec3>& hull : roof->hulls) {
+        REQUIRE(hull.size() >= 6);
+        const std::size_t half = hull.size() / 2;
+        for (std::size_t i = 0; i < half; ++i) {
+            REQUIRE(hull[i].z - hull[i + half].z == Approx(kRoofThickness).margin(1e-9));
+        }
+    }
+    for (const CollisionPiece& p : roof->pieces) {
+        REQUIRE(isConvexRing(p.outline));
+        REQUIRE(p.top > p.bottom);
+    }
+    REQUIRE(shapeOf(plan.collision[0], CollisionTargetKind::Roof) == nullptr);
+}
+
+TEST_CASE("the slots of stairs, slabs and roofs follow MaterialSlots.h", "[core][build][slots][stairs]") {
+    Project project = stairProject();
+    project.settings.materials = MaterialDefaults{};
+    const BuildPlan flat = makeBuildPlan(project, {}, anyMaterial());
+    REQUIRE(flat.floorMaterials[0].stairs[0].slot == "Stair");
+    REQUIRE(flat.floorMaterials[0].slab.wellSlot == "Stair_Well");
+    REQUIRE(flat.floorMaterials[1].roofs[0].coveringSlot == "Flat_Roof");
+    REQUIRE(flat.floorMaterials[1].roofs[0].parapetSlot == "Exterior_Wall");
+    REQUIRE_FALSE(flat.floorMaterials[1].roofs[0].parapet.empty());
+
+    project.plan.roof.type = "gable";
+    const BuildPlan gable = makeBuildPlan(project, {}, anyMaterial());
+    const RoofMaterialIds& roof = gable.floorMaterials[1].roofs[0];
+    REQUIRE(roof.coveringSlot == "Roof");
+    REQUIRE_FALSE(roof.gable.empty());
+    REQUIRE(roof.gableSlot == "Exterior_Wall");
+    REQUIRE(roof.parapet.empty());
+    REQUIRE(roof.glazing.empty());
+
+    std::map<std::string, BuildSlot> table;
+    for (const BuildSlot& slot : gable.materialSlots) table[slot.name] = slot;
+    REQUIRE(table.count("Stair") == 1);
+    REQUIRE(table.at("Stair").surface == "Stair");
+    REQUIRE(table.at("Stair_Well").surface == "Wall_Inside");
+    REQUIRE(table.at("Roof").surface == "Roof");
+    for (const FloorMaterials& floor : gable.floorMaterials) {
+        for (const StairMaterialId& stair : floor.stairs) REQUIRE(table.count(stair.slot) == 1);
+        for (const RoofMaterialIds& r : floor.roofs) {
+            for (const std::string* slot : {&r.coveringSlot, &r.undersideSlot, &r.edgeSlot, &r.gableSlot, &r.parapetSlot, &r.glazingSlot}) {
+                REQUIRE(table.count(*slot) == 1);
+            }
+        }
+        for (const std::string* slot : {&floor.slab.edgeSlot, &floor.slab.wellSlot, &floor.slab.undersideSlot}) {
+            REQUIRE(table.count(*slot) == 1);
+        }
+    }
+}
+
+TEST_CASE("a part that is not built names no material", "[core][build][slots][stairs]") {
+    Project project = stairProject();
+    project.plan.floors[0].stairs.clear();
+    const BuildPlan plan = makeBuildPlan(project, {}, anyMaterial());
+    REQUIRE(plan.floorMaterials[0].slab.well.empty());
+    REQUIRE(plan.floorMaterials[0].stairs.empty());
+    for (const BuildSlot& slot : plan.materialSlots) REQUIRE(slot.name.rfind("Stair_Well_", 0) != 0);
+}

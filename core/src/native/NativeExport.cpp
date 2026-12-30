@@ -628,7 +628,10 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
 
     NativeCheckParams checkParams;
     checkParams.profile = request.settings.profile;
-    if (const std::optional<ExportBounds> bounds = expectedWallBounds(request.project)) {
+    // The walls were built from the plan of the last build, so that plan says where they stand, not an edit made since.
+    Project boundsProject = request.project;
+    if (builtPlan) boundsProject.plan = builtPlan->plan;
+    if (const std::optional<ExportBounds> bounds = expectedWallBounds(boundsProject)) {
         checkParams.wallsMin = std::array<double, 3>{bounds->min.x, bounds->min.y, bounds->min.z};
         checkParams.wallsMax = std::array<double, 3>{bounds->max.x, bounds->max.y, bounds->max.z};
     }
@@ -671,7 +674,22 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         failedNames += c.name;
         if (request.settings.force) report.overridden.push_back(c.id);
     }
+    // A blocked or check only run moves nothing, so its report names the files of the last export that are still there.
+    const auto keepLastExport = [&] {
+        const ExportReportRead previous = readExportReportIn(exportDir);
+        if (!previous.status.ok()) return;
+        report.files = previous.report.files;
+        report.fileOutputs = previous.report.fileOutputs;
+        report.texturesFolder = previous.report.texturesFolder;
+        report.materialsFile = previous.report.materialsFile;
+        const bool asked = report.kit.asked;
+        const std::string skipped = report.kit.skipped;
+        report.kit = previous.report.kit;
+        report.kit.asked = asked;
+        report.kit.skipped = skipped;
+    };
     if (!failedNames.empty() && request.settings.write && !request.settings.force) {
+        keepLastExport();
         report.status = fail(ErrorCode::QualityFailed, "The export was blocked because these checks failed: " + failedNames +
                                                            ". Nothing in the export folder was changed. The findings are in the export report: run \"plynth export report\" to read them.");
         finish(true);
@@ -681,16 +699,18 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     report.triangles = sceneTriangles(scene);
 
     if (!request.settings.write) {
+        keepLastExport();
         finish(true);
         progress(ExportStage::Done);
         return report;
     }
 
     // The materials file, and for a link the assembly.
-    const std::string stem = scene.building.empty() ? exportFileStem(request.project.settings.name) : scene.building;
+    const std::string stem = exportFileStem(request.project.settings.name);
     const std::string materialsName = stem + std::string(kExportMaterialsSuffix);
     {
-        const ExportMaterialSet set = materialSetOf(scene, state.textureFile);
+        ExportMaterialSet set = materialSetOf(scene, state.textureFile);
+        applyLookSettings(set, request.project.settings.look);
         const std::string text = exportMaterialsToJson(set, stem).dump(2, ' ', false, Json::error_handler_t::replace) + "\n";
         if (const Status written = fileio::writeAtomic(staging / pathFromUtf8(materialsName), text); !written.ok()) {
             report.status = written;
@@ -715,26 +735,70 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         }
     }
 
-    // Put the new files in place: the old export's files go first, then the staged ones move in.
+    // Put the new files in place: the old export's files go to a folder of their own first, so a file another program holds
+    // open keeps the whole last export, and the staged files move in.
+    const fs::path parking = exportDir / ".staging-old";
+    std::vector<std::pair<fs::path, fs::path>> parked; // where a file was, where it waits
+    std::vector<fs::path> placed;                      // the staged files already in the export folder
+    const auto park = [&](const fs::path& what) {
+        std::error_code e;
+        if (what.empty() || !fs::exists(what, e)) return true;
+        fs::create_directories(parking, e);
+        const fs::path to = parking / (std::to_string(parked.size()) + "_" + pathToUtf8(what.filename()));
+        fs::rename(what, to, e);
+        if (e) return false;
+        parked.emplace_back(what, to);
+        return true;
+    };
+    const auto putBack = [&] {
+        std::error_code e;
+        for (const fs::path& file : placed) fs::remove_all(file, e);
+        for (auto it = parked.rbegin(); it != parked.rend(); ++it) fs::rename(it->second, it->first, e);
+        fs::remove_all(parking, e);
+    };
+    bool parkedAll = true;
     if (!link) {
         const ExportReportRead previous = readExportReport(request.projectFolder);
         if (previous.status.ok() && request.outputFolder.empty()) {
-            for (const fs::path& old : previous.report.files) fs::remove(old, ec);
-            if (!previous.report.materialsFile.empty()) fs::remove(previous.report.materialsFile, ec);
-            if (!previous.report.exteriorFile.empty()) fs::remove(previous.report.exteriorFile, ec);
-            if (!previous.report.exteriorData.empty()) fs::remove(previous.report.exteriorData, ec);
-            if (!previous.report.texturesFolder.empty()) fs::remove_all(previous.report.texturesFolder, ec);
+            for (const fs::path& old : previous.report.files) parkedAll = parkedAll && park(old);
+            parkedAll = parkedAll && park(previous.report.materialsFile);
+            parkedAll = parkedAll && park(previous.report.exteriorFile);
+            parkedAll = parkedAll && park(previous.report.exteriorData);
+            parkedAll = parkedAll && park(previous.report.texturesFolder);
         }
-        fs::remove_all(exportDir / "Textures", ec);
+        parkedAll = parkedAll && park(exportDir / "Textures");
+    }
+    // The kit files of the last export in this folder go too, so a kit switched off leaves no layout behind.
+    {
+        const ExportReportRead previous = readExportReportIn(exportDir);
+        if (previous.status.ok()) {
+            parkedAll = parkedAll && park(previous.report.kit.layoutFile);
+            parkedAll = parkedAll && park(previous.report.kit.file);
+        }
+    }
+    if (!parkedAll) {
+        putBack();
+        keepLastExport();
+        report.status = fail(ErrorCode::CannotWrite, "The files of the last export in " + pathToUtf8(exportDir) +
+                                                         " could not be replaced. Another program may have one open.");
+        finish(true);
+        return report;
     }
     std::vector<fs::path> entries;
     for (fs::directory_iterator it(staging, ec), end; !ec && it != end; it.increment(ec)) entries.push_back(it->path());
     for (const fs::path& entry : entries) {
         if (!moveInto(entry, exportDir / entry.filename())) {
+            putBack();
+            keepLastExport();
             report.status = fail(ErrorCode::CannotWrite, "The file " + pathToUtf8(exportDir / entry.filename()) + " could not be moved into place.");
             finish(true);
             return report;
         }
+        placed.push_back(exportDir / entry.filename());
+    }
+    {
+        std::error_code e;
+        fs::remove_all(parking, e);
     }
     for (ExportFileOutput& out : state.files) {
         report.files.push_back(exportDir / pathFromUtf8(out.file));

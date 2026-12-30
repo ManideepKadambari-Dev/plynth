@@ -1,3 +1,4 @@
+#include "NativeSceneSupport.h"
 #include "SchemaSupport.h"
 #include "SquareFixtures.h"
 #include "TestSupport.h"
@@ -539,4 +540,19 @@ TEST_CASE("a column stands on its room's floor and reaches the room's ceiling", 
         }
     }
     CHECK(found == 2);
+}
+
+TEST_CASE("sunk walls go down to their bottom in the native build", "[core][levels][native]")
+{
+    const auto plain = test::buildNatively(twoRoomProject(0.0, 0.0), "split-plain-native");
+    const auto sunk = test::buildNatively(twoRoomProject(-0.45, 0.0), "split-sunk-native");
+    const auto lowest = [](const test::NativeBuilt& b) {
+        double low = 1e9;
+        for (const NativeInstance* walls : b.ofKind("walls")) {
+            for (const Float3& p : b.scene.meshes[walls->mesh].positions) low = std::min<double>(low, p.z + walls->transform[14]);
+        }
+        return low;
+    };
+    CHECK(lowest(*plain) > lowest(*sunk) + 0.4);
+    CHECK(lowest(*sunk) == Approx(-0.45).margin(0.01));
 }

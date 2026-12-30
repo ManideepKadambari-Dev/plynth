@@ -1,5 +1,6 @@
 #include "UprightHull.h"
 #include "BuildFixtures.h"
+#include "NativeSceneSupport.h"
 #include "SchemaSupport.h"
 #include "TestSupport.h"
 
@@ -647,4 +648,17 @@ TEST_CASE("problemPosition marks canopies and deep overhangs", "[core][canopies]
     problem.code = "floor_overhang";
     problem.object = "f1";
     CHECK_FALSE(problemPosition(project.plan, problem));
+}
+
+TEST_CASE("a canopy reaches the native build with its object name", "[core][canopies][native]") {
+    Project project = houseProject();
+    Canopy c = canopyOver("cn1", 6.0, 0.0, 9.0, 2.0);
+    c.roof.type = "gable";
+    project.plan.floors[0].canopies = {c};
+    const auto built = test::buildNatively(project, "canopy-native");
+    const NativeInstance* canopy = built->named("f1_cn1_Canopy");
+    REQUIRE(canopy != nullptr);
+    CHECK(canopy->kind == "canopy");
+    CHECK(canopy->id == "cn1");
+    CHECK_FALSE(built->scene.meshes[canopy->mesh].indices.empty());
 }

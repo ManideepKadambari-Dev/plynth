@@ -462,4 +462,3 @@ TEST_CASE("export performance shows the building and each floor against the limi
     const auto bad = flat.sample.run({"export", "performance", "--lights", "3"});
     CHECK(bad.exitCode == kExitBadArguments);
 }
-

@@ -146,3 +146,18 @@ TEST_CASE("a bad --lods word or a --lods on another command is refused", "[cli][
     const auto elsewhere = flat.sample.run({"export", "report", "--lods", "off"});
     CHECK(errorCode(elsewhere) == "bad_arguments");
 }
+
+TEST_CASE("export --format glb writes GLB files", "[cli][export][exportformat]") {
+    FormatSample flat("export-format-glb");
+    const auto outcome = flat.exportWith({"--format", "glb"});
+    REQUIRE(outcome.exitCode == kExitOk);
+    const auto& result = outcome.answer.at("result");
+    CHECK(result.at("file_format") == "glb");
+    CHECK(result.at("outputs").at("files").at(0).at("file").get<std::string>().ends_with(".glb"));
+    CHECK_FALSE(fs::exists(flat.exportFolder() / "Textures"));
+
+    // GLB is the only format, so the next export has it too.
+    const auto again = flat.exportWith();
+    REQUIRE(again.exitCode == kExitOk);
+    CHECK(again.answer.at("result").at("file_format") == "glb");
+}

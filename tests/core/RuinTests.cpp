@@ -1,3 +1,4 @@
+#include "NativeSceneSupport.h"
 #include "SchemaSupport.h"
 #include "SquareFixtures.h"
 #include "TestSupport.h"
@@ -414,4 +415,13 @@ TEST_CASE("a ruin survives a save and a read", "[core][ruin][json]")
     const PlanRead read = planFromJson(json);
     test::requireOk(read.status);
     CHECK(read.plan.ruin == p.plan.ruin);
+}
+
+TEST_CASE("a ruin builds natively with broken walls", "[core][ruin][native]")
+{
+    const Project p = ruinedTwoFloors(4, 0.8);
+    const auto built = test::buildNatively(p, "ruin-native");
+    INFO(built->errors());
+    CHECK(built->report.errorCount() == 0);
+    CHECK_FALSE(built->ofKind("walls").empty());
 }

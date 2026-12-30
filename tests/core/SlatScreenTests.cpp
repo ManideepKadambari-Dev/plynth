@@ -1,3 +1,4 @@
+#include "NativeSceneSupport.h"
 #include "SchemaSupport.h"
 #include "SquareFixtures.h"
 #include "TestSupport.h"
@@ -514,3 +515,15 @@ TEST_CASE("a screen on a curved wall follows it", "[core][slats][parts]")
     for (const CollisionPiece& piece : part->collision) CHECK(areaOf(piece.outline) > 0.0);
 }
 
+TEST_CASE("a slat screen reaches the native build with its collision", "[core][slats][native]")
+{
+    Id id;
+    Project p = projectWithScreen(screenOnW1(), id);
+    const auto built = test::buildNatively(p, "slats-native");
+    const auto screens = built->ofKind("slat_screen");
+    REQUIRE(screens.size() == 1);
+    CHECK(screens[0]->id == id);
+    const NativeMesh& mesh = built->scene.meshes[screens[0]->mesh];
+    CHECK_FALSE(mesh.indices.empty());
+    CHECK(mesh.collision != AssemblyCollision::None);
+}

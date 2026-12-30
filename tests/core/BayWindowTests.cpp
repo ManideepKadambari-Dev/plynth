@@ -1,3 +1,4 @@
+#include "NativeSceneSupport.h"
 #include "SchemaSupport.h"
 #include "SquareFixtures.h"
 #include "TestSupport.h"
@@ -413,4 +414,16 @@ TEST_CASE("a bay window's roof that would reach into the main roof's eaves is bu
     });
     REQUIRE(warned != under.problems.end());
     CHECK(warned->severity == BuildSeverity::Warning);
+}
+
+TEST_CASE("a bay reaches the native build", "[core][bay][native]")
+{
+    Id id;
+    const Project p = projectWithBay(bayOnW1(), id);
+    const auto built = test::buildNatively(p, "bay-native");
+    const auto bays = built->ofKind("bay_window");
+    REQUIRE(bays.size() == 1);
+    CHECK(bays[0]->id == id);
+    CHECK_FALSE(built->scene.meshes[bays[0]->mesh].indices.empty());
+    CHECK(built->problems("part_failed") == 0);
 }

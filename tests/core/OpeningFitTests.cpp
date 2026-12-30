@@ -399,4 +399,36 @@ std::filesystem::path fitFixtureFile()
 
 }
 
+TEST_CASE("A casing can have its own profile and a missing one falls back", "[openingfit][trim]")
+{
+    Opening d1 = test::doorOn("w1", 1.0);
+    d1.id = "o1";
+    Opening d2 = test::doorOn("w3", 2.0);
+    d2.id = "o2";
+    Project p = roomWith({d1, d2});
+    const std::vector<TrimBuild> plainAll = trimOf(p);
+    const TrimBuild* plain = kindOf(plainAll, TrimKind::Casing);
+    REQUIRE(plain != nullptr);
+    CHECK_FALSE(plain->profileMissing);
+    const std::vector<Vec3> plainSection = plain->sweeps[0].sections[0];
 
+    p.plan.floors[0].openings[0].trim.casingProfile = "square";
+    const std::vector<TrimBuild> ownAll = trimOf(p);
+    const TrimBuild* own = kindOf(ownAll, TrimKind::Casing);
+    REQUIRE(own != nullptr);
+    CHECK(own->sweeps.size() == 4);
+    CHECK_FALSE(own->profileMissing);
+    CHECK(own->sweeps[0].sections[0] != plainSection);
+    CHECK(own->sweeps[2].sections[0] == plain->sweeps[2].sections[0]);
+
+    p.plan.floors[0].openings[0].trim.casingProfile = "not_installed";
+    const std::vector<TrimBuild> missingAll = trimOf(p);
+    const TrimBuild* missing = kindOf(missingAll, TrimKind::Casing);
+    REQUIRE(missing != nullptr);
+    CHECK(missing->profileMissing);
+    CHECK(missing->sweeps.size() == 4);
+    const BuildPlan plan = makeBuildPlan(p, fitSource());
+    int warned = 0;
+    for (const BuildProblem& problem : plan.problems) warned += problem.code == "trim_profile_missing" ? 1 : 0;
+    CHECK(warned == 1);
+}

@@ -251,6 +251,7 @@ add_executable(plynth_core_tests
     core/MaterialRescanTests.cpp
     core/SampleItemRequestsTests.cpp
     core/ExportReadyTests.cpp
+    core/ExportBasicsTests.cpp
     core/StyleTests.cpp
     core/FurnishTests.cpp
     core/LightPlanTests.cpp

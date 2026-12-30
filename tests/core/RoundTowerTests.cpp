@@ -1,4 +1,5 @@
 #include "BuildFixtures.h"
+#include "NativeSceneSupport.h"
 #include "RoomFixtures.h"
 #include "SchemaSupport.h"
 #include "TestSupport.h"
@@ -446,4 +447,36 @@ TEST_CASE("a straight wall that runs on in line into a curved wall keeps its pla
     double reach = -1e9;
     for (const Vec2& q : bands[0]) reach = std::max(reach, q.x);
     CHECK(reach == Approx(3.1).margin(1e-9));
+}
+
+TEST_CASE("openings on a curved tower wall and a straight wall build natively", "[core][tower][curve][native]")
+{
+    Project p = towerProject(1);
+    AddRoundTowerCommand add(towerOver(p, 0));
+    test::requireOk(add.apply(p));
+    Floor& floor = p.plan.floors[0];
+    Opening window;
+    window.id = "owin";
+    window.wall = add.added()[0].walls[2];
+    window.type = OpeningType::Window;
+    window.width = 1.0;
+    window.height = 1.2;
+    window.sill = 0.9;
+    window.offset = 2.0;
+    floor.openings.push_back(window);
+    test::addPoint(floor, "pa", 12.0, 0.0);
+    test::addPoint(floor, "pb", 16.0, 0.0);
+    test::addWall(floor, "wstraight", "pa", "pb", 0.2);
+    Opening flat = window;
+    flat.id = "oflat";
+    flat.wall = "wstraight";
+    floor.openings.push_back(flat);
+
+    const auto built = test::buildNatively(p, "tower-native");
+    for (const char* id : {"owin", "oflat"}) {
+        INFO(id);
+        CHECK(std::any_of(built->scene.instances.begin(), built->scene.instances.end(),
+                          [&](const NativeInstance& i) { return i.id == id; }));
+    }
+    CHECK(built->problems("cut_failed") == 0);
 }

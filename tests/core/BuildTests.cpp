@@ -317,5 +317,50 @@ std::vector<std::string> fakeTasks(const BuildRequest& request)
 
 }
 
+TEST_CASE("problemPosition finds the object on the plan", "[core][build]") {
+    const Project project = buildProject();
+    const auto at = [&](const std::string& object) {
+        BuildProblem p;
+        p.object = object;
+        p.floor = "f1";
+        return problemPosition(project.plan, p);
+    };
+    const auto point = at("p2");
+    REQUIRE(point);
+    REQUIRE(point->x == Approx(4.0));
+    REQUIRE(point->y == Approx(0.0));
+    const auto wall = at("w1");
+    REQUIRE(wall);
+    REQUIRE(wall->x == Approx(2.0));
+    REQUIRE(wall->y == Approx(0.0));
+    const auto opening = at("o1");
+    REQUIRE(opening);
+    REQUIRE(opening->x == Approx(2.0));
+    REQUIRE(opening->y == Approx(0.0));
+    const auto room = at("r1");
+    REQUIRE(room);
+    REQUIRE(room->x == Approx(2.0).margin(0.6));
+    REQUIRE(room->y == Approx(2.0).margin(0.6));
+    const auto item = at("i1");
+    REQUIRE(item);
+    REQUIRE(item->x == Approx(2.0));
+    REQUIRE(item->y == Approx(2.5));
+    const auto open = at("r2");
+    REQUIRE(open);
 
+    REQUIRE_FALSE(at(""));
+    REQUIRE_FALSE(at("w99"));
+}
 
+TEST_CASE("a report written by milestone 9 reads with the new counts at 0", "[core][build][collision]") {
+    plynth::test::TempDir tmp("build-report-m9");
+    fs::create_directories(tmp.path() / "build");
+    fs::copy_file(fs::path(PLYNTH_TEST_DATA_DIR) / "build" / "build-m9.json", tmp.path() / "build" / "build.json");
+    const BuildReportRead read = readBuildReport(tmp.path());
+    plynth::test::requireOk(read.status);
+    REQUIRE(read.report.counts.materials == 3);
+    REQUIRE(read.report.counts.slabs == 0);
+    REQUIRE(read.report.counts.stairs == 0);
+    REQUIRE(read.report.counts.roofs == 0);
+    REQUIRE(read.report.counts.collision == 0);
+}

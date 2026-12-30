@@ -1,3 +1,4 @@
+#include "NativeSceneSupport.h"
 #include "SchemaSupport.h"
 #include "SquareFixtures.h"
 #include "TestSupport.h"
@@ -463,4 +464,19 @@ TEST_CASE("an awning on a curved wall has its runs meet on the bisector with no 
             CHECK(shared >= 2);
         }
     }
+}
+
+TEST_CASE("an awning reaches the native build", "[core][awning][native]")
+{
+    Id id;
+    Awning a = awningOnW1();
+    a.material = "oak_planks";
+    Project p = projectWithAwning(a, id);
+    const auto built = test::buildNatively(p, "awning-native");
+    const auto awnings = built->ofKind("awning");
+    REQUIRE(awnings.size() == 1);
+    CHECK(awnings[0]->id == id);
+    CHECK(awnings[0]->floor == "f1");
+    CHECK_FALSE(built->scene.meshes[awnings[0]->mesh].indices.empty());
+    CHECK(built->problems("part_failed") == 0);
 }

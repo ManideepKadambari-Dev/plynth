@@ -1,4 +1,5 @@
 #include "BuildFixtures.h"
+#include "NativeSceneSupport.h"
 #include "SchemaSupport.h"
 #include "TestSupport.h"
 
@@ -547,4 +548,20 @@ TEST_CASE("stepNose finds the edge the walk line enters a step by", "[lightstrip
         CHECK_THAT(nose->to.y, WithinAbs(nose->from.y, 1e-9));
         CHECK_THAT(nose->out.y, WithinAbs(-1.0, 1e-12));
     }
+}
+
+TEST_CASE("a cove strip reaches the native build as one housing", "[lightstrips][parts][native]")
+{
+    Project project = test::buildProject();
+    LightStrip cove = stripAlong(LightStripKind::Cove, {{0.5, 0.5}, {3.5, 0.5}, {3.5, 3.5}}, 2.9);
+    cove.id = "ls1";
+    project.plan.floors[0].lightStrips = {cove};
+    test::requirePlanValid(project.plan);
+    const auto built = test::buildNatively(project, "strip-native");
+    const NativeInstance* housing = built->named("f1_ls1_Strip");
+    REQUIRE(housing != nullptr);
+    CHECK(housing->kind == "light");
+    CHECK(housing->id == "ls1");
+    CHECK(built->problems("part_invalid") == 0);
+    CHECK(built->problems("part_failed") == 0);
 }

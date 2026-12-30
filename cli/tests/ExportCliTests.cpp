@@ -433,7 +433,10 @@ TEST_CASE("export report warns when the report comes from an older build", "[cli
     REQUIRE(old.answer.contains("warnings"));
     CHECK(old.answer.at("warnings").at(0).at("code") == "out_of_date");
 
-    REQUIRE(flat.exportWith().exitCode == kExitOk);
+    const auto again = flat.exportWith();
+    INFO(again.text);
+    INFO(flat.sample.run({"export", "report"}).text);
+    REQUIRE(again.exitCode == kExitOk);
     CHECK_FALSE(flat.sample.run({"export", "report"}).answer.contains("warnings"));
 }
 
