@@ -323,10 +323,9 @@ class LinkBundleTests(unittest.TestCase):
         discover(step_package)
         entries = dict((entry.name, entry) for entry in STEPS.ordered())
         self.ctx.job["meshes"] = [{"group": "shell", "file": "House.fbx", "actor": "House", "assets": []}]
-        self.assertTrue(entries["lods"].applies(self.ctx))
         self.assertTrue(entries["lod_reduction"].applies(self.ctx))
         self.bundle_job()
-        self.assertFalse(entries["lods"].applies(self.ctx))
+        self.assertNotIn("lods", entries)
         self.assertFalse(entries["lod_reduction"].applies(self.ctx))
 
     def test_a_mesh_the_plugin_found_unchanged_is_not_set_up_again(self):
