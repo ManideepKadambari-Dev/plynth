@@ -974,6 +974,8 @@ TEST_CASE("a send to an editor without Plynth Link loaded stops before anything 
     CHECK(report.status.message == kUnrealPluginNotLoaded);
     CHECK(f.script.runs == 0);
     CHECK_FALSE(f.storedOptions().target);
+}
+
 TEST_CASE("a send prepares the native export, runs the script in the editor and stores the target", "[core][link]")
 {
     LinkFixture f("link-send-native", 6921);
