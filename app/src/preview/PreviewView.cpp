@@ -264,7 +264,7 @@ void PreviewView::showSelectionView(const plynth::RenderOptions& options, const 
     } else {
         scene_->clearCamera();
     }
-    onlyButton_->setChecked(options.isolate.has_value());
+    onlyButton_->setChecked(options.isolate.has_value() && scene_->showOnlyMatched() != 0);
     topButton_->setChecked(false);
     angleButton_->setChecked(false);
 }
@@ -460,6 +460,7 @@ void PreviewView::loadNative()
     showLoadStep(tr("Reading the building"), 1, -1);
     const std::filesystem::path glb = glb_;
     const std::filesystem::path cache = glb.parent_path() / "view_textures";
+    const long long graphicsMemory = graphicsMemoryBytes();
     auto view = std::make_shared<plynth::ViewSceneLoad>();
     reader_ = new BackgroundTask(nullptr, tr("Read the 3D preview"), this);
     connect(reader_, &BackgroundTask::progress, this, [this](const QString& text, int percent) {
@@ -471,11 +472,12 @@ void PreviewView::loadNative()
         if (!cancelled)
             nativeRead(view);
     });
-    reader_->start([glb, cache, view](std::stop_token stop, const std::function<void(const QString&, int)>& progress) {
+    reader_->start([glb, cache, view, graphicsMemory](std::stop_token stop, const std::function<void(const QString&, int)>& progress) {
         progress(tr("Reading the building"), -1);
         plynth::ViewSceneOptions options;
         options.textureSize = 1024;
         options.textureCache = cache;
+        options.graphicsMemory = graphicsMemory;
         *view = plynth::loadViewScene(glb, options, stop);
         return QVariant(view->status.ok());
     });

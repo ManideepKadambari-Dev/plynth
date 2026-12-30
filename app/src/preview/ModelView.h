@@ -52,9 +52,8 @@ class ModelView : public QQuickWidget {
     Q_PROPERTY(QStringList showOnly READ showOnly NOTIFY showOnlyChanged)
     Q_PROPERTY(QAbstractItemModel* nativeBatches READ nativeBatches NOTIFY nativeChanged)
     Q_PROPERTY(QVariantList nativeMaterials READ nativeMaterials NOTIFY nativeChanged)
-    Q_PROPERTY(bool nativeClose READ nativeClose NOTIFY nativeCloseChanged)
     Q_PROPERTY(bool nativeInside READ nativeInside NOTIFY nativeCloseChanged)
-    Q_PROPERTY(QStringList nativeCloseMaterials READ nativeCloseMaterials NOTIFY nativeCloseChanged)
+    Q_PROPERTY(QStringList nativeFullMaps READ nativeFullMaps NOTIFY nativeCloseChanged)
     Q_PROPERTY(QVariantList nativeLights READ nativeLights NOTIFY nativeLightsChanged)
 public:
     enum class Preset { ThreeQuarter = 0, Top = 1 };
@@ -137,9 +136,8 @@ public:
     bool nativeActive() const { return native_ != nullptr && nativeShown_; }
     QAbstractItemModel* nativeBatches() const;
     QVariantList nativeMaterials() const;
-    bool nativeClose() const;
     bool nativeInside() const;
-    QStringList nativeCloseMaterials() const;
+    QStringList nativeFullMaps() const;
     QVariantList nativeLights() const;
     // The scene tells whether it still has maps to put on materials; a picture waits for that.
     Q_INVOKABLE void reportNativeBusy(bool busy);
@@ -177,12 +175,12 @@ public:
     // A point of the build's world (X plan x, Y minus plan y, Z up) as a scene point.
     static QVector3D fromBuildWorld(double x, double y, double z);
 
-    // Shows only the nodes of the loaded FBX files with these object names, with their children. Every other
-    // node is hidden. An empty list shows everything. When no loaded node has any of the names the scene hides
-    // nothing and showOnlyMatched is 0.
+    // Shows only the objects of the building with these names, or the nodes of loaded FBX files with their children.
+    // Every other one is hidden. An empty list shows everything. When nothing has any of the names nothing is hidden
+    // and showOnlyMatched is 0.
     void setShowOnly(const QStringList& names);
     QStringList showOnly() const { return showOnly_; }
-    // How many nodes carried one of the names after the last load: -1 before a load or with no names.
+    // How many objects carried one of the names after the last load: -1 before a load or with no names.
     int showOnlyMatched() const { return showOnlyMatched_; }
     // Called by the QML scene after it applied the names.
     Q_INVOKABLE void reportShowOnly(int matched);
@@ -228,6 +226,8 @@ private:
     void startFrameCount();
     void startLoad();
     void continueHold();
+    // True when no part, camera move or map still waits to be shown.
+    bool settled() const;
 
     // The renderer keeps a mesh or texture by its file path until a frame is drawn without it, so a file loaded
     // again at the same path waits for a few frames without any model, or the old building shows again.

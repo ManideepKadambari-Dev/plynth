@@ -68,6 +68,7 @@ void OverlayRenderer::render(const QUrl& model, const plynth::Plan& plan, double
     plynth::ViewSceneOptions viewOptions;
     const std::filesystem::path glb = model.toLocalFile().toStdWString();
     viewOptions.textureCache = glb.parent_path() / "view_textures";
+    viewOptions.graphicsMemory = graphicsMemoryBytes();
     auto loaded = std::make_shared<plynth::ViewSceneLoad>(plynth::loadViewScene(glb, viewOptions));
     if (!loaded->status.ok()) {
         delete view;
@@ -91,7 +92,7 @@ void OverlayRenderer::render(const QUrl& model, const plynth::Plan& plan, double
     }
     QTimer::singleShot(kTimeoutMs, view, [this, view]() {
         if (view_ == view)
-            finish(false);
+            finish(view->state() == ModelView::State::Ready);
     });
 }
 

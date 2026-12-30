@@ -1492,8 +1492,8 @@ A native build (see "Build engine") is drawn from `build\building.glb`. A big bu
 
 - **Shared meshes are drawn once.** Ten identical chairs, or every window of one kind, are one mesh drawn ten times.
 - **Interiors load when you need them.** You see the outside of the building first. The inside of a floor loads when the camera goes into that floor, or when you cut the view to it with **View > Cut 3D at the shown floor**.
-- **Far things are simpler.** Meshes far from the camera are drawn with fewer triangles, and pictures are shown at the size the screen needs and at full size when you come close. These are for the view only. The GLB and the Unreal send keep full detail and full size pictures.
-- **A memory budget.** The view uses at most a quarter of your free memory. When the building needs more, a line says "This building needs about ... to show in full, more than the view's budget of ...", and the interiors stay unloaded until you go inside or cut to a floor. Close other programs to give the view more room.
+- **Far things are simpler.** Meshes far from the camera are drawn with fewer triangles, and pictures are shown as smaller copies, and at full size on the surfaces close to you. These are for the view only. The GLB and the Unreal send keep full detail and full size pictures.
+- **A memory budget.** The view uses at most half of what your graphics card can give, and at most a quarter of your PC's free memory (never more than 4 GB). When the building needs more, a line says "This building needs about ... to show in full", and the interiors stay unloaded until you go inside or cut to a floor. A third of the graphics memory is kept for full size pictures. The nearest surfaces get theirs first, and when the room runs out the farthest ones keep the smaller copy. Close other programs to give the view more room.
 
 ## Sun and sky
 

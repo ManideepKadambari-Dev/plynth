@@ -122,6 +122,7 @@ public:
         }
         plynth::ViewSceneOptions viewOptions;
         viewOptions.textureCache = plan_.glb.parent_path() / "view_textures";
+        viewOptions.graphicsMemory = graphicsMemoryBytes();
         auto loaded = std::make_shared<plynth::ViewSceneLoad>(plynth::loadViewScene(plan_.glb, viewOptions, stop_));
         if (!loaded->status.ok()) {
             answer(plynth::fail(plynth::ErrorCode::RenderFailed, "The building could not be read: " + loaded->status.message));
@@ -190,11 +191,10 @@ private:
         } else if (end == End::Failed) {
             result = plynth::fail(plynth::ErrorCode::RenderFailed, toCore(view->errorText()));
         } else if (!plan_.showOnly.empty() && view->showOnlyMatched() == 0) {
-            // The native view has no object names yet. Hiding by name then has nothing to work on,
-            // and a picture of the whole building would be wrong for a render of one item.
+            // A picture of the whole building would be wrong for a render of one item.
             result = plynth::fail(plynth::ErrorCode::RenderFailed,
-                                  "The 3D view could not find the object names of the build in the loaded model, so "
-                                  "it cannot show one item alone.");
+                                  "The last build holds none of the objects to show, so the item cannot be shown alone. "
+                                  "Build the project again.");
         } else {
             QImage image = view->grabFramebuffer();
             if (!image.isNull() && image.size() != QSize(width, height))

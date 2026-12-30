@@ -6912,7 +6912,7 @@ An existing picture is replaced only by a good new one. When a render fails or i
 | `bad_arguments` | `--view` is not `three-quarter` or `top`, or `--yaw`, `--pitch` or a sun option is not a number, `--sun-azimuth` or `--sun-elevation` is given without the other, or `--time` is given with them, or `--target` is not `<floor>:<x>,<y>,<z>`, or `--at` is not `<x>,<y>`, or `--at` or `--eye-height` is given without `--inside`, or a camera option, `--floors` or `--hide-floor` is given with `--plan`. Exit 2. |
 | `cannot_write` | The picture or its folder could not be written. |
 | `graphics_unavailable` | The 3D view cannot start on this machine. |
-| `render_failed` | The 3D view gave no usable picture within the time limit of 60 seconds. |
+| `render_failed` | The 3D view gave no usable picture within the time limit of 60 seconds, or `--isolate` found none of the objects to show in the last build. |
 
 A graphics driver that hangs cannot always be stopped from inside Plynth, so a script that renders unattended should set its own time limit around the command.
 

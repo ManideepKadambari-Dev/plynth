@@ -3,7 +3,8 @@ import QtQuick3D
 import QtQuick3D.AssetUtils
 import QtQuick3D.Helpers
 
-// The 3D scene of the app: one model from an FBX file, lit, with a camera that orbits a target or flies.
+// The 3D scene of the app: the native building or one model from an FBX file, lit, with a camera that orbits a
+// target or flies.
 // "scene" is the C++ ModelView that hosts it, "Theme" holds every color and number.
 Item {
     id: root
@@ -432,7 +433,7 @@ Item {
         var t = nativeTextureComponent.createObject(root, {})
         t.source = display
         root.nativeObjects.push(t)
-        root.nativeSlots[id] = { texture: t, full: full, display: display, isFull: false, wantFull: false }
+        root.nativeSlots[id] = { texture: t, full: full, display: display, isFull: false, wantFull: false, order: 0 }
         return t
     }
 
@@ -558,30 +559,30 @@ Item {
         root.nativeWantFull()
     }
 
-    // Queues the switch of maps to full size for the materials near the camera and back to the display size for the
-    // others.
+    // Queues the switch of the maps the host chose to full size, nearest first, and of the others back to the display
+    // size. The ones that shrink go first, so the graphics memory has room before a bigger map comes in.
     function nativeWantFull() {
         var want = ({})
-        if (scene.nativeClose) {
-            var keys = scene.nativeCloseMaterials
-            for (var i = 0; i < keys.length; i++) {
-                var e = root.nativeEntries[keys[i]]
-                if (!e)
-                    continue
-                // A map bigger than 4096 pixels stays at the display size: decoding it would hold the window for
-                // most of a second and it would take a quarter of a gigabyte of video memory.
-                var names = ["baseColorMap", "normalMap", "ormMap", "mrMap", "roughnessMap", "metallicMap", "occlusionMap", "opacityMap", "emissionMap"]
-                for (var p = 0; p < names.length; p++)
-                    if (e[names[p] + "Display"] && !(e[names[p] + "FullSize"] > 4096))
-                        want[e[names[p] + "Full"] + "|" + e[names[p] + "Display"]] = true
-            }
-        }
+        var maps = scene.nativeFullMaps
+        for (var i = 0; i < maps.length; i++)
+            want[maps[i]] = i + 1
+        var jobs = root.nativeJobs.filter(function(job) { return job.kind !== "size" })
+        var grow = []
         for (var id in root.nativeSlots) {
             var slot = root.nativeSlots[id]
-            slot.wantFull = want[id] === true
-            if (slot.wantFull !== slot.isFull && slot.full !== slot.display)
-                root.nativeJobs.push({ kind: "size", slot: slot })
+            slot.order = want[slot.full] || 0
+            slot.wantFull = slot.order > 0
+            if (slot.wantFull === slot.isFull || slot.full === slot.display)
+                continue
+            if (slot.wantFull)
+                grow.push(slot)
+            else
+                jobs.push({ kind: "size", slot: slot })
         }
+        grow.sort(function(a, b) { return a.order - b.order })
+        for (var g = 0; g < grow.length; g++)
+            jobs.push({ kind: "size", slot: grow[g] })
+        root.nativeJobs = jobs
         if (root.nativeJobs.length > 0)
             nativeFeed.start()
     }
@@ -606,7 +607,10 @@ Item {
         repeat: true
         onRunningChanged: scene.reportNativeBusy(running)
         onTriggered: {
-            root.nativeStep()
+            // A picture made without a window to keep smooth takes every map at once.
+            do {
+                root.nativeStep()
+            } while (!scene.interactive && root.nativeJobs.length > 0)
             if (root.nativeJobs.length === 0)
                 stop()
         }
