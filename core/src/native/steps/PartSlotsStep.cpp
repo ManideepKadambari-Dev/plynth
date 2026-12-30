@@ -162,7 +162,7 @@ NativePartSlotsMade namePartSlots(NativeScene& scene, const Project& built, cons
                 const std::vector<std::size_t>& entries = entriesOfObject.at(object);
                 std::vector<PartMatch> matches;
                 for (const std::size_t e : entries) matches.push_back(made.info[e].match);
-                const nativekit::PartFaces faces(plan, kindOf.count(object) != 0 ? kindOf.at(object) : lead.kind, lead.floor, roofIndexOf(object), matches);
+                const nativekit::PartFaces faces(plan, kindOf.count(object) != 0 ? kindOf.at(object) : lead.kind, lead.floor, nativekit::roofIndexOf(object), matches);
 
                 NativeMesh mesh = shared;
                 const std::vector<std::string> before = nativekit::triangleSlots(mesh);

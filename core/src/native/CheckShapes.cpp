@@ -12,19 +12,19 @@ namespace {
 constexpr int kUvGrid = 256;
 constexpr double kFlatHull = 1e-6;
 
-using Point = std::array<double, 3>;
+using Direction = std::array<double, 3>;
 
-Point between(const Float3& a, const Float3& b)
+Direction between(const Float3& a, const Float3& b)
 {
     return {static_cast<double>(b.x) - a.x, static_cast<double>(b.y) - a.y, static_cast<double>(b.z) - a.z};
 }
 
-Point crossed(const Point& a, const Point& b)
+Direction crossed(const Direction& a, const Direction& b)
 {
     return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
 }
 
-double lengthOf(const Point& a)
+double lengthOf(const Direction& a)
 {
     return std::sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
 }
@@ -76,16 +76,16 @@ bool hullIsFlat(const std::vector<Float3>& points)
 {
     if (points.size() < 4) return true;
     // The farthest point from the first, the one farthest from the line through both, then the farthest from their plane.
-    Point along{};
+    Direction along{};
     for (const Float3& p : points) {
-        const Point d = between(points[0], p);
+        const Direction d = between(points[0], p);
         if (lengthOf(d) > lengthOf(along)) along = d;
     }
     const double reach = lengthOf(along);
     if (reach < kFlatHull) return true;
-    Point normal{};
+    Direction normal{};
     for (const Float3& p : points) {
-        const Point n = crossed(along, between(points[0], p));
+        const Direction n = crossed(along, between(points[0], p));
         if (lengthOf(n) > lengthOf(normal)) normal = n;
     }
     const double size = lengthOf(normal);
@@ -93,7 +93,7 @@ bool hullIsFlat(const std::vector<Float3>& points)
     double low = 0.0;
     double high = 0.0;
     for (const Float3& p : points) {
-        const Point d = between(points[0], p);
+        const Direction d = between(points[0], p);
         const double off = (d[0] * normal[0] + d[1] * normal[1] + d[2] * normal[2]) / size;
         low = std::min(low, off);
         high = std::max(high, off);
