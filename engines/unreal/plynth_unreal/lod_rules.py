@@ -33,12 +33,3 @@ def lightmap_resolution(size_cm):
     while resolution < wanted and resolution < LIGHTMAP_MAX:
         resolution *= 2
     return resolution
-
-
-LOD_FOLDER = "Textures/Lods"
-
-
-# Returns the file of one distance version of a mesh, relative to the export folder: the export writes each one
-# on its own, named after the mesh, level 1 being the nearest.
-def lod_file(asset, level):
-    return "%s/%s_LOD%d.fbx" % (LOD_FOLDER, asset, level)

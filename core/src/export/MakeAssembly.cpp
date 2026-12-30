@@ -917,21 +917,25 @@ int shadowOverlap(const ExportAssembly& assembly)
     return most;
 }
 
-// Adds to each door component the tags of the two rooms its door joins, front side first, from the gameplay
-// doors, so a game knows which rooms a door connects.
+// Adds the tags of the two rooms a door joins, front side first, from the gameplay doors.
+void addRoomTags(const Plan& plan, const GameplayData& data, std::string_view opening, std::vector<std::string>& tags)
+{
+    for (const GameplayDoor& door : data.doors) {
+        if (door.id != opening) continue;
+        for (const std::optional<Id>& room : {door.roomFront, door.roomBack}) {
+            for (std::string& tag : roomTags(plan, room)) {
+                if (std::find(tags.begin(), tags.end(), tag) == tags.end()) tags.push_back(std::move(tag));
+            }
+        }
+        return;
+    }
+}
+
+// Adds to each door component the tags of the two rooms its door joins, so a game knows which rooms a door connects.
 void addDoorRooms(const Plan& plan, const GameplayData& data, ExportAssembly& out)
 {
     for (AssemblyComponent& c : out.components) {
-        if (c.kind != AssemblyComponentKind::Door) continue;
-        for (const GameplayDoor& door : data.doors) {
-            if (door.id != c.opening) continue;
-            for (const std::optional<Id>& room : {door.roomFront, door.roomBack}) {
-                for (std::string& tag : roomTags(plan, room)) {
-                    if (std::find(c.tags.begin(), c.tags.end(), tag) == c.tags.end()) c.tags.push_back(std::move(tag));
-                }
-            }
-            break;
-        }
+        if (c.kind == AssemblyComponentKind::Door) addRoomTags(plan, data, c.opening, c.tags);
     }
 }
 
@@ -1133,6 +1137,13 @@ AssemblyExtras makeAssemblyExtras(const Project& project, const BuildPlan& plan,
     extras.tags = std::move(out.tags);
     extras.shadowOverlap = out.shadowOverlap;
     return extras;
+}
+
+std::vector<std::string> openingPieceTags(const Plan& plan, const GameplayData& data, std::string_view opening, bool door)
+{
+    std::vector<std::string> tags{door ? "Plynth.Door" : "Plynth.Window"};
+    if (door) addRoomTags(plan, data, opening, tags);
+    return tags;
 }
 
 int assemblyShadowOverlap(const ExportAssembly& assembly)

@@ -132,6 +132,14 @@ std::string fileInside(const fs::path& file, const fs::path& folder)
     return isPlainFileName(name) ? name : std::string();
 }
 
+// The asset name of the far version's mesh, from the name of its picture: House_Far_BaseColor.png gives SM_House_Far.
+std::string farMeshName(const ExportFarOutput& farOut)
+{
+    constexpr std::string_view tail = "_BaseColor.png";
+    const std::string& name = farOut.texture;
+    return name.size() > tail.size() && name.ends_with(tail) ? "SM_" + name.substr(0, name.size() - tail.size()) : std::string();
+}
+
 // Three numbers as a JSON list.
 Json xyz(const Vec3& v)
 {
@@ -216,15 +224,17 @@ Json meshList(const ExportReport& exported, const fs::path&, bool parts, std::se
         if (bundle.is_discarded() || !bundle.is_object() || !bundle.contains("meshes") || !bundle["meshes"].is_array()) return meshes;
         // The kit pieces are meshes of the bundle too, but the kit step makes them in the shared kit folder, so they
         // are not the building's own meshes.
-        std::set<std::string> kit;
+        std::set<std::string> apart;
         if (exported.kit.written && exported.kit.bundle) {
-            for (const std::string& piece : kitPieces(exported.kit.layoutFile)) kit.insert(lowered(piece));
+            for (const std::string& piece : kitPieces(exported.kit.layoutFile)) apart.insert(lowered(piece));
         }
+        // The far version is no part of the building either: the far step takes it from the bundle by its own entry of the job.
+        if (exported.budget.farOutput) apart.insert(lowered(farMeshName(*exported.budget.farOutput)));
         Json assets = Json::array();
         for (const Json& mesh : bundle["meshes"]) {
             if (!mesh.is_object() || mesh.contains("library") || !mesh.contains("asset") || !mesh["asset"].is_string()) continue;
             const std::string name = mesh["asset"].get<std::string>();
-            if (!isAssetName(name) || kit.count(lowered(name)) != 0 || !takenAssets.insert(lowered(name)).second) continue;
+            if (!isAssetName(name) || apart.count(lowered(name)) != 0 || !takenAssets.insert(lowered(name)).second) continue;
             const bool translucent = mesh.contains("translucent") && mesh["translucent"].is_boolean() && mesh["translucent"].get<bool>();
             assets.push_back(Json{{"asset", name}, {"translucent", translucent}});
         }

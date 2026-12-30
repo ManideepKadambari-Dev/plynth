@@ -12,9 +12,6 @@ JOB_ID = re.compile(r"^link-[0-9a-f]{8}$")
 CONTENT_PATH = re.compile(r"^/Game/Plynth/[A-Za-z0-9_-]+$")
 GROUP = re.compile(r"^[a-z][a-z0-9_]*$")
 MESH_FILE = re.compile(r"^([A-Za-z0-9_-]+\.fbx|[A-Za-z0-9_-]+_link\.json)$")
-INSTANCES_FILE = re.compile(r"^[A-Za-z0-9_-]+_Instances\.fbx$")
-PLACEMENTS_FILE = re.compile(r"^[A-Za-z0-9_.-]+_instances\.json$")
-KIT_FILE = re.compile(r"^[A-Za-z0-9_-]+_Kit\.fbx$")
 MATERIALS_FILE = re.compile(r"^[A-Za-z0-9_.-]+_materials\.json$")
 SLOT_NAME = re.compile(r"^[A-Za-z0-9_]+$")
 DATA_FILE = re.compile(r"^[A-Za-z0-9_.-]+$")
@@ -22,7 +19,6 @@ LEVEL_TAG = re.compile(r"^Plynth:[A-Za-z0-9_-]+$")
 LIBRARY_PATH = "/Game/Plynth/Library"
 LIBRARY_FILE = re.compile(r"^[A-Za-z0-9_.-]+_library\.json$")
 PARTS_FILE = re.compile(r"^[A-Za-z0-9_.-]+_parts\.json$")
-PARTS_MESH_FILE = re.compile(r"^[A-Za-z0-9_-]+_Parts(_[A-Za-z0-9_-]+)?\.fbx$")
 SEND_KEYS = ("shell", "openings", "props")
 ACTIONS = ("send", "remove", "clean_shared")
 ROUTES = ("blueprint", "level_instance")
@@ -44,7 +40,7 @@ TOP_KEYS = ("format", "version", "action", "job_id", "plynth_version", "building
 OPTIONAL_KEYS = ("quality", "reuse", "export_choices", "changed", "meshes", "instances", "parts", "remove", "clean", "looks",
                  "nanite", "lods", "light_distance", "openings", "openings_radius",
                  "cheap_small_props", "packed_level", "light_scale", "merge_parts")
-FAR_FILE = re.compile(r"^[A-Za-z0-9_-]+_Far\.fbx$")
+FAR_FILE = re.compile(r"^[A-Za-z0-9_-]+_link\.json$")
 FAR_TEXTURE = re.compile(r"^[A-Za-z0-9_-]+_Far_BaseColor\.png$")
 TEXTURE_FILE = re.compile(r"^[A-Za-z0-9_.-]+$")
 LOOKS_KEYS = ("variation", "copies", "shape_wear", "far_glass", "fake_interiors")
@@ -485,14 +481,10 @@ def validate_meshes(meshes):
             names.add(asset["asset"].lower())
 
 
-# Checks the instances entry, which is null or the file of the repeated meshes and the file of their placements.
+# Checks the instances entry, which is always null: repeated meshes are instances of the assembly file.
 def validate_instances(instances):
-    if instances is None:
-        return
-    keys(instances, "instances", ("file", "placements_file"))
-    text(instances["file"], "instances.file", INSTANCES_FILE)
-    text(instances["placements_file"], "instances.placements_file", PLACEMENTS_FILE, 1, 200)
-    plain_file(instances["placements_file"], "instances.placements_file")
+    if instances is not None:
+        fail("instances", "names a file of repeated meshes, which Plynth no longer writes")
 
 
 # Checks the library entry, which is null or the shared library's content path and its manifest file.
@@ -506,7 +498,8 @@ def validate_library(library):
     plain_file(library["manifest_file"], "library.manifest_file")
 
 
-# Checks the parts entry, which is null or the placements file and the group files of Plynth-made parts.
+# Checks the parts entry, which is null or the placements file. Its list of mesh files is always empty: the parts are
+# meshes of the link bundle like the rest of the building.
 def validate_parts(parts):
     if parts is None:
         return
@@ -515,43 +508,27 @@ def validate_parts(parts):
     plain_file(parts["placements_file"], "parts.placements_file")
     if not isinstance(parts["meshes"], list):
         fail("parts.meshes", "is not a list")
-    for index, mesh in enumerate(parts["meshes"]):
-        where = "parts.meshes[%d]" % index
-        keys(mesh, where, ("group", "file", "actor", "assets"))
-        text(mesh["group"], where + ".group", GROUP)
-        text(mesh["file"], where + ".file", PARTS_MESH_FILE)
-        asset_name(mesh["actor"], where + ".actor")
-        if not isinstance(mesh["assets"], list) or not mesh["assets"]:
-            fail(where + ".assets", "is not a list with at least one mesh")
-        for number, asset in enumerate(mesh["assets"]):
-            inner = "%s.assets[%d]" % (where, number)
-            keys(asset, inner, ("asset", "translucent"))
-            asset_name(asset["asset"], inner + ".asset")
-            boolean(asset["translucent"], inner + ".translucent")
+    if parts["meshes"]:
+        fail("parts.meshes", "lists mesh files, which Plynth no longer writes")
 
 
-# Checks the kit, which is null or the shared kit's content path, with the transitional file and pieces of version 3
-# both present or both missing.
+# Checks the kit, which is null or the shared kit's content path, with the names of its pieces when they are meshes of the
+# link bundle ("bundle": true).
 def validate_kit(kit):
     if kit is None:
         return
     if not isinstance(kit, dict):
         fail("kit", "is not an object")
-    names = ("content_path", "file", "pieces") if "file" in kit or "pieces" in kit else ("content_path",)
-    if "bundle" in kit:
-        names = ("content_path", "pieces", "bundle")
-    keys(kit, "kit", names)
-    if "bundle" in kit:
-        boolean(kit["bundle"], "kit.bundle")
+    keys(kit, "kit", ("content_path", "pieces", "bundle") if "bundle" in kit or "pieces" in kit else ("content_path",))
     if kit["content_path"] != KIT_PATH:
         fail("kit.content_path", "is not %s" % KIT_PATH)
-    if "file" in kit or "bundle" in kit:
-        if "bundle" not in kit:
-            text(kit["file"], "kit.file", KIT_FILE)
-        if not isinstance(kit["pieces"], list):
-            fail("kit.pieces", "is not a list")
-        for index, piece in enumerate(kit["pieces"]):
-            asset_name(piece, "kit.pieces[%d]" % index)
+    if "bundle" not in kit:
+        return
+    boolean(kit["bundle"], "kit.bundle")
+    if not isinstance(kit["pieces"], list):
+        fail("kit.pieces", "is not a list")
+    for index, piece in enumerate(kit["pieces"]):
+        asset_name(piece, "kit.pieces[%d]" % index)
 
 
 # Checks the materials file name: a file name when Pack with materials is on, null when it is off.

@@ -72,8 +72,6 @@ def read_sidecar(path):
         raise LinkError("bad_job", "The openings file %s could not be read: %s" % (path, error))
     if not isinstance(data, dict) or data.get("format") != SIDECAR_FORMAT or data.get("version") not in SIDECAR_VERSIONS:
         raise LinkError("bad_job", "The openings file %s is not a Plynth openings file of this version." % path)
-    if not isinstance(data.get("file"), str) or not re.match(r"^[A-Za-z0-9_-]+\.fbx$", data["file"]):
-        raise LinkError("bad_job", "The openings file %s names no FBX file." % path)
     pieces = data.get("pieces")
     if not isinstance(pieces, list):
         raise LinkError("bad_job", "The openings file %s has no pieces list." % path)

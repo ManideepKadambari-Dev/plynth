@@ -2,8 +2,12 @@
 #include "../RoomFixtures.h"
 #include "NativeTestScene.h"
 
+#include "native/SurfaceNumbers.h"
+
 #include <plynth/core/Build.h>
 #include <plynth/core/Export.h>
+#include <plynth/core/ExportAssembly.h>
+#include <plynth/core/GameplayData.h>
 #include <plynth/core/MaterialDescription.h>
 #include <plynth/core/Project.h>
 #include <plynth/core/native/NativeBuild.h>
@@ -13,6 +17,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <fstream>
 #include <map>
 
@@ -153,6 +158,99 @@ TEST_CASE("a native link export boxes a door leaf that has no collision of its o
     const nlohmann::json openings = nlohmann::json::parse(in);
     REQUIRE(openings.at("pieces").size() == 1);
     CHECK(openings.at("pieces")[0].at("collision") == "box");
+}
+
+TEST_CASE("a link export carries the light limits, the IES profiles, the door tags and the far version", "[core][native][export]") {
+    Fixture f("nexport-lights");
+    f.project = splitHouseProject();
+    f.project.settings.name = "Sample";
+    f.project.settings.budget.lights = 24;
+    f.project.settings.budget.farProxy.textureSize = 128;
+    LightMarker lamp;
+    lamp.id = "l1";
+    lamp.x = 1.5;
+    lamp.y = 2.0;
+    lamp.z = 2.7;
+    lamp.fixture = "downlight";
+    lamp.lumens = 800.0;
+    lamp.ies = "downlight_wide";
+    f.project.plan.floors[0].lights.push_back(lamp);
+    f.scene.instances[2].tags = {"Plynth.Part", "Part.Kind:door"};
+    requireOk(writeGlb(f.scene, buildFolder(f.dir.path()) / std::string(kBuildGlbFileName)));
+    ExportRequest r = f.request();
+    r.settings.profile = ExportProfile::Unreal;
+    r.settings.force = true;
+    r.outputFolder = buildFolder(f.dir.path()) / "links" / "unreal" / "out";
+    fs::create_directories(r.outputFolder / "IES");
+    std::ofstream(r.outputFolder / "IES" / "gone.ies") << "old";
+    const ExportReport report = runExport(r);
+    requireOk(report.status);
+
+    std::ifstream in(report.assemblyFile, std::ios::binary);
+    const nlohmann::json assembly = nlohmann::json::parse(in);
+    CHECK(assembly.at("budgets") == nlohmann::json{{"lights", 24}, {"shadowed_lights", nullptr}});
+    int profiles = 0;
+    int doors = 0;
+    for (const nlohmann::json& c : assembly.at("components")) {
+        if (c.at("kind") == "light" && c.value("ies", std::string()) == "downlight_wide") ++profiles;
+        if (c.at("kind") != "door") continue;
+        ++doors;
+        CHECK(c.at("tags") == nlohmann::json::array({"Plynth.Door"}));
+    }
+    CHECK(profiles == 1);
+    CHECK(doors == 1);
+    CHECK(fs::is_regular_file(r.outputFolder / "IES" / "downlight_wide.ies"));
+    CHECK_FALSE(fs::exists(r.outputFolder / "IES" / "gone.ies"));
+
+    // The report names the far version, its pictures are beside the building's textures and no other file lists them.
+    REQUIRE(report.budget.farOutput);
+    CHECK(report.budget.farOutput->file == "Sample_link.json");
+    CHECK(fs::is_regular_file(r.outputFolder / "Textures" / report.budget.farOutput->texture));
+    CHECK(report.budget.farOutput->distance == f.project.settings.budget.farProxy.distance);
+    std::ifstream materials(report.materialsFile, std::ios::binary);
+    const nlohmann::json listed = nlohmann::json::parse(materials);
+    for (const nlohmann::json& m : listed.at("materials")) CHECK(m.at("key") != "Sample_Far");
+}
+
+TEST_CASE("the tags of a door name the rooms it joins, front side first", "[core][native][export]") {
+    Project project = splitHouseProject();
+    GameplayData data;
+    GameplayDoor door;
+    door.id = "o1";
+    door.roomFront = "r2";
+    data.doors.push_back(door);
+    CHECK(openingPieceTags(project.plan, data, "o1", true) == std::vector<std::string>{"Plynth.Door", "Room:r2", "Room:Outside"});
+    CHECK(openingPieceTags(project.plan, data, "o1", false) == std::vector<std::string>{"Plynth.Window"});
+    CHECK(openingPieceTags(project.plan, data, "o9", true) == std::vector<std::string>{"Plynth.Door"});
+}
+
+TEST_CASE("the numbers of a material's extra maps come from the library", "[core][native][export][materials]") {
+    TempDir dir("nexport-surface");
+    const LibraryPaths paths = libraryPaths(dir.path() / "Library");
+    requireOk(initLibrary(dir.path() / "Library"));
+    MaterialInfo info = makeMaterialOnDisk(paths, "rough_stone", "Rough stone");
+    MaterialMap& height = materialMap(info.maps, MapChannel::Height);
+    height.file = "textures/height.png";
+    height.origin = MapOrigin::File;
+    height.detail = "height.png";
+    writeBytes(paths.materialItems / "rough_stone" / "textures" / "height.png", "IMG");
+    info.maps.surface.heightScale = 0.03;
+    info.maps.surface.heightMidlevel = 0.25;
+    requireOk(writeMaterialInfo(paths.materialItems / "rough_stone" / "info.json", info));
+
+    NativeMaterial m;
+    m.key = "Wall_Outside";
+    m.library = "rough_stone";
+    const std::optional<MaterialSurface> numbers = nativeSurfaceNumbers(m, paths);
+    REQUIRE(numbers);
+    CHECK(numbers->heightScale == Catch::Approx(0.03));
+    CHECK(numbers->heightMidlevel == Catch::Approx(0.25));
+    m.library = "not_there";
+    CHECK_FALSE(nativeSurfaceNumbers(m, paths));
+    m.library.clear();
+    CHECK_FALSE(nativeSurfaceNumbers(m, paths));
+    m.key = "asset:chair_oak:Seat";
+    CHECK_FALSE(nativeSurfaceNumbers(m, paths));
 }
 
 TEST_CASE("a glTF metallic roughness map becomes the packed map with occlusion off", "[core][native][export][materials]") {

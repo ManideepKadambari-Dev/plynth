@@ -8,6 +8,9 @@
 #include "plynth/core/native/NativeKit.h"
 #include "plynth/core/native/NativeMesh.h"
 #include "plynth/core/native/LinkBundle.h"
+#include "plynth/core/native/NativeOpenings.h"
+
+#include "FarBake.h"
 
 #include <array>
 #include <filesystem>
@@ -71,6 +74,9 @@ struct State {
     int packedOrm = 0;                      // materials whose maps were packed into one ORM image
     long long ormSavedBytes = 0;            // texture memory the packed images save in an engine
     Json sheets = Json::object();           // what the atlas, trim sheets and baked wear did, by "atlas", "trim_sheet", "bake_wear"
+    std::optional<ExportFarOutput> farOutput; // link: the far version with its picture, when one was made
+    std::optional<nativefar::RoomTable> windowRooms; // link: the rooms the windows light, found before the kit takes the floors
+    NativeOpeningsGlass openingsGlass;      // link: the still copies of the leaves whose glass is in the building's glass mesh
     int meshesWritten = 0;
     int meshesKept = 0;
     bool kitWritten = false;                // the kit is in the scene and its layout is in staging

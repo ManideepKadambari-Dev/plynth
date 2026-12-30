@@ -95,8 +95,12 @@ TEST_CASE("the bundle file follows its schema", "[core][native][link]") {
     TempDir dir("link-schema");
     NativeScene scene = sampleScene(dir.path());
     scene.instances[2].library.reset();
+    scene.meshes[0].colours.assign(scene.meshes[0].positions.size(), Float4{1.0f, 0.5f, 1.0f, 1.0f});
+    setMeshHash(scene.meshes[0]);
     LinkBundleMade made = makeLinkBundle(scene, dir.path() / "out", nullptr, {}, LinkBundleSettings{});
     requireOk(made.status);
+    const std::vector<GlbStream>& streams = made.bundle.meshes[0].streams;
+    CHECK(std::any_of(streams.begin(), streams.end(), [](const GlbStream& s) { return s.name == "colour" && s.type == "f32x4"; }));
     made.bundle.steps = {BuildStepTime{"link_bundle", 12}};
     const Json json = linkBundleToJson(made.bundle);
     INFO(schemaProblem("link-bundle.schema.json", plain(json)));

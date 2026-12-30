@@ -99,11 +99,13 @@ class JobFileTests(unittest.TestCase):
 
     def test_the_kit_is_null_or_the_shared_kit_path(self):
         self.assertIsNone(self.problem(kit={"content_path": "/Game/Plynth/Kit"}))
-        self.assertIsNone(self.problem(kit={"content_path": "/Game/Plynth/Kit", "file": "House_Kit.fbx",
+        self.assertIsNone(self.problem(kit={"content_path": "/Game/Plynth/Kit", "bundle": True,
                                             "pieces": ["SM_Kit_Wall_300x300x20_a1b2c3d4e5f6"]}))
+        self.assertIn("unknown field file", self.problem(kit={"content_path": "/Game/Plynth/Kit", "file": "House_Kit.fbx",
+                                                              "bundle": True, "pieces": []}))
         self.assertIn("content_path", self.problem(kit={"content_path": "/Game/Plynth/House"}))
-        self.assertIn("pieces", self.problem(kit={"content_path": "/Game/Plynth/Kit", "file": "House_Kit.fbx"}))
-        self.assertIn("content_path", self.problem(kit={"file": "House_Kit.fbx", "pieces": []}))
+        self.assertIn("pieces", self.problem(kit={"content_path": "/Game/Plynth/Kit", "bundle": True}))
+        self.assertIn("content_path", self.problem(kit={"bundle": True, "pieces": []}))
 
     def test_the_perf_check_is_null_or_a_number_of_seconds(self):
         checks = {"expected_bounds": None, "screenshot": None, "swap_probe": None, "perf": {"seconds": 10}}
@@ -126,35 +128,16 @@ class JobFileTests(unittest.TestCase):
         self.assertIn("wrong form", self.problem(library=dict(good, manifest_file="library.json")))
         self.assertIn("unknown field", self.problem(library=dict(good, extra=1)))
 
-    def test_the_parts_entry_is_null_or_a_placements_file_and_parts_meshes(self):
-        good = {"placements_file": "House_parts.json",
-                "meshes": [{"group": "building", "file": "House_Parts.fbx", "actor": "House_Parts",
-                            "assets": [{"asset": "SM_House_Parts_f1", "translucent": False}]}]}
+    # The parts are meshes of the link bundle, so the entry names the placements file and no mesh files.
+    def test_the_parts_entry_is_null_or_a_placements_file(self):
+        good = {"placements_file": "House_parts.json", "meshes": []}
+        self.assertIsNone(self.problem(parts=None))
         self.assertIsNone(self.problem(parts=good))
-        self.assertIsNone(self.problem(parts=dict(good, meshes=[])))
         self.assertIn("wrong form", self.problem(parts=dict(good, placements_file="House_instances.json")))
-        broken = {"placements_file": "House_parts.json", "meshes": [dict(good["meshes"][0], file="House.fbx")]}
-        self.assertIn("wrong form", self.problem(parts=broken))
-        self.assertIn("at least one mesh", self.problem(parts=dict(good, meshes=[dict(good["meshes"][0], assets=[])])))
-
-    # The merged parts of each floor come in a parts file of their own, <Stem>_Parts_<floor>.fbx, as a real export writes.
-    def test_each_floor_has_a_parts_file_of_its_own(self):
-        def floor(stem, tag):
-            return {"group": "building", "file": "%s_Parts_%s.fbx" % (stem, tag), "actor": "%s_Parts_%s" % (stem, tag),
-                    "assets": [{"asset": "SM_%s_Merged_%s" % (stem, tag), "translucent": False},
-                               {"asset": "SM_%s_Merged_%s_2" % (stem, tag), "translucent": False}]}
-        house = {"placements_file": "House_parts.json",
-                 "meshes": [{"group": "building", "file": "House_Parts.fbx", "actor": "House_Parts",
-                             "assets": [{"asset": "SM_House_Overhang_3213ae", "translucent": False}]},
-                            floor("House", "f1"), floor("House", "f008ep585")]}
-        self.assertIsNone(self.problem(parts=house))
-        apartment = {"placements_file": "Apartment_parts.json", "meshes": [floor("Apartment", "f1")]}
-        self.assertIsNone(self.problem(parts=apartment))
-        self.assertIsNone(self.problem(parts=dict(apartment, meshes=[floor("Villa_Garage", "f_2")])))
-        self.assertIsNone(self.problem(parts=dict(apartment, meshes=[floor("Villa", "Site")])))
-        for bad in ("House_Parts_.fbx", "House_Parts_f1.glb", "House_Parts_f.1.fbx", "House_f1.fbx"):
-            broken = dict(apartment, meshes=[dict(floor("House", "f1"), file=bad)])
-            self.assertIn("wrong form", self.problem(parts=broken), bad)
+        self.assertIn("not a list", self.problem(parts=dict(good, meshes={})))
+        old = {"group": "building", "file": "House_Parts.fbx", "actor": "House_Parts",
+               "assets": [{"asset": "SM_House_Parts_f1", "translucent": False}]}
+        self.assertIn("no longer writes", self.problem(parts=dict(good, meshes=[old])))
 
     def test_the_building_sections_are_needed(self):
         for name in ("send", "library", "blueprint", "assembly_file", "world", "action", "kit"):
@@ -221,12 +204,10 @@ class JobFileTests(unittest.TestCase):
         listed = self.meshes(("A.fbx", [("SM_House", False)]), ("B.fbx", [("sm_house", False)]))
         self.assertIn("listed twice", self.problem(meshes=listed))
 
-    def test_the_instances_entry_is_null_or_two_files(self):
-        good = {"file": "House_Instances.fbx", "placements_file": "House_instances.json"}
-        self.assertIsNone(self.problem(instances=good))
-        self.assertIn("wrong form", self.problem(instances=dict(good, file="House.fbx")))
-        self.assertIn("wrong form", self.problem(instances=dict(good, placements_file="a/b_instances.json")))
-        self.assertIn("unknown field", self.problem(instances=dict(good, extra=1)))
+    def test_the_instances_entry_is_null(self):
+        self.assertIsNone(self.problem(instances=None))
+        old = {"file": "House_Instances.fbx", "placements_file": "House_instances.json"}
+        self.assertIn("no longer writes", self.problem(instances=old))
 
 
 if __name__ == "__main__":

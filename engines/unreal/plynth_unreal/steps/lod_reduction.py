@@ -30,7 +30,7 @@ def mesh_paths(ctx):
 
 # Gives every mesh that does not use Nanite distance versions made by the engine's own reduction: about half and a
 # quarter of its triangles, shown from the screen sizes of lod_rules, the mesh itself kept as it is. Nanite meshes
-# need none, they keep a full detail fallback instead. A mesh the export sent its own versions for, a mesh with
+# need none, they keep a full detail fallback instead. A mesh the plugin built with its own versions, a mesh with
 # levels Plynth did not make and a mesh under TRIANGLE_FLOOR are left as they are. With the link's switch off the
 # versions Plynth made are taken away again.
 # Not for a job from the link bundle: the plugin gives each mesh its distance versions in its one build.
@@ -40,7 +40,7 @@ def run(ctx):
     made = 0
     for path in mesh_paths(ctx):
         mesh = ue.load(path)
-        if mesh is None or lods.link_levels(mesh) or lods.version_files(ctx, path.rsplit("/", 1)[-1]):
+        if mesh is None or lods.link_levels(mesh):
             continue
         if apply(tools, mesh, wanted_levels(ctx, mesh) if lods_on(ctx) else []):
             ctx.touched(mesh, path)

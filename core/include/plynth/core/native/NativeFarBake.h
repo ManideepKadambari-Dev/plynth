@@ -24,6 +24,7 @@ struct NativeFarBake {
     NativeFarImage colour;              // the base colour, sRGB
     NativeFarImage glow;                // red the lit value, green 1 on window glass, blue the room index over 255; linear
     bool hasGlow = false;               // the building has window glass
+    long long sourceTriangles = 0;      // the triangles of everything the far mesh was made from
     double unwrapMs = 0.0;
     double bakeMs = 0.0;
 };
@@ -32,6 +33,10 @@ struct NativeFarBake {
 // Blender export gave them.
 std::string farColourFileName(const std::string& stem);
 std::string farGlowFileName(const std::string& stem);
+
+// The key and slot of the one material a far version with a picture has: "<stem>_Far". The engine side makes that
+// material from the pictures itself, so a link lists it neither in the materials file nor in the bundle.
+std::string farMaterialKey(const std::string& stem);
 
 // As makeNativeFarMesh, and when bake is given the far mesh is unwrapped into one picture with one material slot
 // (bake->material) and the pictures are baked from the full detail surface it was made from. A bake that cannot be

@@ -29,7 +29,7 @@ TEST_CASE("a native send writes the moving pieces as an openings file of the bun
     CHECK(json.at("format") == "plynth-openings");
     CHECK(json.at("version") == 3);
     CHECK(json.at("bundle") == true);
-    CHECK(json.at("file") == "Sample_Openings.fbx");
+    CHECK_FALSE(json.contains("file"));
     REQUIRE(json.at("pieces").size() == 1);
     const nlohmann::json& piece = json.at("pieces")[0];
     CHECK(piece.at("mesh") == made.bundle.meshes[scene.instances[2].mesh].asset);

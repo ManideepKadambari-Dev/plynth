@@ -9,6 +9,7 @@ sys.path.insert(0, HERE)
 import fake_engine  # noqa: E402
 from fake_engine import StaticMesh, Store, context, engine, temp_folder, write_json  # noqa: E402
 from plynth_unreal import assembly, jobfile, library_manifest, link_bundle  # noqa: E402
+from plynth_unreal import openings_near as near  # noqa: E402
 from plynth_unreal.errors import LinkError  # noqa: E402
 from plynth_unreal.steps import library_meshes  # noqa: E402
 from plynth_unreal.registry import STEPS, discover  # noqa: E402
@@ -123,6 +124,26 @@ class LinkBundleTests(unittest.TestCase):
         finally:
             FakeLibrary.run_bundle = saved
         self.assertIn("wrote no result", raised.exception.message)
+
+    # Only the building's glass mesh has a third UV set, and only such a mesh carries the marks of its window panes. A
+    # glass mesh of an earlier send that the tag wrongly names as marked is put right although the plugin built nothing.
+    def test_the_pane_marks_follow_the_streams_of_the_mesh(self):
+        glass = mesh_entry("m1", "SM_House_Glass")
+        glass["streams"] = [{"name": name} for name in ("position", "uv0", "uv1", "uv2", "index")]
+        plain = mesh_entry("m2", "SM_House_f1_o1_Window_Glass")
+        plain["streams"] = [{"name": name} for name in ("position", "uv0", "uv1", "index")]
+        self.write(bundle([glass, plain]))
+        FakeLibrary.states = {"m1": "cached", "m2": "cached"}
+        link_bundle.prepare(self.ctx, ["SM_House_Glass", "SM_House_f1_o1_Window_Glass"])
+        self.assertTrue(link_bundle.pane_marks(self.ctx, "SM_House_Glass"))
+        self.assertFalse(link_bundle.pane_marks(self.ctx, "SM_House_f1_o1_Window_Glass"))
+        self.assertFalse(link_bundle.pane_marks(self.ctx, "SM_House"))
+        for name, before, after in (("SM_House_Glass", "0", "1"), ("SM_House_f1_o1_Window_Glass", "1", "0")):
+            mesh = self.store.add(StaticMesh(MESHES + "/" + name, ["Glass"]))
+            mesh.tags[near.LEAF_MARKS_TAG] = before
+            self.ctx.claim(mesh, MESHES + "/" + name, "unchanged")
+            meshes.mark_leaf_glass(self.ctx, mesh, MESHES + "/" + name)
+            self.assertEqual(mesh.tags[near.LEAF_MARKS_TAG], after)
 
     def plugin_folder(self, present):
         project = os.path.join(self.folder, "Project")
@@ -302,10 +323,9 @@ class LinkBundleTests(unittest.TestCase):
         discover(step_package)
         entries = dict((entry.name, entry) for entry in STEPS.ordered())
         self.ctx.job["meshes"] = [{"group": "shell", "file": "House.fbx", "actor": "House", "assets": []}]
-        self.assertTrue(entries["lods"].applies(self.ctx))
         self.assertTrue(entries["lod_reduction"].applies(self.ctx))
         self.bundle_job()
-        self.assertFalse(entries["lods"].applies(self.ctx))
+        self.assertNotIn("lods", entries)
         self.assertFalse(entries["lod_reduction"].applies(self.ctx))
 
     def test_a_mesh_the_plugin_found_unchanged_is_not_set_up_again(self):

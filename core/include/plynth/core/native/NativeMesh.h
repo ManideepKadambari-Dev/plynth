@@ -67,7 +67,8 @@ struct NativeMesh {
     // The baked wear layer "Plynth_Shape" (the bake wear option), written as COLOR_0: red occlusion, green edge, blue
     // thickness, alpha 1. One per position; empty for a mesh that has none.
     std::vector<Float4> colours;
-    // uvs[0] the material UVs (metres over the tile size); uvs[1] the lightmap UVs, only with baked lighting.
+    // uvs[0] the material UVs (metres over the tile size); uvs[1] the lightmap UVs, only with baked lighting. The glass mesh
+    // of a building sent to an engine has the marks of its panes in uvs[1] and uvs[2] instead (steps/BuildingGlass.h).
     std::vector<std::vector<Float2>> uvs;
     std::vector<std::uint32_t> indices;   // triangles, anticlockwise seen from outside
     std::vector<NativeSubmesh> submeshes; // cover indices with no gap, in slot order of first use

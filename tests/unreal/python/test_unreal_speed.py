@@ -210,7 +210,6 @@ class BatchImportTests(unittest.TestCase):
                                  for name, value in saved.items()])
         patches = [mock.patch.object(ue, "package_path", lambda path: path.split(".")[0]),
                    mock.patch.object(ue, "collision_count", lambda mesh: 1),
-                   mock.patch.object(importing, "import_fbx", self.single_fbx),
                    mock.patch.object(importing, "import_texture", self.single_texture)]
         for patch in patches:
             patch.start()
@@ -218,12 +217,6 @@ class BatchImportTests(unittest.TestCase):
 
     def tools(self, tools):
         UNREAL.AssetToolsHelpers = type("Helpers", (), {"get_asset_tools": staticmethod(lambda: tools)})
-
-    def single_fbx(self, filename, folder, name, expected, vertex_colours=False):
-        self.singles.append(filename)
-        for item in expected:
-            self.store.add(StaticMesh(folder + "/" + item, ["Main"]))
-        return "classic FBX"
 
     def single_texture(self, filename, folder, name):
         self.singles.append(filename)

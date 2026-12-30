@@ -63,7 +63,7 @@ public:
         state->linkBundleFile = state->outputRoot / pathFromUtf8(name);
 
         // The door leaves and window sashes that swing, as the file the Unreal link reads them from.
-        if (const NativeOpeningsOutcome openings = writeNativeOpenings(scene, made.bundle, state->staging, scene.building); !openings.status.ok()) {
+        if (const NativeOpeningsOutcome openings = writeNativeOpenings(scene, made.bundle, state->staging, scene.building, state->openingsGlass); !openings.status.ok()) {
             return openings.status;
         }
 
