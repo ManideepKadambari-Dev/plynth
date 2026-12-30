@@ -2,7 +2,11 @@
 
 #include "NativeTestScenes.h"
 
+#include "native/ViewWeathering.h"
+
 #include <plynth/core/native/ViewScene.h>
+
+#include <catch2/catch_approx.hpp>
 
 #include <memory>
 
@@ -212,4 +216,32 @@ TEST_CASE("batches carry their kind and floor so a floor cut is exact", "[native
     CHECK(wallsOnF1);
     CHECK(view.groups[4].batches[0].floor == "f2");
     CHECK(view.groups[4].batches[0].kind == "item");
+}
+
+TEST_CASE("painted weathering becomes a factor on the base colour of a mesh's material", "[native][view][weathering]") {
+    using Catch::Approx;
+    // Full dirt takes 85% of the way to the dirt colour, full streaks darken by 70% of the streak colour.
+    const auto dirty = nativeview::weatheredColour({0.5f, 0.5f, 0.5f}, Float4{1.0f, 0.0f, 0.0f, 1.0f});
+    CHECK(dirty[0] == Approx(0.5 + (0.16 - 0.5) * 0.85));
+    CHECK(dirty[2] == Approx(0.5 + (0.08 - 0.5) * 0.85));
+    const auto streaked = nativeview::weatheredColour({0.5f, 0.5f, 0.5f}, Float4{0.0f, 1.0f, 0.0f, 1.0f});
+    CHECK(streaked[0] == Approx(0.5 * (1.0 - 0.65 * 0.7)));
+    const auto worn = nativeview::weatheredColour({0.5f, 0.5f, 0.5f}, Float4{0.0f, 0.0f, 1.0f, 1.0f});
+    CHECK(worn[0] == Approx(0.5 + (0.78 - 0.5) * 0.6));
+
+    NativeScene scene = twoFloorScene();
+    NativeMaterial wall;
+    wall.key = "wall";
+    wall.slot = "wall";
+    wall.baseColour = {0.5f, 0.5f, 0.5f, 1.0f};
+    std::erase_if(scene.materials, [](const NativeMaterial& m) { return m.slot == "wall" || m.key == "wall"; });
+    scene.materials.push_back(wall);
+    NativeMesh& mesh = scene.meshes[0];
+    mesh.weathering.assign(mesh.positions.size(), Float4{0.0f, 0.0f, 0.0f, 1.0f});
+    mesh.weathering[0] = {1.0f, 0.0f, 0.0f, 1.0f};
+    const ViewScene view = viewOf(scene);
+    REQUIRE(view.meshes[0].shade.size() == mesh.positions.size());
+    CHECK(view.meshes[0].shade[0].x == Approx(dirty[0] / 0.5));
+    CHECK(view.meshes[0].shade[1].x == Approx(1.0));
+    CHECK(view.meshes[1].shade.empty());
 }

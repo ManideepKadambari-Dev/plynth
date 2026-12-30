@@ -1175,7 +1175,7 @@ plynth opening patterns
 
 ### decal add
 
-Lays a decal (a stain, crack, leak or mark) on a wall, a floor or a ceiling. `--decal` is an id of the decal library (`decal catalog`); the id is also the id of the library material that holds the decal's picture, and Plynth does not check it, like a material id, so a decal of your own is a material of your own library with an opacity map. A decal of the catalog takes its size and, on a wall, its height from the catalog when `--width`, `--height` and `--z` are not given. The sample decals are added to the library with the other sample items (`samples add`). A decal is laid on its surface as a flat quad 3 mm off it with the picture's colour and opacity, so it goes through the FBX, the glTF and the Unreal materials like any surface; the build warns with `decal_wall_missing` for a decal whose wall is gone and `decal_picture_missing` when the library has no such picture. A wall decal names its wall and the side of it as seen on the plan along the wall from its start. The decal can be swapped for a library asset (role `decal` in `part roles`), with Plynth's decal as the fallback.
+Lays a decal (a stain, crack, leak or mark) on a wall, a floor or a ceiling. `--decal` is an id of the decal library (`decal catalog`); the id is also the id of the library material that holds the decal's picture, and Plynth does not check it, like a material id, so a decal of your own is a material of your own library with an opacity map. A decal of the catalog takes its size and, on a wall, its height from the catalog when `--width`, `--height` and `--z` are not given. The sample decals are added to the library with the other sample items (`samples add`). A decal is laid on its surface as a flat quad 3 mm off it with the picture's colour and opacity, so it goes through the GLB and the Unreal materials like any surface; the build warns with `decal_wall_missing` for a decal whose wall is gone and `decal_picture_missing` when the library has no such picture, and leaves the decal out. A wall decal names its wall and the side of it as seen on the plan along the wall from its start. The decal can be swapped for a library asset (role `decal` in `part roles`), with Plynth's decal as the fallback.
 
 | Option | Meaning |
 |---|---|
@@ -6153,7 +6153,7 @@ The answer's `result.budget.sheets.trim_sheet` has the same fields as the atlas.
 
 ### export --bake-wear
 
-`plynth export --bake-wear` gives every mesh of the building a vertex colour layer named `Plynth_Shape`, baked from the real shape of the whole building: red is ambient occlusion (1 open, 0 closed in: corners, under sills, behind frames), green is the edge (0.5 flat, up to 1 on a sharp convex edge that sticks out, down to 0 in a sharp concave corner), blue is thickness (0 paper thin, 1 at 0.5 m or more) and alpha is 1. An engine material reads the one layer to put dirt in the real corners and wear on the real edges. Meshes the bake cannot read in place (a mesh placed more than once, kit pieces, the far version, and the library parts of a send to Unreal) get the neutral values, so a joined mesh never has the layer on only part of it. The layer is written as `COLOR_0` of each mesh in the GLB. Glass does not shade the meshes behind it.
+`plynth export --bake-wear` gives every mesh of the building a vertex colour layer named `Plynth_Shape`, baked from the real shape of the whole building: red is ambient occlusion (1 open, 0 closed in: corners, under sills, behind frames), green is the edge (0.5 flat, up to 1 on a sharp convex edge that sticks out, down to 0 in a sharp concave corner), blue is thickness (0 paper thin, 1 at 0.5 m or more) and alpha is 1. An engine material reads the one layer to put dirt in the real corners and wear on the real edges. Meshes the bake cannot read in place (a mesh placed more than once, kit pieces, the far version, and the library parts of a send to Unreal) get the neutral values, so a joined mesh never has the layer on only part of it. The layer is the vertex attribute `_PLYNTH_SHAPE` (four floats) of each mesh in the GLB. It is not `COLOR_0`, because glTF viewers multiply the base colour by that one and the building would look tinted. Glass does not shade the meshes behind it.
 
 ```
 plynth export --bake-wear
@@ -6198,12 +6198,12 @@ Changes how the build is finished. What you leave out stays. Weathering, bevel a
 
 | Option | Meaning |
 |---|---|
-| `--weathering <amount or none>` | Dirt at the foot of outside walls, streaks under sills and openings and wear on outside corners, painted into the vertex colour layer `Plynth_Weathering`. An amount from 0.05 to 1, or `none` to turn it off. |
+| `--weathering <amount or none>` | Dirt at the foot of outside walls, streaks under sills and openings and wear on outside corners, painted into the vertex colour layer `Plynth_Weathering` (red dirt, green streaks, blue wear), which is the vertex attribute `_PLYNTH_WEATHERING` in a GLB. It shows in the 3D view, in `render` and in Unreal. An amount from 0.05 to 1, or `none` to turn it off. |
 | `--dirt-height <metres>` | Dirt up from the foot of outside walls, 0 to 3. |
 | `--streaks on\|off`, `--edge-wear on\|off` | The streaks and the corner wear. |
 | `--seed <number>` | Seed of the weathering pattern, 0 to 2147483647. The same seed gives the same pattern. |
 | `--bevel <metres or none>` | Bevel width on wall corners, slab edges, sills and frames, 0.002 to 0.05. `none` for the build's own bevel, 0.01 on wall corners. Where the width does not fit, such as the end of a thin wall, the edge gets a narrower one. The edges where a wall stands on or under a slab stay sharp. |
-| `--weighted-normals on\|off` | Weighted normals on hard edges, so flat faces stay flat and bevels catch the light. |
+| `--weighted-normals on\|off` | Weighted normals on hard edges, so flat faces stay flat and bevels catch the light. Off, every face is shaded flat, except curved walls, domes and the rounded fronts of thatch. |
 | `--tiling-breakup on\|off` | Colour variation and a detail normal in the engine materials of large tiled surfaces, driven by world position, so repeats do not show. |
 
 A weathering option other than `--weathering` turns weathering on with its defaults when it is off. `--weathering none` cannot go with the other weathering options.

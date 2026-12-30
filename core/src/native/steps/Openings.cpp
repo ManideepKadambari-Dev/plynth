@@ -1,5 +1,6 @@
 #include "KitCut.h"
 #include "StepKit.h"
+#include "StepSupport.h"
 #include "UvProject.h"
 
 #include <manifold/manifold.h>
@@ -577,7 +578,7 @@ private:
                 Cutter c;
                 c.id = b.wall;
                 c.wall = b.wall;
-                c.slot = mostUsedSlot(walls);
+                c.slot = breakSlot(plan, f, b.wall);
                 c.partial = true;
                 c.mustReach = true;
                 c.runId = next++;
@@ -628,22 +629,40 @@ private:
         }
     }
 
-    static std::string mostUsedSlot(const NativeWorkObject* walls) {
-        if (walls == nullptr) {
-            return std::string(kBreakFallbackSlot);
-        }
-        std::string best;
-        std::uint32_t most = 0;
-        for (const NativeSubmesh& s : walls->mesh.submeshes) {
-            if (s.slot == kBreakFallbackSlot) {
-                return s.slot;
+    // The slot the cut faces of a break take: the one most of its wall's outside faces show, else the one most of the
+    // wall's faces show, else the plain outside wall's.
+    static std::string breakSlot(const BuildPlan& plan, std::size_t f, const Id& wall) {
+        const FloorBuild& floor = plan.floors[f];
+        const FloorMaterials* materials = nativesteps::materialsOf(plan, floor.id);
+        std::map<std::string, int> outside;
+        std::map<std::string, int> all;
+        const auto count = [&](const WallRing& ring) {
+            for (const WallEdge& edge : ring.edges) {
+                if (!edge.side || edge.wall != wall) {
+                    continue;
+                }
+                const std::string slot = nativesteps::edgeSlotOf(edge, materials);
+                ++all[slot];
+                if (edge.room.empty()) {
+                    ++outside[slot];
+                }
             }
-            if (s.indexCount > most) {
-                most = s.indexCount;
-                best = s.slot;
+        };
+        for (const WallSolid& solid : floor.wallSolids) {
+            count(solid.outline);
+            for (const WallRing& hole : solid.holes) {
+                count(hole);
             }
         }
-        return best.empty() ? std::string(kBreakFallbackSlot) : best;
+        std::string best(kBreakFallbackSlot);
+        int most = 0;
+        for (const auto& [slot, n] : outside.empty() ? all : outside) {
+            if (n > most) {
+                most = n;
+                best = slot;
+            }
+        }
+        return best;
     }
 
     static void makeThresholds(NativeBuildContext& context, const BuildPlan& plan, std::size_t f,

@@ -32,6 +32,7 @@ struct NativeKitOptions {
     // piece with a build slot that has no material in the scene keeps its placements. The kit pieces get no LODs, as in the
     // Blender export.
     bool mergeParts = false;
+    bool weightedNormals = false; // the look's weighted normals; without them every face is flat
     double narrowestBevel = 0.0; // metres; above 0 an edge bevelWidth does not fit is rounded narrower, down to this
 };
 

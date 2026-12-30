@@ -533,13 +533,23 @@ bool readMesh(const Doc& doc, const Json& gm, std::size_t number, const std::vec
     mesh.name = nameOf(gm, "mesh_" + std::to_string(number));
     if (!gm.contains("primitives") || !gm["primitives"].is_array()) throw Bad{"The mesh " + mesh.name + " has no primitives."};
 
-    std::map<std::array<int, 11>, std::size_t> blocks;
+    std::map<std::array<int, 13>, std::size_t> blocks;
     bool allNormals = true;
     bool allTangents = true;
     std::vector<std::vector<Float2>> uv(8);
     std::array<bool, 8> usedSet{};
     std::vector<Float3> normals;
     std::vector<Float4> tangents;
+    // The colour layers Plynth writes, each clean on the points of a primitive without it.
+    struct Layer {
+        std::string_view attribute;
+        std::size_t key;
+        Float4 clean;
+        bool used = false;
+        std::vector<Float4> values;
+    };
+    std::array<Layer, 2> layers{Layer{kGlbShapeAttribute, 11, Float4{1.0f, 0.5f, 1.0f, 1.0f}, false, {}},
+                                Layer{kGlbWeatheringAttribute, 12, Float4{0.0f, 0.0f, 0.0f, 1.0f}, false, {}}};
 
     for (const Json& prim : gm["primitives"]) {
         const int mode = prim.value("mode", 4);
@@ -548,7 +558,7 @@ bool readMesh(const Doc& doc, const Json& gm, std::size_t number, const std::vec
             throw Bad{"A primitive of " + mesh.name + " has no positions."};
         }
         const Json& attrs = prim["attributes"];
-        std::array<int, 11> key;
+        std::array<int, 13> key;
         key.fill(-1);
         key[0] = attrs["POSITION"].get<int>();
         if (attrs.contains("NORMAL")) key[1] = attrs["NORMAL"].get<int>();
@@ -556,6 +566,10 @@ bool readMesh(const Doc& doc, const Json& gm, std::size_t number, const std::vec
         for (std::size_t s = 0; s < 8; ++s) {
             const std::string name = "TEXCOORD_" + std::to_string(s);
             if (attrs.contains(name)) key[3 + s] = attrs[name].get<int>();
+        }
+        for (const Layer& layer : layers) {
+            const std::string name(layer.attribute);
+            if (attrs.contains(name)) key[layer.key] = attrs[name].get<int>();
         }
         std::size_t base = 0;
         std::size_t pointCount = 0;
@@ -594,6 +608,16 @@ bool readMesh(const Doc& doc, const Json& gm, std::size_t number, const std::vec
             for (std::size_t s = 0; s < 8; ++s) {
                 if (usedSet[s]) uv[s].resize(mesh.positions.size(), Float2{});
             }
+            for (Layer& layer : layers) {
+                if (key[layer.key] < 0) {
+                    layer.values.insert(layer.values.end(), pos.size(), layer.clean);
+                    continue;
+                }
+                const std::vector<float> c = readFloats(doc, key[layer.key], 4);
+                if (c.size() / 4 != pos.size()) throw Bad{"The colours of " + mesh.name + " do not match its points."};
+                layer.used = true;
+                for (std::size_t i = 0; i + 3 < c.size(); i += 4) layer.values.push_back(Float4{c[i], c[i + 1], c[i + 2], c[i + 3]});
+            }
             blocks[key] = base;
         }
         std::vector<std::uint32_t> indices;
@@ -624,6 +648,8 @@ bool readMesh(const Doc& doc, const Json& gm, std::size_t number, const std::vec
     }
     mesh.normals = allNormals ? std::move(normals) : smoothNormals(mesh.positions, mesh.indices);
     if (allTangents) mesh.tangents = std::move(tangents);
+    if (layers[0].used) mesh.colours = std::move(layers[0].values);
+    if (layers[1].used) mesh.weathering = std::move(layers[1].values);
     std::size_t sets = 0;
     for (std::size_t s = 0; s < 8; ++s) {
         if (usedSet[s]) sets = s + 1;

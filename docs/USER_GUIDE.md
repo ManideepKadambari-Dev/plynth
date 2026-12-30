@@ -2168,9 +2168,9 @@ Offsets are in metres, rotation is in degrees counter clockwise. On the command 
 
 The **Look** group, in the inspector when nothing is selected, adds finishing touches. Everything is off at first.
 
-- **Weathering** paints dirt at the foot of outside walls, streaks under sills and wear on outside corners into the vertex colours of the build. It has an **Amount**, a **Dirt height**, **Streaks under sills**, **Edge wear** and a **Seed**. Game engine materials can use the colours. Weathering does not show in the app's 3D preview.
+- **Weathering** paints dirt at the foot of outside walls, streaks under sills and wear on outside corners into a colour layer of the build. It has an **Amount**, a **Dirt height**, **Streaks under sills**, **Edge wear** and a **Seed**. It shows in the 3D view, in renders and in Unreal. An exported GLB carries it as the vertex attribute `_PLYNTH_WEATHERING` (red dirt, green streaks, blue wear), which other programs do not show by themselves: the materials stay clean until a material of yours reads it. A modular kit is not weathered.
 - **Bevel width** rounds wall corners, slab edges, sills and frames by your own width, 0.002 to 0.05 metres. Without it the build rounds wall corners by 0.01. Where your width does not fit, such as the end of a thin wall, the edge gets a narrower one.
-- **Weighted normals** keep flat faces flat and let bevels catch the light.
+- **Weighted normals** keep flat faces flat and let bevels catch the light. Without them every face is shaded flat, except curved walls, domes and the rounded fronts of thatch, which are smooth.
 - **Tiling breakup** varies the colour of large tiled surfaces and adds a fine detail normal in the engine materials, so repeats do not show.
 
 Weathering, bevels and weighted normals take effect at the next build, and tiling breakup at the next export. On the command line it is `plynth look`.
@@ -2917,7 +2917,7 @@ Each switch is off until a material needs it. Plynth turns on, by itself, the on
 | `UseDetailNormal` | `DetailNormalMap`, `DetailTiling`, `DetailNormalStrength`: a fine normal map laid over the first. |
 | `UseMacroVariation` | `MacroVariationMap`, `MacroScale`, `MacroStrength`: a large soft pattern that breaks up repeats. It has a noise picture ready. |
 | `UsePackedORM` | `ORMMap`: one picture with occlusion in red, roughness in green and metallic in blue, in place of the three. |
-| `UseShapeWear` | Reads the baked `Plynth_Shape` vertex colours, so the variation's dirt goes into real corners and its wear onto real edges. Plynth turns it on for the building's surfaces when **Wear from the building's shape** is on and the building has no painted weathering (Unreal reads only the first colour layer of a file, which is then the weathering). |
+| `UseShapeWear` | Reads the baked `Plynth_Shape` vertex colours, so the variation's dirt goes into real corners and its wear onto real edges. Plynth turns it on for the building's surfaces when **Wear from the building's shape** is on and the building has no painted weathering (a mesh has one set of vertex colours in Unreal, which then holds the weathering). |
 | `UseInteriorMapping` | `InteriorAtlas`, `InteriorGrid`, `InteriorRoomSize`, `InteriorLight`, `InteriorReflection`: a window that shows a room picture with depth that follows the view. Plynth makes these instances, `MI_<name>_Interior`, for the glass of a building with **Fake interiors** on. |
 
 Open a material instance, tick the switch and fill the parameters that appear. Something a material has that the master cannot show exactly is listed as a warning when you import it, so nothing is lost without a word.

@@ -182,20 +182,25 @@ Status addMesh(Builder& b, Json& meshes, const NativeMesh& mesh, const std::func
         attributes["TEXCOORD_" + std::to_string(set)] = b.addAccessor(view, 0, kComponentFloat, count, "VEC2");
         stream("uv" + std::to_string(set), at, data.size() * 4, count, "f32x2");
     }
-    if (mesh.colours.size() == count) {
+    // The colour layers. A mesh file of the link marks each point with alpha 0, since an engine gives a mesh without
+    // colours plain white, alpha 1, which its material must not take for paint.
+    const auto layer = [&](const std::vector<Float4>& colours, std::string_view attribute, std::string name) {
         std::vector<float> data;
         data.reserve(count * 4);
-        for (const Float4& c : mesh.colours) {
+        for (const Float4& c : colours) {
             data.push_back(c.x);
             data.push_back(c.y);
             data.push_back(c.z);
-            data.push_back(c.w);
+            data.push_back(slotInPrimitive ? 0.0f : c.w);
         }
         std::uint64_t at = 0;
         const int view = b.addView(data.data(), data.size() * 4, kTargetArray, &at);
-        attributes["COLOR_0"] = b.addAccessor(view, 0, kComponentFloat, count, "VEC4");
-        stream("colour", at, data.size() * 4, count, "f32x4");
-    }
+        attributes[std::string(attribute)] = b.addAccessor(view, 0, kComponentFloat, count, "VEC4");
+        stream(std::move(name), at, data.size() * 4, count, "f32x4");
+    };
+    const bool painted = mesh.weathering.size() == count;
+    if (painted) layer(mesh.weathering, kGlbWeatheringAttribute, "colour");
+    if (mesh.colours.size() == count) layer(mesh.colours, kGlbShapeAttribute, painted ? "shape" : "colour");
     std::uint64_t indexAt = 0;
     const int indexView = b.addView(mesh.indices.data(), mesh.indices.size() * 4, kTargetElements, &indexAt);
     stream("index", indexAt, mesh.indices.size() * 4, mesh.indices.size(), "u32");

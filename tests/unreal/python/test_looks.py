@@ -380,9 +380,28 @@ class GraphTests(unittest.TestCase):
         for output in (base, glow):
             self.assertEqual(output.properties["parameter_name"], "UseInteriorMapping")
 
+    # Both readers of the vertex colours blend by their alpha to the values that change nothing, so a mesh without
+    # colours, which Unreal shows white, is neither dirty nor worn all over.
+    def test_mesh_without_vertex_colours_stays_clean(self):
+        recorder = self.build()
+        readers = [made for made in recorder.made if type(made).__name__ == "MaterialExpressionVertexColor"]
+        self.assertEqual(len(readers), 2)
+        clean = []
+        for reader in readers:
+            masks = [link[2] for link in recorder.links if link[0] is reader]
+            alpha = [made for made in masks if made.properties.get("a")]
+            colour = [made for made in masks if made.properties.get("r")]
+            self.assertEqual((len(alpha), len(colour)), (1, 1))
+            self.assertFalse(colour[0].properties["a"])
+            blend = [link[2] for link in recorder.links if link[0] is alpha[0] and link[3] == "Alpha"]
+            self.assertEqual(len(blend), 1)
+            self.assertTrue(any(link[0] is colour[0] and link[2] is blend[0] and link[3] == "A" for link in recorder.links))
+            clean += [link[0].properties["constant"] for link in recorder.links if link[2] is blend[0] and link[3] == "B"]
+        self.assertEqual(len(clean), 2)
+
     # The graph version changed, so every project builds its master again once.
     def test_graph_version(self):
-        self.assertEqual(master_graph.GRAPH_VERSION, "master-graph-14")
+        self.assertEqual(master_graph.GRAPH_VERSION, "master-graph-16")
 
     # Glass hides the panes the second UV map marks by the PlynthLeafGlass custom data, which feeds the opacity.
     def test_leaf_panes(self):

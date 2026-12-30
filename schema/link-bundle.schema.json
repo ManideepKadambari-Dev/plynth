@@ -56,12 +56,12 @@
       }
     },
     "stream": {
-      "description": "One vertex stream inside the mesh file's binary chunk. offset counts bytes from the start of the file. Names: position (f32x3), normal (f32x3), tangent (f32x4, w the handedness), uv0 to uv7 (f32x2; the glass mesh of a building, SM_<Building>_Glass, has in uv1 which panes belong to leaves that swing (u) and 1 plus each window's lit value (v), and in uv2 the index of the room each window lights (u)), colour (f32x4, the vertex colours as they are to be read, 0 to 1), index (u32, triangles), hull_<n> (f32x3, a convex collision hull), lod<n>_index (u32).",
+      "description": "One vertex stream inside the mesh file's binary chunk. offset counts bytes from the start of the file. Names: position (f32x3), normal (f32x3), tangent (f32x4, w the handedness), uv0 to uv7 (f32x2; the glass mesh of a building, SM_<Building>_Glass, has in uv1 which panes belong to leaves that swing (u) and 1 plus each window's lit value (v), and in uv2 the index of the room each window lights (u)), index (u32, triangles), hull_<n> (f32x3, a convex collision hull), lod<n>_index (u32), colour (f32x4, the mesh's vertex colours as they are, not as sRGB: the painted weathering when the mesh has it, else the baked wear) and shape (f32x4, the baked wear of a mesh that has both). In colour and shape alpha is 0 on every point, so a mesh without colours, which the engine shows white with alpha 1, can be told apart.",
       "type": "object",
       "required": ["name", "offset", "length", "count", "type"],
       "additionalProperties": false,
       "properties": {
-        "name": { "type": "string", "pattern": "^(position|normal|tangent|uv[0-7]|colour|index|hull_[0-9]+|lod[1-9]_index)$" },
+        "name": { "type": "string", "pattern": "^(position|normal|tangent|uv[0-7]|index|hull_[0-9]+|lod[1-9]_index|colour|shape)$" },
         "offset": { "type": "integer", "minimum": 0 },
         "length": { "type": "integer", "minimum": 0 },
         "count": { "type": "integer", "minimum": 0 },

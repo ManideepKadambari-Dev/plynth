@@ -8,6 +8,9 @@ namespace plynth::nativecut {
 
 namespace {
 
+// The weathering of a point nothing is painted on.
+constexpr Float4 kClean{0.0f, 0.0f, 0.0f, 1.0f};
+
 Float3 turned(const NativeMatrix& m, Float3 v)
 {
     return Float3{static_cast<float>(m[0] * v.x + m[4] * v.y + m[8] * v.z), static_cast<float>(m[1] * v.x + m[5] * v.y + m[9] * v.z),
@@ -69,6 +72,8 @@ NativeMesh pickTriangles(const NativeMesh& mesh, const std::vector<char>& chosen
         out.positions.push_back(mesh.positions[old]);
         if (!mesh.normals.empty()) out.normals.push_back(mesh.normals[old]);
         if (!mesh.tangents.empty()) out.tangents.push_back(mesh.tangents[old]);
+        if (!mesh.colours.empty()) out.colours.push_back(mesh.colours[old]);
+        if (!mesh.weathering.empty()) out.weathering.push_back(mesh.weathering[old]);
     }
     for (std::size_t set = 0; set < mesh.uvs.size(); ++set) {
         for (const std::uint32_t old : order) out.uvs[set].push_back(old < mesh.uvs[set].size() ? mesh.uvs[set][old] : Float2{});
@@ -92,6 +97,8 @@ void MeshJoin::add(const NativeMesh& mesh, const NativeMatrix& placement, const 
     const bool flip = determinantOf(placement) < 0.0;
     const bool hasUv = !mesh.uvs.empty() && mesh.uvs[0].size() == mesh.positions.size();
     const bool hasNormal = mesh.normals.size() == mesh.positions.size();
+    const bool painted = mesh.weathering.size() == mesh.positions.size() && !mesh.weathering.empty();
+    painted_ = painted_ || painted;
     for (const NativeSubmesh& sub : mesh.submeshes) {
         Run& target = run(sub.slot);
         std::map<std::uint32_t, std::uint32_t> remap;
@@ -113,6 +120,7 @@ void MeshJoin::add(const NativeMesh& mesh, const NativeMatrix& placement, const 
                 if (length > 1e-9f) n = Float3{n.x / length, n.y / length, n.z / length};
                 normals_.push_back(n);
                 uvs_.push_back(hasUv ? mesh.uvs[0][old] : Float2{});
+                weathering_.push_back(painted ? mesh.weathering[old] : kClean);
                 remap[old] = fresh;
                 corner[c] = fresh;
             }
@@ -131,6 +139,7 @@ void MeshJoin::addTriangle(const std::string& slot, const Float3 (&points)[3], F
         positions_.push_back(points[c]);
         normals_.push_back(normal);
         uvs_.push_back(uv[c]);
+        weathering_.push_back(kClean);
     }
 }
 
@@ -142,6 +151,7 @@ NativeMesh MeshJoin::finish(const std::string& name) const
     out.positions = positions_;
     out.normals = normals_;
     out.uvs.push_back(uvs_);
+    if (painted_) out.weathering = weathering_;
     for (const Run& r : slots_) {
         if (r.indices.empty()) continue;
         NativeSubmesh sub;

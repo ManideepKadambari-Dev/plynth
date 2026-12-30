@@ -92,7 +92,9 @@ ViewGeometry::ViewGeometry(std::shared_ptr<const plynth::ViewScene> view, std::s
     const plynth::NativeMesh& mesh = view_->scene->meshes[view_->meshes[mesh_].mesh];
     const std::size_t count = mesh.positions.size();
     tangents_ = !mesh.tangents.empty() && mesh.tangents.size() == count;
-    const int floats = 8 + (tangents_ ? 6 : 0);
+    const std::vector<plynth::Float3>& shade = view_->meshes[mesh_].shade;
+    painted_ = count > 0 && shade.size() == count;
+    const int floats = 8 + (tangents_ ? 6 : 0) + (painted_ ? 4 : 0);
     stride_ = floats * static_cast<int>(sizeof(float));
     vertices_.resize(static_cast<qsizetype>(count) * stride_);
     float* out = reinterpret_cast<float*>(vertices_.data());
@@ -125,6 +127,12 @@ ViewGeometry::ViewGeometry(std::shared_ptr<const plynth::ViewScene> view, std::s
             *out++ = binormal.y();
             *out++ = binormal.z();
         }
+        if (painted_) {
+            *out++ = shade[i].x;
+            *out++ = shade[i].y;
+            *out++ = shade[i].z;
+            *out++ = 1.0f;
+        }
     }
 }
 
@@ -156,6 +164,9 @@ void ViewGeometry::setLevel(int level)
         addAttribute(QQuick3DGeometry::Attribute::BinormalSemantic, 11 * static_cast<int>(sizeof(float)),
                      QQuick3DGeometry::Attribute::F32Type);
     }
+    if (painted_)
+        addAttribute(QQuick3DGeometry::Attribute::ColorSemantic, (tangents_ ? 14 : 8) * static_cast<int>(sizeof(float)),
+                     QQuick3DGeometry::Attribute::F32Type);
     addAttribute(QQuick3DGeometry::Attribute::IndexSemantic, 0, QQuick3DGeometry::Attribute::U32Type);
     setIndexData(QByteArray(reinterpret_cast<const char*>(indices->data()),
                             static_cast<qsizetype>(indices->size() * sizeof(std::uint32_t))));
@@ -355,6 +366,7 @@ void NativeViewModel::setScene(std::shared_ptr<const plynth::ViewScene> view)
             item->batch = b;
             item->mesh = source.mesh;
             item->interior_ = group.kind == plynth::ViewGroupKind::Interior;
+            item->painted_ = !view_->meshes[source.mesh].shade.empty();
             for (const std::string& key : source.materials)
                 item->materialKeys_.append(QString::fromStdString(key));
             const plynth::NativeMesh& mesh = view_->scene->meshes[view_->meshes[source.mesh].mesh];

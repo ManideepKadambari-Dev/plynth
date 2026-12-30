@@ -37,4 +37,7 @@ struct RoundedCorner {
 // the mesh untouched, when it could not be done. corners, when given, gets the upright corners that were rounded.
 bool bevelMesh(NativeMesh& mesh, const BevelParams& params, SlotLooks& looks, std::vector<RoundedCorner>* corners = nullptr);
 
+// True when a level edge of a floor's slab has a wall of the floor under it or a wall of the next floor on it.
+bool wallAtEdge(const BuildPlan& plan, const Id& floor, Vec3 a, Vec3 b);
+
 }
