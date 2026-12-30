@@ -367,16 +367,9 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         state.splitInterior = shaping.splitInterior || shared.splitInterior;
         state.exteriorOnly = shaping.exteriorOnly || shared.exteriorVersion;
         state.packOrm = shaping.packOrm;
-        // The shaping choices the native export does not apply yet are named, so nothing is ignored in silence.
-        std::vector<std::string> unapplied;
-        if (shaping.atlas || shared.atlas) unapplied.push_back("atlas");
-        if (shaping.trimSheet || shared.trimSheets) unapplied.push_back("trim sheets");
-        if (shaping.bakeWear || shared.bakeWear) unapplied.push_back("bake wear");
-        if (!unapplied.empty()) {
-            std::string list;
-            for (const std::string& name : unapplied) list += (list.empty() ? "" : ", ") + name;
-            report.formatNotes.push_back("The native export does not apply these choices yet, so the files are written without them: " + list + ".");
-        }
+        state.atlas = shaping.atlas || shared.atlas;
+        state.trimSheet = shaping.trimSheet || shared.trimSheets;
+        state.bakeWear = shaping.bakeWear || shared.bakeWear;
     }
     for (ExportGroup& g : state.groups) {
         if (g.name.empty()) {
@@ -404,7 +397,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     report.planFingerprint = planFingerprint(request.project);
 
     // A link export whose inputs equal the last one's keeps its files, which is most sends of an unchanged building.
-    const std::string stamp = link && request.settings.write && request.reuse ? exportStamp(request, glbFile, report.planFingerprint, (state.splitInterior ? 1 : 0) | (state.exteriorOnly ? 2 : 0) | (state.packOrm ? 4 : 0)) : std::string();
+    const std::string stamp = link && request.settings.write && request.reuse ? exportStamp(request, glbFile, report.planFingerprint, (state.splitInterior ? 1 : 0) | (state.exteriorOnly ? 2 : 0) | (state.packOrm ? 4 : 0) | (state.atlas ? 8 : 0) | (state.trimSheet ? 16 : 0) | (state.bakeWear ? 32 : 0)) : std::string();
     const fs::path stampFile = exportDir / "export_stamp.txt";
     if (!stamp.empty()) {
         std::ifstream in(stampFile, std::ios::binary);
@@ -592,6 +585,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     measure.packedOrm = state.packedOrm;
     measure.ormSavedBytes = state.ormSavedBytes;
     report.budget = measureNativeBudget(measure);
+    if (!state.sheets.empty()) report.budget.sheets = state.sheets;
     report.weight = measureNativeWeight(measure, report.budget);
     report.checks.push_back(budgetCheck(report.budget, shaping));
     for (auto& [texture, file] : staged) texture->file = file;
