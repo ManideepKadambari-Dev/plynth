@@ -445,3 +445,41 @@ TEST_CASE("checkAssetMount keeps the proposal and reorientAsset applies it with 
 
     CHECK(checkAssetMount(*f.lib.catalog, f.context, "nothing").status.code == ErrorCode::NotFound);
 }
+
+TEST_CASE("turns for a front and a top put those sides in place", "[core][mount][orient]") {
+    int pairs = 0;
+    for (const MountFace front : kAllFaces) {
+        for (const MountFace top : kAllFaces) {
+            const std::optional<QuarterTurns> turns = turnsForFrontAndTop(front, top);
+            if (front == top || mountFaceName(front) == mountFaceName(top)) {
+                CHECK_FALSE(turns);
+                continue;
+            }
+            const bool opposite = (front == MountFace::Top && top == MountFace::Bottom) ||
+                                  (front == MountFace::Bottom && top == MountFace::Top) ||
+                                  (front == MountFace::Front && top == MountFace::Back) ||
+                                  (front == MountFace::Back && top == MountFace::Front) ||
+                                  (front == MountFace::Left && top == MountFace::Right) ||
+                                  (front == MountFace::Right && top == MountFace::Left);
+            if (opposite) {
+                CHECK_FALSE(turns);
+                continue;
+            }
+            REQUIRE(turns);
+            ++pairs;
+            CHECK(turnedFace(front, *turns) == MountFace::Front);
+            CHECK(turnedFace(top, *turns) == MountFace::Top);
+        }
+    }
+    CHECK(pairs == 24);
+}
+
+TEST_CASE("an asset that already faces right needs no turn and a lying one needs one", "[core][mount][orient]") {
+    CHECK(*turnsForFrontAndTop(MountFace::Front, MountFace::Top) == QuarterTurns{0, 0, 0});
+    CHECK(*turnsForFrontAndTop(MountFace::Left, MountFace::Top) == QuarterTurns{0, 0, 90});
+    CHECK(*turnsForFrontAndTop(MountFace::Right, MountFace::Top) == QuarterTurns{0, 0, 270});
+    CHECK(*turnsForFrontAndTop(MountFace::Back, MountFace::Top) == QuarterTurns{0, 0, 180});
+    const QuarterTurns lying = *turnsForFrontAndTop(MountFace::Bottom, MountFace::Front);
+    CHECK(turnedFace(MountFace::Bottom, lying) == MountFace::Front);
+    CHECK(turnedFace(MountFace::Front, lying) == MountFace::Top);
+}

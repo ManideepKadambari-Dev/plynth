@@ -1728,7 +1728,7 @@ void MainWindow::showFabImport(const QString& zip)
     fabDialog_ = storeImports_->openFabDialog({zip}, false, fab);
 }
 
-// For checks only: opens the Turn upright dialog, or runs a turn so the question after it opens.
+// For checks only: opens the Front and top dialog, or runs a turn so the question after it opens.
 void MainWindow::turnCheck(const QString& spec)
 {
     const QStringList parts = spec.split(QLatin1Char(':'));
@@ -2299,7 +2299,7 @@ void MainWindow::queueFinished(int kind, bool ok, const QString& assetId, const 
         plynth::readAssetInfo(record->folder / plynth::pathFromUtf8(plynth::kAssetInfoFileName), record->id);
     if (info.status.ok() && info.info.mount && plynth::mountNeedsTurn(*info.info.mount)) {
         const plynth::QuarterTurns turns = info.info.mount->turns;
-        statusBar_->showMessage(tr("Imported %1. It may hang by the wrong face: Turn upright with X %2, Y %3, Z %4 turns it.")
+        statusBar_->showMessage(tr("Imported %1. It may hang by the wrong face: Front and top, with turns X %2, Y %3, Z %4, fixes it.")
                                     .arg(name)
                                     .arg(turns[0])
                                     .arg(turns[1])
@@ -3708,7 +3708,7 @@ void MainWindow::materialImportFinished(bool ok, const QString& materialId, cons
         plynth::readAssetInfo(record->folder / plynth::pathFromUtf8(plynth::kAssetInfoFileName), record->id);
     if (info.status.ok() && info.info.mount && plynth::mountNeedsTurn(*info.info.mount)) {
         const plynth::QuarterTurns turns = info.info.mount->turns;
-        statusBar_->showMessage(tr("Imported %1. It may hang by the wrong face: Turn upright with X %2, Y %3, Z %4 turns it.")
+        statusBar_->showMessage(tr("Imported %1. It may hang by the wrong face: Front and top, with turns X %2, Y %3, Z %4, fixes it.")
                                     .arg(name)
                                     .arg(turns[0])
                                     .arg(turns[1])

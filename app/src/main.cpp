@@ -446,7 +446,7 @@ int main(int argc, char* argv[])
                                        QStringLiteral("Open the Fab import dialog for this model zip. For checks only."),
                                        QStringLiteral("zip"));
     QCommandLineOption turnCheckOption(QStringLiteral("turn-check"),
-                                       QStringLiteral("dialog:<asset> opens Turn upright, run:<asset>:<x>,<y>,<z> turns it and shows the "
+                                       QStringLiteral("dialog:<asset> opens Front and top, run:<asset>:<x>,<y>,<z> turns it and shows the "
                                                       "Update sizes question. For checks only."),
                                        QStringLiteral("spec"));
     QCommandLineOption integrationFileOption(QStringLiteral("integration-file"),

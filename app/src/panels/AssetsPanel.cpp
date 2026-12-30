@@ -14,13 +14,16 @@
 #include "widgets/EmptyState.h"
 #include "widgets/InspectorSection.h"
 #include "widgets/ProgressLine.h"
+#include "widgets/SideCube.h"
 
 #include <plynth/core/RoomTypes.h>
 #include <plynth/core/catalog/AssetInfo.h>
 #include <plynth/core/catalog/AssetJobs.h>
+#include <plynth/core/catalog/AssetMount.h>
 #include <plynth/core/ProjectFiles.h>
 
 #include <array>
+#include <cmath>
 #include <filesystem>
 #include <system_error>
 
@@ -576,9 +579,9 @@ void AssetsPanel::buildDetails()
         if (current_)
             emit retryRequested(fromCore(current_->id));
     });
-    turnUpright_ = new QPushButton(tr("Turn upright"), body);
+    turnUpright_ = new QPushButton(tr("Front and top"), body);
     Theme::setRole(turnUpright_, Role::Secondary);
-    turnUpright_->setToolTip(tr("Turn the model in quarter turns, clean it again and render a new thumbnail"));
+    turnUpright_->setToolTip(tr("Set which side of the model is its front and its top, clean it again and render a new thumbnail"));
     turnUpright_->setEnabled(false);
     connect(turnUpright_, &QPushButton::clicked, this, &AssetsPanel::askTurnUpright);
     openFolder_ = new QPushButton(tr("Open folder"), body);
@@ -922,9 +925,9 @@ void AssetsPanel::showDetails()
 
     const bool busy = busy_.contains(fromCore(record.id));
     turnUpright_->setEnabled(retryEnabled_ && !busy);
-    turnUpright_->setToolTip(!retryEnabled_ ? tr("Turning arrives with the import queue")
+    turnUpright_->setToolTip(!retryEnabled_ ? tr("Changing the front and top arrives with the import queue")
                              : busy         ? tr("A render or turn of this asset is already running")
-                                            : tr("Turn the model in quarter turns, clean it again and render a new thumbnail"));
+                                            : tr("Set which side of the model is its front and its top, clean it again and render a new thumbnail"));
     retry_->setEnabled(retryEnabled_ && !busy);
     retry_->setToolTip(!retryEnabled_ ? tr("Retry arrives with the import queue")
                        : busy         ? tr("A render of this asset is already running")
@@ -1151,54 +1154,121 @@ void AssetsPanel::applyEdit(const plynth::AssetEdit& edit)
     QTimer::singleShot(0, this, [this]() { host_.assetsEdited(); });
 }
 
-// Asks for the three quarter turns and sends them on. Placed items keep their size until the question after the job.
+// Asks which side of the model is its front and which is its top, shows both on the model, and sends the quarter
+// turns that make it so. Placed items keep their size until the question after the job.
 void AssetsPanel::askTurnUpright()
 {
     if (!current_)
         return;
     const Theme& t = Theme::instance();
-    DialogFrame dialog(tr("Turn upright"),
-                       tr("Turn %1 in quarter turns. X is made first, then Y, then Z. The model is cleaned again "
-                          "and its size and thumbnail are measured again. The result shows in the picture "
-                          "of the asset when the job ends.")
-                           .arg(fromCore(current_->name)),
-                       this);
+    const plynth::AssetRecord record = *current_;
+    DialogFrame dialog(tr("Front and top"),
+                       tr("Pick the side of %1 that is its front and the side that is its top, as the model is "
+                          "now. Plynth turns the model once so those sides face the way every item faces. Each "
+                          "project still sets its own turn, tilt and size per item.")
+                           .arg(fromCore(record.name)),
+                       this, true);
     dialog.setModal(true);
 
-    auto* turns = new InspectorSection(tr("Turns"), &dialog);
-    QComboBox* combos[3] = {nullptr, nullptr, nullptr};
-    const QString names[3] = {tr("Turn X"), tr("Turn Y"), tr("Turn Z")};
-    const QString tips[3] = {tr("Turn about the X axis first. Use 90 for a model that lies on its back"),
-                             tr("Turn about the Y axis second"),
-                             tr("Turn about the Z axis last, to face the model another way")};
-    for (int i = 0; i < 3; ++i) {
-        combos[i] = new QComboBox(&dialog);
-        combos[i]->setStyle(t.controlStyle());
-        for (const int degrees : {0, 90, 180, 270})
-            combos[i]->addItem(tr("%1 degrees").arg(degrees), degrees);
-        combos[i]->setToolTip(tips[i]);
-        WheelGuard::guard(combos[i]);
-        turns->addRow(names[i], combos[i]);
+    auto* row = new QHBoxLayout();
+    row->setSpacing(t.gap());
+    auto* stage = new AssetStage(true, 220, &dialog);
+    stage->thumbnail()->setToolTip(tr("The model as it is stored now. Drag to look around it"));
+    const QPixmap pixmap = record.state != plynth::AssetState::Broken && record.thumbnail == plynth::ThumbnailState::Ok
+                               ? AssetPreview::loadPixmap(QString::fromStdWString(record.thumbFile.wstring()), 220,
+                                                          devicePixelRatioF())
+                               : QPixmap();
+    if (!pixmap.isNull())
+        stage->thumbnail()->setPixmap(pixmap);
+    stage->showModel(record);
+    stage->setToolTip(tr("The model as it is stored now. Drag to look around it"));
+    auto* cube = new SideCube(&dialog);
+    cube->setSize(record.size.width, record.size.depth, record.size.height);
+    cube->setToolTip(tr("The sides of the model as it is stored now. The side you pick as the front is blue and has an "
+                        "arrow, the side you pick as the top is amber"));
+    row->addWidget(stage, 0, Qt::AlignTop);
+    row->addWidget(cube, 1);
+    dialog.content()->addLayout(row);
+
+    auto* sides = new InspectorSection(tr("Sides"), &dialog);
+    struct SideName {
+        plynth::MountFace face;
+        QString text;
+    };
+    const SideName names[] = {{plynth::MountFace::Front, tr("Front")},   {plynth::MountFace::Back, tr("Back")},
+                              {plynth::MountFace::Left, tr("Left")},     {plynth::MountFace::Right, tr("Right")},
+                              {plynth::MountFace::Top, tr("Top")},       {plynth::MountFace::Bottom, tr("Bottom")}};
+    QComboBox* frontBox = new QComboBox(&dialog);
+    QComboBox* topBox = new QComboBox(&dialog);
+    for (QComboBox* box : {frontBox, topBox}) {
+        box->setStyle(t.controlStyle());
+        for (const SideName& name : names)
+            box->addItem(name.text, static_cast<int>(name.face));
+        WheelGuard::guard(box);
     }
-    dialog.content()->addWidget(turns);
+    frontBox->setToolTip(tr("The side of the model, as it is now, that must face forward. At 0 degrees an item's front "
+                            "faces down the plan"));
+    topBox->setToolTip(tr("The side of the model, as it is now, that must point up. It must be at a right angle to the "
+                          "front, so the sides that lie along the front or opposite it are greyed out"));
+    frontBox->setCurrentIndex(frontBox->findData(static_cast<int>(plynth::MountFace::Front)));
+    topBox->setCurrentIndex(topBox->findData(static_cast<int>(plynth::MountFace::Top)));
+    sides->addRow(tr("Front is"), frontBox);
+    sides->addRow(tr("Top is"), topBox);
+    auto* result = new QLabel(&dialog);
+    result->setWordWrap(true);
+    result->setFont(t.font(TextRole::Small));
+    result->setToolTip(tr("What the turn does to the model"));
+    sides->addWide(result);
+    dialog.content()->addWidget(sides);
     dialog.content()->addStretch(1);
 
-    QPushButton* go = dialog.setMainAction(tr("Turn"));
+    QPushButton* go = dialog.setMainAction(tr("Apply"));
     QPushButton* cancel = dialog.setCancel();
-    go->setToolTip(tr("Add the turn to the import queue"));
-    cancel->setToolTip(tr("Close without turning anything"));
-    const auto anyTurn = [&combos, go]() {
-        go->setEnabled(combos[0]->currentData().toInt() != 0 || combos[1]->currentData().toInt() != 0 ||
-                       combos[2]->currentData().toInt() != 0);
+    go->setToolTip(tr("Turn the model once, clean it again and render a new thumbnail. Every project that uses it "
+                      "shows it this way on its next build"));
+    cancel->setToolTip(tr("Close without changing the model"));
+
+    const auto face = [](QComboBox* box) { return static_cast<plynth::MountFace>(box->currentData().toInt()); };
+    const auto refresh = [&]() {
+        const plynth::MountFace front = face(frontBox);
+        // A top beside the front only: grey out the same side and the opposite one.
+        auto* model = qobject_cast<QStandardItemModel*>(topBox->model());
+        for (int i = 0; i < topBox->count(); ++i) {
+            const bool ok = plynth::turnsForFrontAndTop(front, static_cast<plynth::MountFace>(topBox->itemData(i).toInt())).has_value();
+            if (model != nullptr && model->item(i) != nullptr)
+                model->item(i)->setEnabled(ok);
+        }
+        if (!plynth::turnsForFrontAndTop(front, face(topBox)).has_value()) {
+            for (int i = 0; i < topBox->count(); ++i)
+                if (plynth::turnsForFrontAndTop(front, static_cast<plynth::MountFace>(topBox->itemData(i).toInt()))) {
+                    QSignalBlocker block(topBox);
+                    topBox->setCurrentIndex(i);
+                    break;
+                }
+        }
+        const auto turns = plynth::turnsForFrontAndTop(front, face(topBox));
+        cube->setSides(front, face(topBox));
+        const bool turn = turns && (*turns)[0] + (*turns)[1] + (*turns)[2] != 0;
+        go->setEnabled(turn);
+        if (!turn) {
+            result->setText(tr("The model already faces this way, so nothing needs to change."));
+            return;
+        }
+        const std::array<double, 3> turned = plynth::turnVector({record.size.width, record.size.depth, record.size.height}, *turns);
+        result->setText(tr("The model turns %1, %2 and %3 degrees about X, Y and Z. Its new size is %4 x %5 x %6 m.")
+                            .arg((*turns)[0]).arg((*turns)[1]).arg((*turns)[2])
+                            .arg(std::abs(turned[0]), 0, 'f', 2).arg(std::abs(turned[1]), 0, 'f', 2).arg(std::abs(turned[2]), 0, 'f', 2));
     };
-    for (QComboBox* combo : combos)
-        connect(combo, &QComboBox::currentIndexChanged, &dialog, anyTurn);
-    anyTurn();
-    combos[0]->setFocus();
+    connect(frontBox, &QComboBox::currentIndexChanged, &dialog, refresh);
+    connect(topBox, &QComboBox::currentIndexChanged, &dialog, refresh);
+    refresh();
+    frontBox->setFocus();
     if (dialog.exec() != QDialog::Accepted)
         return;
-    emit turnUprightRequested(fromCore(current_->id), combos[0]->currentData().toInt(), combos[1]->currentData().toInt(),
-                              combos[2]->currentData().toInt());
+    const auto turns = plynth::turnsForFrontAndTop(face(frontBox), face(topBox));
+    if (!turns)
+        return;
+    emit turnUprightRequested(fromCore(record.id), (*turns)[0], (*turns)[1], (*turns)[2]);
 }
 
 // Asks, then deletes the selected asset with its folder.

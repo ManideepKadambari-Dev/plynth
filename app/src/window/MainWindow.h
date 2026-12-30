@@ -257,7 +257,7 @@ public:
     void setBlenderKitAddress(const QString& text);
     // For checks only: opens the Fab import dialog for a zip without waiting for it.
     void showFabImport(const QString& zip);
-    // For checks only: "dialog:<asset>" opens Turn upright for that asset, "run:<asset>:<x>,<y>,<z>" turns it through
+    // For checks only: "dialog:<asset>" opens Front and top for that asset, "run:<asset>:<x>,<y>,<z>" turns it through
     // the queue, so the Update sizes question follows. The picture waits for the window that opens.
     void turnCheck(const QString& spec);
     bool turnPictureReady() const;
