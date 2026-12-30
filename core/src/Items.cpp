@@ -163,6 +163,36 @@ bool insideRings(Vec2 position, const std::vector<std::vector<Vec2>>& rings)
     return true;
 }
 
+// The box around a set of paths, for ruling out shapes that are nowhere near each other.
+struct Box {
+    double x0 = 1e300;
+    double y0 = 1e300;
+    double x1 = -1e300;
+    double y1 = -1e300;
+
+    // True when the two boxes are more than a millimetre apart, so their shapes share no area at all.
+    bool apart(const Box& other) const
+    {
+        constexpr double kGap = 1e-3;
+        return x0 > other.x1 + kGap || other.x0 > x1 + kGap || y0 > other.y1 + kGap || other.y0 > y1 + kGap;
+    }
+};
+
+// The box around every point of the paths.
+Box boxOf(const Clipper2Lib::PathsD& paths)
+{
+    Box box;
+    for (const Clipper2Lib::PathD& path : paths) {
+        for (const Clipper2Lib::PointD& p : path) {
+            box.x0 = std::min(box.x0, p.x);
+            box.y0 = std::min(box.y0, p.y);
+            box.x1 = std::max(box.x1, p.x);
+            box.y1 = std::max(box.y1, p.y);
+        }
+    }
+    return box;
+}
+
 // What checkItem needs to know about a floor, worked out once so itemProblems can reuse it for every item.
 struct FloorContext {
     struct RoomInfo {
@@ -173,6 +203,7 @@ struct FloorContext {
     struct WallInfo {
         Id id;
         Clipper2Lib::PathsD band;
+        Box box;
     };
     std::vector<RoomInfo> rooms;
     std::vector<WallInfo> walls;
@@ -192,7 +223,9 @@ FloorContext makeContext(const Floor& floor)
         context.rooms.push_back(std::move(info));
     }
     for (const Wall& wall : floor.walls) {
-        context.walls.push_back({wall.id, toPaths(wallBand(floor, wall))});
+        Clipper2Lib::PathsD band = toPaths(wallBand(floor, wall));
+        const Box box = boxOf(band);
+        context.walls.push_back({wall.id, std::move(band), box});
     }
     return context;
 }
@@ -642,8 +675,10 @@ std::vector<ItemProblem> problemsFor(const Floor& floor, const FloorContext& con
               [](const ItemProblem& a, const ItemProblem& b) { return a.other < b.other; });
 
     const std::size_t wallsFirst = found.size();
+    const Box itemBox = boxOf(shape);
     for (const FloorContext::WallInfo& wall : context.walls) {
         if (item.wall && *item.wall == wall.id) continue;
+        if (itemBox.apart(wall.box)) continue;
         if (sharedArea(shape, wall.band) > kItemOverlapArea) {
             add(ItemProblemKind::OverlapsWall, wall.id, label + " overlaps wall " + wall.id + ".");
         }
@@ -743,6 +778,8 @@ std::vector<ItemProblem> checkItem(const Floor& floor, const Item& item, const A
 std::vector<ItemProblem> checkItem(const Floor& floor, const Item& item, const AssetLookup& lookup,
                                    const GeneratorItemLookup& generators, const AssetMountLookup& mounts)
 {
+    std::optional<RoomShapeScope> shapes;
+    if (!RoomShapeScope::openFor(floor)) shapes.emplace(floor);
     return problemsFor(floor, makeContext(floor), item, lookup, generators, mounts);
 }
 
@@ -762,6 +799,9 @@ std::vector<ItemProblem> itemProblems(const Floor& floor, const AssetLookup& loo
 {
     std::vector<ItemProblem> all;
     if (floor.items.empty()) return all;
+    // The room of every item is looked up again and again, so each room is worked out once for the whole call.
+    std::optional<RoomShapeScope> shapes;
+    if (!RoomShapeScope::openFor(floor)) shapes.emplace(floor);
     const FloorContext context = makeContext(floor);
     for (const Item& item : floor.items) {
         for (ItemProblem& p : problemsFor(floor, context, item, lookup, generators, mounts)) all.push_back(std::move(p));
