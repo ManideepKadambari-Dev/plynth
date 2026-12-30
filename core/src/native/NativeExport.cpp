@@ -706,6 +706,59 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         else if (!built.report.status.ok()) report.buildFingerprint.clear();
         buildState.planChanged = report.buildFingerprint != report.planFingerprint;
     }
+    // A blocked or check only run moves nothing, so its report names the files of the last export that are still there.
+    const auto keepLastExport = [&] {
+        const ExportReportRead previous = readExportReportIn(exportDir);
+        if (!previous.status.ok()) return;
+        report.files = previous.report.files;
+        report.fileOutputs = previous.report.fileOutputs;
+        report.texturesFolder = previous.report.texturesFolder;
+        report.materialsFile = previous.report.materialsFile;
+        report.textureCount = previous.report.textureCount;
+        report.reusedFiles = 0;
+        report.reusedTextures = 0;
+        report.partSlots = previous.report.partSlots;
+        report.lightmapMeshes = previous.report.lightmapMeshes;
+        report.lodMeshes = previous.report.lodMeshes;
+        report.lodFiles = previous.report.lodFiles;
+        report.lodTriangles = previous.report.lodTriangles;
+        report.partsData = previous.report.partsData;
+        report.partsPlacements = previous.report.partsPlacements;
+        report.partsAssets = previous.report.partsAssets;
+        report.assemblyFile = previous.report.assemblyFile;
+        report.linkBundleFile = previous.report.linkBundleFile;
+        report.exteriorFile = previous.report.exteriorFile;
+        report.exteriorData = previous.report.exteriorData;
+        report.exteriorTriangles = previous.report.exteriorTriangles;
+        report.exteriorBackPlanes = previous.report.exteriorBackPlanes;
+        report.interiorSplit = previous.report.interiorSplit;
+        report.interiors = previous.report.interiors;
+        const bool asked = report.kit.asked;
+        const std::string skipped = report.kit.skipped;
+        report.kit = previous.report.kit;
+        report.kit.asked = asked;
+        report.kit.skipped = skipped;
+    };
+    const auto blocked = [](const std::string& names) {
+        return fail(ErrorCode::QualityFailed, "The export was blocked because these checks failed: " + names +
+                                                  ". Nothing in the export folder was changed. The findings are in the export report: run \"plynth export report\" to read them.");
+    };
+    // What is wrong with the build is known before any work, so an export it blocks stops here instead of after minutes.
+    if (request.settings.write && !request.settings.force) {
+        std::vector<QualityCheckResult> first{buildCurrentCheck(buildState), buildCompleteCheck(buildState)};
+        if (link && !request.library) softenNoLibraryChecks(first);
+        std::string names;
+        for (const QualityCheckResult& c : first) {
+            if (c.status == QualityStatus::Fail) names += (names.empty() ? "" : ", ") + c.name;
+        }
+        if (!names.empty()) {
+            report.checks = std::move(first);
+            keepLastExport();
+            report.status = blocked(names);
+            finish(false);
+            return report;
+        }
+    }
     fs::remove_all(staging, ec);
     fs::create_directories(staging, ec);
     if (ec || !fs::is_directory(staging)) {
@@ -931,43 +984,9 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         failedNames += c.name;
         if (request.settings.force) report.overridden.push_back(c.id);
     }
-    // A blocked or check only run moves nothing, so its report names the files of the last export that are still there.
-    const auto keepLastExport = [&] {
-        const ExportReportRead previous = readExportReportIn(exportDir);
-        if (!previous.status.ok()) return;
-        report.files = previous.report.files;
-        report.fileOutputs = previous.report.fileOutputs;
-        report.texturesFolder = previous.report.texturesFolder;
-        report.materialsFile = previous.report.materialsFile;
-        report.textureCount = previous.report.textureCount;
-        report.reusedFiles = 0;
-        report.reusedTextures = 0;
-        report.partSlots = previous.report.partSlots;
-        report.lightmapMeshes = previous.report.lightmapMeshes;
-        report.lodMeshes = previous.report.lodMeshes;
-        report.lodFiles = previous.report.lodFiles;
-        report.lodTriangles = previous.report.lodTriangles;
-        report.partsData = previous.report.partsData;
-        report.partsPlacements = previous.report.partsPlacements;
-        report.partsAssets = previous.report.partsAssets;
-        report.assemblyFile = previous.report.assemblyFile;
-        report.linkBundleFile = previous.report.linkBundleFile;
-        report.exteriorFile = previous.report.exteriorFile;
-        report.exteriorData = previous.report.exteriorData;
-        report.exteriorTriangles = previous.report.exteriorTriangles;
-        report.exteriorBackPlanes = previous.report.exteriorBackPlanes;
-        report.interiorSplit = previous.report.interiorSplit;
-        report.interiors = previous.report.interiors;
-        const bool asked = report.kit.asked;
-        const std::string skipped = report.kit.skipped;
-        report.kit = previous.report.kit;
-        report.kit.asked = asked;
-        report.kit.skipped = skipped;
-    };
     if (!failedNames.empty() && request.settings.write && !request.settings.force) {
         keepLastExport();
-        report.status = fail(ErrorCode::QualityFailed, "The export was blocked because these checks failed: " + failedNames +
-                                                           ". Nothing in the export folder was changed. The findings are in the export report: run \"plynth export report\" to read them.");
+        report.status = blocked(failedNames);
         finish(true);
         return report;
     }
