@@ -120,6 +120,34 @@ TEST_CASE("the materials file of a native library asset names its slots and text
     CHECK(sent.textures[0].role == "base_color");
 }
 
+TEST_CASE("pictures of equal bytes and different kinds of a native library asset stay two files", "[core][native][library]") {
+    Fixture f("nlib-kinds");
+    // A white transmission map has the bytes of a white base colour, and an engine reads the two differently.
+    NativeMaterial& wall = f.scene.materials[0];
+    REQUIRE(wall.textures.size() == 1);
+    LibraryTexture glass = wall.textures[0];
+    glass.role = "transmission";
+    glass.colourSpace = "linear";
+    glass.file = wall.textures[0].file.parent_path() / "glass.png";
+    fs::copy_file(wall.textures[0].file, glass.file);
+    wall.textures.push_back(glass);
+    const NativeLibraryOutcome sent = writeNativeLibrary(f.scene, f.made.bundle, f.library, f.out, "Sample");
+    requireOk(sent.status);
+    REQUIRE(sent.exports.size() == 1);
+    const nlohmann::json materials = readJson(sent.exports[0].folder / sent.exports[0].materialsFile);
+    INFO(schemaProblem("export-materials.schema.json", materials));
+    CHECK(schemaProblem("export-materials.schema.json", materials).empty());
+    bool found = false;
+    for (const nlohmann::json& material : materials.at("materials")) {
+        if (material.at("key") != "brick_red") continue;
+        found = true;
+        CHECK(material.at("textures").at("base_color") == "Textures/wall.png");
+        CHECK(material.at("textures").at("transmission") == "Textures/glass.png");
+    }
+    CHECK(found);
+    CHECK(sent.textures.size() == 2);
+}
+
 TEST_CASE("a second native library send reuses the asset folder and sends each asset once", "[core][native][library]") {
     Fixture f("nlib-reuse");
     // The same asset placed twice makes one entry.

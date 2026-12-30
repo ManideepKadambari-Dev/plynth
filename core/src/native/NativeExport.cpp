@@ -320,8 +320,25 @@ void applyLightPlan(NativeScene& scene, const SendLights& lights)
 
 }
 
+std::string nativeTextureKey(const LibraryTexture& texture)
+{
+    const std::string& role = texture.role;
+    const char* kind = "mask";
+    if (role == "base_color" || role == "emission" || role == "specular_tint" || role == "sheen_tint") kind = "colour";
+    else if (role == "normal" || role == "coat_normal") kind = "normal";
+    else if (role == "height") kind = "height";
+    else if (role == "subsurface_radius") kind = "radius";
+    return texture.hash + ":" + kind;
+}
+
 ExportMaterial nativeExportMaterial(const NativeMaterial& m, const std::map<std::string, std::string>& textureFile)
 {
+    // The file of a texture inside the export folder: by its hash and kind, then by its hash, else its own path.
+    const auto fileOf = [&](const LibraryTexture& t) {
+        auto found = textureFile.find(nativeTextureKey(t));
+        if (found == textureFile.end()) found = textureFile.find(t.hash);
+        return found != textureFile.end() ? found->second : pathToUtf8(t.file);
+    };
     ExportMaterial e;
     e.key = m.key;
     e.material = m.library;
@@ -331,8 +348,7 @@ ExportMaterial nativeExportMaterial(const NativeMaterial& m, const std::map<std:
     if (m.alpha == NativeAlpha::Mask) e.opacityClip = m.alphaCutoff;
     const LibraryTexture* packedPair = nullptr;
     for (const LibraryTexture& t : m.textures) {
-        const auto file = textureFile.find(t.hash);
-        const std::string path = file != textureFile.end() ? file->second : pathToUtf8(t.file);
+        const std::string path = fileOf(t);
         if (t.role == "base_color") e.textures[0] = path;
         else if (t.role == "normal") e.textures[1] = path;
         else if (t.role == "roughness") e.textures[2] = path;
@@ -352,8 +368,7 @@ ExportMaterial nativeExportMaterial(const NativeMaterial& m, const std::map<std:
     // its factors multiply the map. Its red is unused, so occlusion is off and a separate occlusion map is dropped,
     // since the packed map replaces all three channels.
     if (packedPair && e.ormTexture.empty()) {
-        const auto file = textureFile.find(packedPair->hash);
-        e.ormTexture = file != textureFile.end() ? file->second : pathToUtf8(packedPair->file);
+        e.ormTexture = fileOf(*packedPair);
         e.textureHashes["orm"] = packedPair->hash;
         e.textures[2].clear();
         e.textures[3].clear();

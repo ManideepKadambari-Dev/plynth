@@ -22,8 +22,15 @@ namespace plynth {
 // The lock, staging folder, quality checks (QualityCheck.h, run in core), reuse by hash and report. steps holds
 // "prepare" from core first, then each export step, then "write_glb" and, for a link, "link_bundle". The report has
 // format "glb", and linkBundleFile for a link. Needs no Blender.
-// One scene material as an export materials entry. Texture files come from textureFile by content hash (the path
-// inside the export folder); a hash it lacks keeps the library file's own path.
+// The key of a texture in the textureFile of nativeExportMaterial that also names the kind of picture its role makes
+// it: "<hash>:colour" (base_color, emission, specular_tint, sheen_tint), "<hash>:normal" (normal, coat_normal),
+// "<hash>:height", "<hash>:radius" (subsurface_radius) or "<hash>:mask" (every other role). An engine gives each kind
+// its own compression and colour space, so two pictures of equal bytes and different kinds, such as a white base
+// colour and a white transmission map, must stay two files.
+std::string nativeTextureKey(const LibraryTexture& texture);
+
+// One scene material as an export materials entry. Texture files come from textureFile (the path inside the export
+// folder) by nativeTextureKey first, then by content hash alone; a texture it lacks keeps the library file's own path.
 ExportMaterial nativeExportMaterial(const NativeMaterial& material, const std::map<std::string, std::string>& textureFile);
 
 }

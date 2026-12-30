@@ -3,6 +3,7 @@
 
 #include <plynth/core/Build.h>
 #include <plynth/core/Export.h>
+#include <plynth/core/MaterialDescription.h>
 #include <plynth/core/Project.h>
 #include <plynth/core/native/NativeBuild.h>
 #include <plynth/core/native/NativeExport.h>
@@ -213,6 +214,71 @@ TEST_CASE("a material without a metallic roughness map keeps its values", "[core
     CHECK(e.settings.metallicScale == Catch::Approx(1.0));
     CHECK(e.settings.roughnessScale == Catch::Approx(1.0));
     CHECK(e.settings.occlusionStrength == Catch::Approx(1.0));
+}
+
+TEST_CASE("a texture key names the hash and the kind of picture its role makes it", "[core][native][export][materials]") {
+    const auto key = [](const char* role) {
+        LibraryTexture t;
+        t.hash = "abcdefabcdefabcd";
+        t.role = role;
+        return nativeTextureKey(t);
+    };
+    for (const char* role : {"base_color", "emission", "specular_tint", "sheen_tint"}) CHECK(key(role) == "abcdefabcdefabcd:colour");
+    for (const char* role : {"normal", "coat_normal"}) CHECK(key(role) == "abcdefabcdefabcd:normal");
+    CHECK(key("height") == "abcdefabcdefabcd:height");
+    CHECK(key("subsurface_radius") == "abcdefabcdefabcd:radius");
+    for (const char* role : {"roughness", "metallic", "opacity", "occlusion", "orm", "metallic_roughness", "specular", "transmission", "coat"}) {
+        CHECK(key(role) == "abcdefabcdefabcd:mask");
+    }
+}
+
+TEST_CASE("two pictures of equal bytes and different kinds keep their own files", "[core][native][export][materials]") {
+    NativeMaterial m;
+    m.key = "asset:vase:Glass";
+    const auto texture = [](const char* role) {
+        LibraryTexture t;
+        t.role = role;
+        t.hash = "1111111111111111";
+        t.file = std::string("maps/") + role + ".png";
+        return t;
+    };
+    m.textures = {texture("base_color"), texture("transmission")};
+    const std::map<std::string, std::string> files{{"1111111111111111:colour", "Textures/base_color.png"},
+                                                   {"1111111111111111:mask", "Textures/transmission.png"}};
+    const ExportMaterial e = nativeExportMaterial(m, files);
+    CHECK(e.textures[0] == "Textures/base_color.png");
+    REQUIRE(e.extraTextures.count(MapChannel::Transmission) == 1);
+    CHECK(e.extraTextures.at(MapChannel::Transmission) == "Textures/transmission.png");
+}
+
+TEST_CASE("a cut-out of a library asset keeps its opacity map, its level and its extra maps", "[core][native][export][materials]") {
+    NativeMaterial m;
+    m.key = "asset:plant:Leaf";
+    m.alpha = NativeAlpha::Mask;
+    m.alphaCutoff = 0.5f;
+    m.doubleSided = true;
+    const auto texture = [](const char* role, const char* hash) {
+        LibraryTexture t;
+        t.role = role;
+        t.hash = hash;
+        t.file = std::string("maps/") + role + ".png";
+        return t;
+    };
+    m.textures = {texture("base_color", "1111111111111111"), texture("metallic_roughness", "2222222222222222"),
+                  texture("opacity", "3333333333333333"), texture("specular", "4444444444444444")};
+    const ExportMaterial e = nativeExportMaterial(m, {});
+    CHECK(e.blend == MaterialBlend::Masked);
+    CHECK(e.twoSided);
+    REQUIRE(e.opacityClip.has_value());
+    CHECK(*e.opacityClip == Catch::Approx(0.5));
+    CHECK(e.textures[4] == "maps/opacity.png");
+    CHECK(e.ormTexture == "maps/metallic_roughness.png");
+    REQUIRE(e.extraTextures.count(MapChannel::Specular) == 1);
+    CHECK(e.extraTextures.at(MapChannel::Specular) == "maps/specular.png");
+    const MaterialDescription described = describeMaterial(e);
+    CHECK(described.features == std::vector<MaterialFeature>{MaterialFeature::Specular});
+    CHECK(described.overrides.blend == MaterialBlend::Masked);
+    CHECK(described.overrides.twoSided);
 }
 
 TEST_CASE("a native link export gives only one light of a room a shadow", "[core][native][export][lights]") {
