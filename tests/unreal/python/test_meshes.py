@@ -153,6 +153,12 @@ class MeshTests(unittest.TestCase):
             meshes.run(ctx)
         self.assertEqual(caught.exception.code, "bad_job")
 
+    def test_a_job_without_the_repeated_meshes_key_still_builds_its_meshes(self):
+        ctx = self.context([self.entry("House.fbx", [("SM_House_f1", False)])])
+        del ctx.job["instances"]
+        meshes.run(ctx)
+        self.assertEqual(self.imports, [["SM_House_f1"]])
+
     def test_the_nanite_check_passes_and_names_a_mesh_with_nanite_off(self):
         ctx = self.context([self.entry("House.fbx", [("SM_House_f1", False), ("SM_House_f1_Glass", True)])])
         meshes.run(ctx)

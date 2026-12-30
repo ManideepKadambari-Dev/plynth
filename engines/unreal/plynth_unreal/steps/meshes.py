@@ -12,7 +12,7 @@ from ..registry import step
 @step("meshes", 30, "import_failed")
 def run(ctx):
     counts = [0, 0]
-    if ctx.job["instances"] is not None:
+    if ctx.job.get("instances") is not None:
         raise LinkError("bad_job", "This job sends repeated meshes from an FBX file, which Plynth no longer makes.")
     wanted = [asset["asset"] for mesh in ctx.job["meshes"] for asset in mesh["assets"]]
     if ctx.job.get("parts") is not None and ctx.send_parts():
