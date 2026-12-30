@@ -461,3 +461,20 @@ TEST_CASE("the --name help lists the allowed characters", "[cli][export][groups]
     CHECK(outcome.text.find("A-Z") != std::string::npos);
     CHECK(outcome.text.find("hyphen") != std::string::npos);
 }
+
+TEST_CASE("export of a grouped project writes the group files", "[cli][export][groups]") {
+    GroupedSample flat("groups-export");
+    const auto outcome = flat.exportNow();
+    REQUIRE(outcome.exitCode == kExitOk);
+    const auto& result = outcome.answer.at("result");
+    CHECK(result.at("exported") == true);
+    CHECK(fs::exists(flat.sample.folder / "export" / "flat_Walls.glb"));
+    CHECK(fs::exists(flat.sample.folder / "export" / "flat_Floors.glb"));
+    CHECK(fs::exists(flat.sample.folder / "export" / "flat_Furniture_Living.glb"));
+
+    REQUIRE(flat.run({"export", "groups", "rename", "furniture_r1", "--name", "Lounge props"}).exitCode == kExitOk);
+    const auto again = flat.exportNow();
+    REQUIRE(again.exitCode == kExitOk);
+    CHECK(fs::exists(flat.sample.folder / "export" / "flat_Lounge_props.glb"));
+    CHECK_FALSE(fs::exists(flat.sample.folder / "export" / "flat_Furniture_Living.glb"));
+}

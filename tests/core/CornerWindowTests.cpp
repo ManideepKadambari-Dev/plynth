@@ -237,3 +237,19 @@ TEST_CASE("plans without corner windows build their corner glass and sills as be
     CHECK(sill->sweeps.size() == 2);
     CHECK(facadeProblems(p.plan.floors[0]).empty());
 }
+
+TEST_CASE("the two windows of a corner window with a post reach the native build", "[core][corner][native]")
+{
+    CornerWindow w = cornerAtP2();
+    w.post = 0.12;
+    w.fill = "fixed_window";
+    AddCornerWindowCommand add(w);
+    const Project p = projectWithCorner(add);
+    const auto built = test::buildNatively(p, "corner-native");
+    int found = 0;
+    for (const NativeInstance& instance : built->scene.instances) {
+        if (instance.id == add.firstId() || instance.id == add.secondId()) ++found;
+    }
+    CHECK(found >= 2);
+    CHECK(built->problems("part_failed") == 0);
+}

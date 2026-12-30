@@ -426,4 +426,14 @@ TEST_CASE("build --check finds a missing generator and starts nothing", "[cli][b
     CHECK_FALSE(fs::exists(f.sample.folder / "build"));
 }
 
-
+TEST_CASE("the help of build names generators", "[cli][help][generator]") {
+    const CliScratch s("genbuild-help");
+    const Outcome outcome = runChecked({"help"});
+    std::string description;
+    for (const auto& command : outcome.answer.at("result").at("commands")) {
+        if (command.at("command") == "build") {
+            description = command.at("description").get<std::string>();
+        }
+    }
+    CHECK(description.find("enerator") != std::string::npos);
+}

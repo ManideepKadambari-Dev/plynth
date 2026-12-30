@@ -4,6 +4,8 @@
 #include "TestSupport.h"
 
 #include <plynth/core/Build.h>
+#include <plynth/core/native/GlbReader.h>
+#include <plynth/core/native/GlbWriter.h>
 #include <plynth/core/EngineLink.h>
 #include <plynth/core/ExportGroups.h>
 #include <plynth/core/ProjectFiles.h>
@@ -974,6 +976,8 @@ TEST_CASE("a send to an editor without Plynth Link loaded stops before anything 
     CHECK(report.status.message == kUnrealPluginNotLoaded);
     CHECK(f.script.runs == 0);
     CHECK_FALSE(f.storedOptions().target);
+}
+
 TEST_CASE("a send prepares the native export, runs the script in the editor and stores the target", "[core][link]")
 {
     LinkFixture f("link-send-native", 6921);
@@ -1049,4 +1053,130 @@ TEST_CASE("a send with no build is refused and nothing runs in the editor", "[co
     CHECK(report.status.code == ErrorCode::NotFound);
     CHECK(report.status.message.find("Build the project first.") != std::string::npos);
     CHECK(f.editor->commands() == 0);
+}
+
+namespace {
+
+// Rebuilds the fixture's project after a change of the plan, so the building file follows it.
+void rebuildWith(LinkFixture& f, double wallThickness)
+{
+    f.request.project.plan.floors[0].walls[0].thickness = wallThickness;
+    BuildRequest again;
+    again.projectFolder = f.projectFolder;
+    again.project = f.request.project;
+    requireOk(runBuild(again).status);
+}
+
+}
+
+TEST_CASE("a blocked export sends nothing and stores no target", "[core][link]")
+{
+    LinkFixture f("link-blocked", 6935);
+    f.openEditor("Cottage");
+    // A mesh with a name the naming rules refuse makes a check fail.
+    const fs::path built = f.projectFolder / "build" / "building.glb";
+    GlbRead read = readGlb(built);
+    requireOk(read.status);
+    REQUIRE_FALSE(read.scene.meshes.empty());
+    read.scene.meshes[0].name = "Wall One";
+    requireOk(writeGlb(read.scene, built));
+
+    const EngineLinkReport report = runEngineLink(f.request);
+    CHECK(report.status.code == ErrorCode::QualityFailed);
+    CHECK(report.exported.status.code == ErrorCode::QualityFailed);
+    CHECK_FALSE(report.exported.exported);
+    CHECK_FALSE(report.skipped);
+    CHECK(report.jobId.empty());
+    CHECK(report.assets.empty());
+    CHECK(f.editor->commands() == 0);
+    CHECK_FALSE(fs::exists(f.jobFile()));
+    CHECK_FALSE(f.storedOptions().target);
+    CHECK_FALSE(fs::exists(f.lockFile()));
+
+    INFO(LinkFixture::fileProblem("link-report.schema.json", f.reportFile()));
+    CHECK(LinkFixture::fileProblem("link-report.schema.json", f.reportFile()).empty());
+    const nlohmann::json written = nlohmann::json::parse(readTextFile(f.reportFile()));
+    CHECK(written["status"]["code"] == "quality_failed");
+    CHECK(written["export"]["error"]["code"] == "quality_failed");
+    CHECK(written["assets"].empty());
+
+    // Forcing goes past the failed check and sends.
+    f.request.settings.force = true;
+    requireOk(runEngineLink(f.request).status);
+    CHECK(f.editor->commands() == 1);
+}
+
+TEST_CASE("a second send tells the editor that nothing changed, and a changed mesh is sent again", "[core][link][sync][fingerprint]")
+{
+    LinkFixture f("link-fingerprint", 6954);
+    f.openEditor("Cottage");
+    f.request.reuse = true;
+
+    const EngineLinkReport first = runEngineLink(f.request);
+    requireOk(first.status);
+    CHECK(f.script.schemaProblem.empty());
+    const nlohmann::json firstJob = nlohmann::json::parse(readTextFile(f.jobFile()));
+    CHECK(firstJob["changed"]["everything"] == true);
+    REQUIRE(first.sync.has_value());
+    CHECK(first.sync->everything);
+    CHECK(first.sync->changedMeshes > 0);
+    CHECK(first.sync->unchangedMeshes == 0);
+    REQUIRE(first.timing.has_value());
+    CHECK(first.timing->deliverMs >= 0);
+    CHECK(first.timing->editorMs == 1200);
+    const EngineLinkReportRead written = readEngineLinkReport(f.projectFolder, kUnrealLinkId);
+    requireOk(written.status);
+    CHECK(written.report.sync == first.sync);
+    CHECK(written.report.timing == first.timing);
+    CHECK(f.fileProblem("link-report.schema.json", f.reportFile()).empty());
+    const auto record = readSentRecord(f.projectFolder, kUnrealLinkId, first.target->projectRoot);
+    CHECK_FALSE(record.empty());
+
+    const EngineLinkReport second = runEngineLink(f.request);
+    requireOk(second.status);
+    const nlohmann::json secondJob = nlohmann::json::parse(readTextFile(f.jobFile()));
+    CHECK(secondJob["changed"]["everything"] == false);
+    REQUIRE_FALSE(secondJob["changed"]["meshes"].empty());
+    for (const auto& [name, changed] : secondJob["changed"]["meshes"].items()) CHECK_FALSE(changed.get<bool>());
+    for (const auto& [name, changed] : secondJob["changed"]["materials"].items()) CHECK_FALSE(changed.get<bool>());
+    REQUIRE(second.sync.has_value());
+    CHECK_FALSE(second.sync->everything);
+    CHECK(second.sync->changedMeshes == 0);
+    CHECK(second.sync->unchangedMeshes == first.sync->changedMeshes);
+
+    // A thicker wall gives the wall meshes other data, so the next send marks some meshes changed and keeps the rest.
+    rebuildWith(f, 0.3);
+    const EngineLinkReport third = runEngineLink(f.request);
+    requireOk(third.status);
+    const nlohmann::json thirdJob = nlohmann::json::parse(readTextFile(f.jobFile()));
+    bool anyChanged = false;
+    for (const auto& [name, changed] : thirdJob["changed"]["meshes"].items()) anyChanged = anyChanged || changed.get<bool>();
+    CHECK(anyChanged);
+
+    // Sending everything again ignores the record.
+    f.request.reuse = false;
+    requireOk(runEngineLink(f.request).status);
+    CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["changed"]["everything"] == true);
+}
+
+TEST_CASE("a send that failed does not replace the record of the last good one", "[core][link][sync][fingerprint]")
+{
+    LinkFixture f("link-fingerprint-fail", 6955);
+    f.openEditor("Cottage");
+    f.request.reuse = true;
+    requireOk(runEngineLink(f.request).status);
+    const EngineLinkReport good = readEngineLinkReport(f.projectFolder, kUnrealLinkId).report;
+    REQUIRE(good.target);
+    const auto before = readSentRecord(f.projectFolder, kUnrealLinkId, good.target->projectRoot);
+    REQUIRE_FALSE(before.empty());
+
+    rebuildWith(f, 0.3);
+    f.script.mode = "folder_taken";
+    const EngineLinkReport failed = runEngineLink(f.request);
+    CHECK_FALSE(failed.status.ok());
+    CHECK(readSentRecord(f.projectFolder, kUnrealLinkId, good.target->projectRoot) == before);
+
+    f.script.mode = "ok";
+    requireOk(runEngineLink(f.request).status);
+    CHECK(readSentRecord(f.projectFolder, kUnrealLinkId, good.target->projectRoot) != before);
 }

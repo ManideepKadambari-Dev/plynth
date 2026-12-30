@@ -1,4 +1,5 @@
 #include "BuildFixtures.h"
+#include "NativeSceneSupport.h"
 #include "SchemaSupport.h"
 #include "TestSupport.h"
 
@@ -337,4 +338,19 @@ TEST_CASE("a problem about a shell or one of its openings is placed at the shell
         CHECK(at->x == Approx(10.0));
         CHECK(at->y == Approx(10.0));
     }
+}
+
+TEST_CASE("a shell and its floor reach the native build with their object names", "[shells][parts][native]")
+{
+    const Project project = shellProject(shellOf("dome", 3.0, 3.0,
+                                                 {openingOf("so1", OpeningType::Door, 90.0, 1.0, 2.1), openingOf("so2", OpeningType::Window, 200.0, 0.8, 1.0, 1.0)}));
+    const auto built = plynth::test::buildNatively(project, "shell-native");
+    const NativeInstance* shell = built->named("f1_sh1_Shell");
+    const NativeInstance* floor = built->named("f1_sh1_ShellFloor");
+    REQUIRE(shell != nullptr);
+    REQUIRE(floor != nullptr);
+    CHECK(shell->kind == "shell");
+    CHECK(floor->kind == "shell_floor");
+    CHECK_FALSE(built->scene.meshes[shell->mesh].indices.empty());
+    for (const BuildProblem& p : built->report.problems) CHECK(p.code.rfind("shell_", 0) != 0);
 }

@@ -1,4 +1,5 @@
 #include "BuildFixtures.h"
+#include "NativeSceneSupport.h"
 #include "SchemaSupport.h"
 #include "TestSupport.h"
 
@@ -1034,4 +1035,23 @@ TEST_CASE("siteProblems gives the build problems of one site element", "[site]")
     CHECK(siteProblems(plan, "ss2").empty());
     CHECK(siteProblems(plan, "w1").empty());
     CHECK(siteProblems(plan, "").empty());
+}
+
+TEST_CASE("the site reaches the native build with its object names", "[site][parts][native]")
+{
+    Project project = groundProject(3.0);
+    project.plan.foundation.enabled = true;
+    SiteBoundary fence = fenceOf("sb1", rectangle(-4.0, -4.0, 9.0, 9.0), true);
+    fence.gates = {gateOf("g1", 6.5, 1.2)};
+    project.plan.site.boundaries = {fence};
+    project.plan.site.surfaces = {surfaceOf("ss1", rectangle(1.5, -4.0, 2.5, -0.1))};
+    requirePlanValid(project.plan);
+    const auto built = plynth::test::buildNatively(project, "site-native");
+    for (const char* object : {"Site_Ground", "sb1_Fence", "g1_Gate", "ss1_Surface", "Foundation"}) {
+        INFO(object);
+        CHECK(built->named(object) != nullptr);
+    }
+    CHECK(built->problems("part_invalid") == 0);
+    CHECK(built->problems("site_outline_invalid") == 0);
+    CHECK(built->problems("gate_off_boundary") == 0);
 }
