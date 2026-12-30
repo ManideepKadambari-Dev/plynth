@@ -48,6 +48,9 @@ struct NativeMaterial {
     double tileSize = 1.0;                 // metres one texture repeat covers (the UVs already hold it)
     std::vector<LibraryTexture> textures;  // roles as in the library: "base_color", "normal", "orm", "emission", ...
     std::string hash;                      // 40 hex digits over every field above and the texture hashes
+    // The neutral surface whose look a build slot without a library material shows, for example "Glass"; empty for a library
+    // or asset material and for one an export step made. The export takes its class from it. Not part of the hash.
+    std::string surface;
 
     bool operator==(const NativeMaterial&) const = default;
 };

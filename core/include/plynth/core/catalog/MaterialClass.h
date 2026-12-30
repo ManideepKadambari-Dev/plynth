@@ -56,7 +56,7 @@ MaterialClass guessMaterialClass(std::string_view name, const std::vector<std::s
                                  const std::vector<std::string>& groups);
 
 // The class of a neutral look by its surface name (build-materials surface): Glass glass, Handle metal,
-// Light_Strip light, Ground ground, Paving stone, everything else other.
+// Light_Strip and Light_Bulb light, Ground ground, Paving stone, everything else other.
 MaterialClass neutralSurfaceClass(std::string_view surface);
 
 }

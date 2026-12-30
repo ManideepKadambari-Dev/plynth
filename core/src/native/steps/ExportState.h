@@ -31,6 +31,9 @@ struct State {
     bool atlas = false;                     // small library parts share atlas pages
     bool trimSheet = false;                 // trims share trim sheets
     bool bakeWear = false;                  // a baked wear colour layer on every mesh
+    bool fakeInteriors = false;             // room pictures for the windows; false for a run that only checks
+    std::string interiorsFolder;            // pictures to use in place of the building's own rooms, else empty
+    int interiorsCell = 1024;               // the side of one room picture, in pixels
     std::filesystem::path staging;          // where new files are written first
     std::filesystem::path work;             // build/export_work, for pictures made on the way
     std::filesystem::path outputRoot;       // the folder the files end up in
@@ -58,6 +61,7 @@ struct State {
     int libraryMade = 0;                    // library assets whose cache folder this send wrote
     int libraryReused = 0;                  // library assets whose cache folder was already right
     std::optional<ExportInteriorSplit> interiorSplit; // how the faces were told inside from outside; set when asked for
+    std::optional<ExportInteriors> interiors; // the room pictures made, file as its name; set when asked for
     std::optional<NativeMesh> exteriorMesh; // the outside only version's mesh, in world coordinates; written by exterior_only
     std::string exteriorFileName;           // <Stem>_Exterior.glb, once written
     std::string exteriorDataName;           // <stem>_exterior.json, once written

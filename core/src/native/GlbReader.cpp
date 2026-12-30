@@ -396,6 +396,7 @@ MaterialRead readMaterials(Doc& doc)
         ++number;
         if (x.value("plynth_synthetic", false)) continue;
         if (x.contains("plynth_library") && x["plynth_library"].is_string()) mat.library = x["plynth_library"].get<std::string>();
+        if (x.contains("plynth_surface") && x["plynth_surface"].is_string()) mat.surface = x["plynth_surface"].get<std::string>();
         mat.tileSize = x.value("plynth_tile_size", 1.0);
         const Json pbr = m.contains("pbrMetallicRoughness") && m["pbrMetallicRoughness"].is_object() ? m["pbrMetallicRoughness"] : Json::object();
         std::array<double, 4> colour{1, 1, 1, 1};

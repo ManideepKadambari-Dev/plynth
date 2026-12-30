@@ -275,6 +275,17 @@ Json exportReportToJson(const ExportReport& report)
                                       {"split_objects", report.interiorSplit->splitObjects},
                                       {"inside_openings", report.interiorSplit->insideOpenings}};
     }
+    if (report.interiors) {
+        const ExportInteriors& rooms = *report.interiors;
+        Json interiors = Json{{"rooms", rooms.rooms}, {"atlas", rooms.atlas.empty() ? Json(nullptr) : Json(rooms.atlas)}};
+        if (rooms.rooms > 0) {
+            interiors["columns"] = rooms.columns;
+            interiors["rows"] = rooms.rows;
+            interiors["room_size"] = Json::array({rooms.roomSize[0], rooms.roomSize[1], rooms.roomSize[2]});
+            interiors["file"] = pathToUtf8(rooms.file);
+        }
+        json["interiors"] = std::move(interiors);
+    }
     if (!report.partsData.empty()) {
         Json assets = Json::array();
         for (const ExportPartsAsset& a : report.partsAssets) {
@@ -592,6 +603,24 @@ ExportReportRead readExportReportFrom(const fs::path& folder)
                 found.insideOpenings.push_back(id.get<std::string>());
             }
             report.interiorSplit = std::move(found);
+        }
+        if (json.contains("interiors") && json["interiors"].is_object()) {
+            const Json& interiors = json["interiors"];
+            ExportInteriors found;
+            found.rooms = static_cast<int>(whole(interiors, "rooms", "/interiors"));
+            if (found.rooms > 0) {
+                found.atlas = text(interiors, "atlas", "/interiors");
+                found.columns = static_cast<int>(whole(interiors, "columns", "/interiors"));
+                found.rows = static_cast<int>(whole(interiors, "rows", "/interiors"));
+                found.file = pathFromUtf8(text(interiors, "file", "/interiors"));
+                const Json& size = array(interiors, "room_size", "/interiors");
+                if (size.size() != found.roomSize.size()) throw std::string("/interiors/room_size");
+                for (std::size_t i = 0; i < found.roomSize.size(); ++i) {
+                    if (!size[i].is_number()) throw std::string("/interiors/room_size");
+                    found.roomSize[i] = size[i].get<double>();
+                }
+            }
+            report.interiors = std::move(found);
         }
         if (json.contains("parts") && json["parts"].is_object()) {
             const Json& parts = json["parts"];

@@ -17,6 +17,7 @@
 #include <nlohmann/json-schema.hpp>
 
 #include <algorithm>
+#include <array>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -496,9 +497,21 @@ TEST_CASE("a send carries the looks in the job and asks the export for the room 
     CHECK(plain.at("looks").at("far_glass").at("distance") == kDefaultFarGlassDistance);
     CHECK(plain.at("looks").at("variation").is_null());
     CHECK(plain.at("looks").at("fake_interiors") == false);
+    CHECK_FALSE(nlohmann::json::parse(readFile(flat.work() / "link_report.json")).at("export").contains("interiors"));
 
+    // Two pictures of one red pixel stand in for the rooms, so the test takes no pictures of its own.
+    const std::array<unsigned char, 72> red{
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00,
+        0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53, 0xde, 0x00, 0x00, 0x00,
+        0x0f, 0x49, 0x44, 0x41, 0x54, 0x78, 0x01, 0x01, 0x04, 0x00, 0xfb, 0xff, 0x00, 0xc8, 0x1e, 0x1e, 0x02, 0xb6,
+        0x01, 0x05, 0x0e, 0x12, 0x4f, 0x29, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82};
+    const fs::path rooms = flat.sample.folder / "rooms";
+    fs::create_directories(rooms);
+    for (const char* name : {"hall.png", "kitchen.png"}) {
+        std::ofstream(rooms / name, std::ios::binary).write(reinterpret_cast<const char*>(red.data()), static_cast<std::streamsize>(red.size()));
+    }
     REQUIRE(flat.link({"set", "--tint", "0.9,0.9,1", "--random", "1", "--far-glass", "40", "--fake-interiors", "on",
-                       "--bake-wear", "on"}).exitCode == kExitOk);
+                       "--interiors-folder", utf8(rooms), "--bake-wear", "on"}).exitCode == kExitOk);
     REQUIRE(flat.link({"set", "--copy", "Copy_2", "--dirt", "0.8"}).exitCode == kExitOk);
     REQUIRE(flat.send().exitCode == kExitOk);
     nlohmann::json job = nlohmann::json::parse(readFile(flat.work() / "unreal_job.json"));
@@ -512,6 +525,16 @@ TEST_CASE("a send carries the looks in the job and asks the export for the room 
     CHECK(looks.at("shape_wear") == true);
     CHECK(looks.at("far_glass").at("distance") == 40.0);
     CHECK(looks.at("fake_interiors") == true);
+
+    // The export wrote the atlas and the file the link script finds beside the job's other files.
+    const nlohmann::json interiors = nlohmann::json::parse(readFile(flat.work() / "link_report.json")).at("export").at("interiors");
+    CHECK(interiors.at("rooms") == 2);
+    CHECK(interiors.at("columns") == 2);
+    CHECK(interiors.at("rows") == 1);
+    CHECK(fs::is_regular_file(flat.outFolder() / interiors.at("atlas").get<std::string>()));
+    const nlohmann::json doc = nlohmann::json::parse(readFile(plynth::pathFromUtf8(interiors.at("file").get<std::string>())));
+    CHECK(doc.at("format") == "plynth-interiors");
+    CHECK(doc.at("pictures").at(0).at("file") == "hall.png");
 }
 
 TEST_CASE("link unreal set stores the Nanite, distance version and light distance switches and a send carries them", "[cli][link][draw]") {

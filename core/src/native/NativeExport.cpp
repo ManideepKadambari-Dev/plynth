@@ -116,12 +116,15 @@ std::string keySafe(const std::string& text)
     return out.empty() ? std::string("Material") : out;
 }
 
+// How the key of a library asset's material starts: "asset:<asset id>:<material name>".
+constexpr std::string_view kAssetPrefix = "asset:";
+
 // The export materials file's set for the scene: each material with its texture files inside the export folder. A link
 // leaves out the materials of library assets ("asset:<id>:..."): they live in each asset's own materials file, which the
 // library manifest lists. A plain export has no such files, so its set names the asset each of them belongs to.
-ExportMaterialSet materialSetOf(const NativeScene& scene, const std::map<std::string, std::string>& textureFile, bool link)
+ExportMaterialSet materialSetOf(const NativeScene& scene, const std::map<std::string, std::string>& textureFile, bool link,
+                                const MaterialCatalog* catalog)
 {
-    constexpr std::string_view kAssetPrefix = "asset:";
     ExportMaterialSet set;
     std::set<std::string> taken;
     std::set<std::string> takenSlots;
@@ -130,7 +133,7 @@ ExportMaterialSet materialSetOf(const NativeScene& scene, const std::map<std::st
         if (ofAsset && link) continue;
         std::string key = keySafe(m.key);
         for (int n = 2; !taken.insert(key).second; ++n) key = keySafe(m.key) + "_" + std::to_string(n);
-        ExportMaterial entry = nativeExportMaterial(m, textureFile);
+        ExportMaterial entry = nativeExportMaterial(m, textureFile, catalog);
         entry.key = key;
         entry.name = m.key;
         if (ofAsset) {
@@ -198,6 +201,18 @@ std::string exportStamp(const ExportRequest& request, const fs::path& glbFile, c
     number(h.fakeInteriorsCell);
     text(h.collision);
     text(h.fakeInteriorsFolder);
+    // The room pictures of the user's own folder, so a changed picture makes the atlas again.
+    if (h.fakeInteriors && !h.fakeInteriorsFolder.empty()) {
+        std::set<std::string> pictures;
+        for (fs::directory_iterator it(pathFromUtf8(h.fakeInteriorsFolder), ec), end; !ec && it != end; it.increment(ec)) {
+            std::error_code one;
+            const auto size = fs::file_size(it->path(), one);
+            if (one) continue;
+            pictures.insert(pathToUtf8(it->path().filename()) + "|" + std::to_string(size) + "|" +
+                            std::to_string(fs::last_write_time(it->path(), one).time_since_epoch().count()));
+        }
+        for (const std::string& picture : pictures) text(picture);
+    }
     for (const std::string& e : h.extras) text(e);
     for (const std::string& m : h.libraryMaterials) text(m);
     text(farProxyBudgetToJson(request.project.settings.budget.farProxy).dump());
@@ -339,7 +354,26 @@ std::string nativeTextureKey(const LibraryTexture& texture)
     return texture.hash + ":" + kind;
 }
 
-ExportMaterial nativeExportMaterial(const NativeMaterial& m, const std::map<std::string, std::string>& textureFile)
+MaterialClass nativeMaterialClass(const NativeMaterial& m, const MaterialCatalog* catalog)
+{
+    const bool transmission = std::any_of(m.textures.begin(), m.textures.end(), [](const LibraryTexture& t) { return t.role == "transmission"; });
+    if (transmission) return MaterialClass::Glass;
+    if (!m.library.empty()) {
+        std::optional<MaterialRecord> record;
+        if (catalog) record = catalog->material(m.library);
+        return record ? record->materialClass : guessMaterialClass(m.library, {}, {});
+    }
+    if (m.key.rfind(kAssetPrefix, 0) == 0) {
+        const std::size_t name = m.key.find(':', kAssetPrefix.size());
+        const MaterialClass found = guessMaterialClass(name == std::string::npos ? std::string() : m.key.substr(name + 1), {}, {});
+        return found == MaterialClass::Glass ? MaterialClass::Other : found;
+    }
+    if (!m.surface.empty()) return neutralSurfaceClass(m.surface);
+    const bool glows = m.emissionStrength > 0.0f && (m.emission[0] > 0.0f || m.emission[1] > 0.0f || m.emission[2] > 0.0f);
+    return glows ? MaterialClass::Light : MaterialClass::Other;
+}
+
+ExportMaterial nativeExportMaterial(const NativeMaterial& m, const std::map<std::string, std::string>& textureFile, const MaterialCatalog* catalog)
 {
     // The file of a texture inside the export folder: by its hash and kind, then by its hash, else its own path.
     const auto fileOf = [&](const LibraryTexture& t) {
@@ -351,6 +385,9 @@ ExportMaterial nativeExportMaterial(const NativeMaterial& m, const std::map<std:
     e.key = m.key;
     e.material = m.library;
     e.name = m.key;
+    e.materialClass = nativeMaterialClass(m, catalog);
+    // A glowing look, a light strip's or a bulb's, is no plain neutral surface that waits for a material.
+    if (m.library.empty() && e.materialClass != MaterialClass::Light) e.surface = m.surface;
     e.blend = m.alpha == NativeAlpha::Opaque ? MaterialBlend::Opaque : (m.alpha == NativeAlpha::Mask ? MaterialBlend::Masked : MaterialBlend::Translucent);
     e.twoSided = m.doubleSided;
     if (m.alpha == NativeAlpha::Mask) e.opacityClip = m.alphaCutoff;
@@ -463,6 +500,9 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         state.atlas = shaping.atlas || shared.atlas;
         state.trimSheet = shaping.trimSheet || shared.trimSheets;
         state.bakeWear = shaping.bakeWear || shared.bakeWear;
+        state.fakeInteriors = shaping.fakeInteriors && request.settings.write;
+        state.interiorsFolder = shaping.fakeInteriorsFolder;
+        state.interiorsCell = shaping.fakeInteriorsCell;
     }
     for (ExportGroup& g : state.groups) {
         if (g.name.empty()) {
@@ -498,7 +538,12 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         if (in) std::getline(in, previous);
         if (previous == stamp) {
             const ExportReportRead kept = readExportReportIn(exportDir);
-            if (kept.status.ok() && kept.report.exported && fs::is_regular_file(kept.report.linkBundleFile, ec) &&
+            const auto picturesThere = [&] {
+                if (!shaping.fakeInteriors) return true;
+                const std::optional<ExportInteriors>& rooms = kept.report.interiors;
+                return rooms && (rooms->rooms == 0 || (fs::is_regular_file(rooms->file, ec) && fs::is_regular_file(exportDir / pathFromUtf8(rooms->atlas), ec)));
+            };
+            if (kept.status.ok() && kept.report.exported && picturesThere() && fs::is_regular_file(kept.report.linkBundleFile, ec) &&
                 fs::is_regular_file(kept.report.assemblyFile, ec) && fs::is_regular_file(kept.report.materialsFile, ec)) {
                 ExportReport again = kept.report;
                 again.kept = true;
@@ -744,7 +789,12 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     const std::string stem = exportFileStem(request.project.settings.name);
     const std::string materialsName = stem + std::string(kExportMaterialsSuffix);
     {
-        ExportMaterialSet set = materialSetOf(scene, state.textureFile, link);
+        std::unique_ptr<MaterialCatalog> catalog;
+        if (request.library) {
+            Status opened;
+            catalog = MaterialCatalog::open(*request.library, opened);
+        }
+        ExportMaterialSet set = materialSetOf(scene, state.textureFile, link, catalog.get());
         applyLookSettings(set, request.project.settings.look);
         const std::string text = exportMaterialsToJson(set, stem).dump(2, ' ', false, Json::error_handler_t::replace) + "\n";
         if (const Status written = fileio::writeAtomic(staging / pathFromUtf8(materialsName), text); !written.ok()) {
@@ -809,7 +859,15 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         if (previous.status.ok()) {
             parkedAll = parkedAll && park(previous.report.kit.layoutFile);
             parkedAll = parkedAll && park(previous.report.kit.file);
+            if (previous.report.interiors) parkedAll = parkedAll && park(previous.report.interiors->file);
         }
+        // An engine reads the one room pictures file of the link's own folder, so none of an earlier name or switch stays.
+        std::vector<fs::path> older;
+        std::error_code listing;
+        for (fs::directory_iterator it(exportDir, listing), end; link && !listing && it != end; it.increment(listing)) {
+            if (pathToUtf8(it->path().filename()).ends_with(kInteriorsFileSuffix)) older.push_back(it->path());
+        }
+        for (const fs::path& file : older) parkedAll = parkedAll && park(file);
     }
     if (!parkedAll) {
         putBack();
@@ -898,7 +956,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     }
     report.emptyGroups = state.emptyGroups;
     report.materialsFile = exportDir / pathFromUtf8(materialsName);
-    if (state.textureCount > 0) report.texturesFolder = exportDir / "Textures";
+    if (state.textureCount > 0 || (state.interiors && state.interiors->rooms > 0)) report.texturesFolder = exportDir / "Textures";
     report.textureCount = state.textureCount;
     if (!assemblyName.empty()) report.assemblyFile = exportDir / pathFromUtf8(assemblyName);
     report.linkBundleFile = state.linkBundleFile;
@@ -931,6 +989,10 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         report.weight->fileBytes = bytes;
     }
     report.interiorSplit = state.interiorSplit;
+    if (state.interiors) {
+        report.interiors = state.interiors;
+        if (!report.interiors->file.empty()) report.interiors->file = exportDir / report.interiors->file;
+    }
     report.budget.ormSavedBytes = state.ormSavedBytes;
     if (!state.exteriorFileName.empty()) {
         report.exteriorFile = exportDir / pathFromUtf8(state.exteriorFileName);

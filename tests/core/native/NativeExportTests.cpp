@@ -1,3 +1,4 @@
+#include "../MaterialCatalogSupport.h"
 #include "../RoomFixtures.h"
 #include "NativeTestScene.h"
 
@@ -13,6 +14,7 @@
 #include <nlohmann/json.hpp>
 
 #include <fstream>
+#include <map>
 
 using namespace plynth;
 using namespace plynth::test;
@@ -279,6 +281,95 @@ TEST_CASE("a cut-out of a library asset keeps its opacity map, its level and its
     CHECK(described.features == std::vector<MaterialFeature>{MaterialFeature::Specular});
     CHECK(described.overrides.blend == MaterialBlend::Masked);
     CHECK(described.overrides.twoSided);
+}
+
+TEST_CASE("a native material gets its class from its surface, its name or its transmission map", "[core][native][export][materials][class]") {
+    const auto classOf = [](const std::string& key, const std::string& library = {}, const std::string& surface = {}, bool transmission = false) {
+        NativeMaterial m;
+        m.key = key;
+        m.slot = key;
+        m.library = library;
+        m.surface = surface;
+        if (transmission) {
+            LibraryTexture t;
+            t.role = "transmission";
+            t.hash = "1111111111111111";
+            t.file = "maps/transmission.png";
+            m.textures.push_back(t);
+        }
+        return nativeMaterialClass(m, nullptr);
+    };
+    // Build slots without a library material go by their neutral surface, not by their name.
+    CHECK(classOf("Glass", "", "Glass") == MaterialClass::Glass);
+    CHECK(classOf("Handle", "", "Handle") == MaterialClass::Metal);
+    CHECK(classOf("Ground", "", "Ground") == MaterialClass::Ground);
+    CHECK(classOf("Paving", "", "Paving") == MaterialClass::Stone);
+    CHECK(classOf("Light_Strip", "", "Light_Strip") == MaterialClass::Light);
+    CHECK(classOf("Light_Bulb", "", "Light_Bulb") == MaterialClass::Light);
+    CHECK(classOf("Oak_Floor", "", "Floor") == MaterialClass::Other);
+    // Library materials without a catalog go by the words of their id, never by the slot.
+    CHECK(classOf("Living_Floor", "oak_planks") == MaterialClass::Wood);
+    CHECK(classOf("Glass", "red_brick") == MaterialClass::Brick);
+    CHECK(classOf("Living_Floor", "clear_glass") == MaterialClass::Glass);
+    CHECK(classOf("Living_Floor", "mystery") == MaterialClass::Other);
+    // Asset materials go by their own name, not by the asset's, and are glass only by a transmission map.
+    CHECK(classOf("asset:oak_chair:Leather seat") == MaterialClass::Fabric);
+    CHECK(classOf("asset:oak_chair:Seat.001") == MaterialClass::Other);
+    CHECK(classOf("asset:vase:Glass") == MaterialClass::Other);
+    CHECK(classOf("asset:vase:Material.002", "", "", true) == MaterialClass::Glass);
+    CHECK(classOf("asset:oak_chair:library:grey_tile", "grey_tile") == MaterialClass::Ceramic);
+    // What an export step makes has no surface: the back planes, the far version, the kit's own slots.
+    CHECK(classOf("Window_Back") == MaterialClass::Other);
+    CHECK(classOf("Brick_House_Far") == MaterialClass::Other);
+    NativeMaterial glow;
+    glow.key = "Sign";
+    glow.emission = {1.0f, 0.5f, 0.0f};
+    glow.emissionStrength = 4.0f;
+    CHECK(nativeMaterialClass(glow, nullptr) == MaterialClass::Light);
+}
+
+TEST_CASE("an entry names its neutral surface, and a glowing look none", "[core][native][export][materials][class]") {
+    NativeMaterial m;
+    m.key = "Glass";
+    m.surface = "Glass";
+    CHECK(nativeExportMaterial(m, {}).surface == "Glass");
+    CHECK(nativeExportMaterial(m, {}).materialClass == MaterialClass::Glass);
+    m.key = "Light_Strip";
+    m.surface = "Light_Strip";
+    CHECK(nativeExportMaterial(m, {}).surface.empty());
+    CHECK_FALSE(takesTilingBreakup(nativeExportMaterial(m, {})));
+    m.key = "Living_Floor";
+    m.surface = "Floor";
+    CHECK(takesTilingBreakup(nativeExportMaterial(m, {})));
+}
+
+TEST_CASE("the materials file of a plain and of a link export has the catalog's class", "[core][native][export][materials][class]") {
+    Fixture f("nexport-class");
+    MaterialTestLibrary lib("nexport-class-library");
+    MaterialInfo info = makeMaterialOnDisk(lib.paths, "red_brick", "Red brick");
+    info.materialClass = MaterialClass::Metal; // a class its words would never give
+    requireOk(lib.catalog->indexMaterial(info));
+    lib.catalog.reset();
+    f.scene.materials[0].library = "red_brick";
+    f.scene.materials[1].surface = "Paving";
+    requireOk(writeGlb(f.scene, buildFolder(f.dir.path()) / std::string(kBuildGlbFileName)));
+    for (const ExportProfile profile : {ExportProfile::Plain, ExportProfile::Unreal}) {
+        ExportRequest r = f.request();
+        r.library = lib.paths;
+        r.settings.profile = profile;
+        r.settings.force = true;
+        if (profile == ExportProfile::Unreal) r.outputFolder = buildFolder(f.dir.path()) / "links" / "unreal" / "out";
+        const ExportReport report = runExport(r);
+        requireOk(report.status);
+        std::ifstream in(report.materialsFile, std::ios::binary);
+        const nlohmann::json file = nlohmann::json::parse(in);
+        std::map<std::string, std::string> classes;
+        for (const nlohmann::json& m : file.at("materials")) classes[m.at("key").get<std::string>()] = m.at("class").get<std::string>();
+        CHECK(classes.at("brick_red") == "metal");
+        CHECK(classes.at("white_trim") == "stone");
+        CHECK(file.at("classes")[0] == nlohmann::json{{"id", "metal"}, {"name", "Metal"}});
+        CHECK(file.at("classes")[1] == nlohmann::json{{"id", "stone"}, {"name", "Stone"}});
+    }
 }
 
 TEST_CASE("a native link export gives only one light of a room a shadow", "[core][native][export][lights]") {
