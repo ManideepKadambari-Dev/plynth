@@ -4,6 +4,7 @@
 #include "FileCopy.h"
 
 #include "plynth/core/ExportMaterials.h"
+#include "plynth/core/catalog/MaterialCatalog.h"
 #include "plynth/core/ProjectFiles.h"
 #include "plynth/core/native/LibraryGlb.h"
 #include "plynth/core/native/NativeExport.h"
@@ -13,6 +14,7 @@
 #include <cstdio>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <set>
 #include <sstream>
 
@@ -151,6 +153,13 @@ NativeLibraryOutcome writeNativeLibrary(const NativeScene& scene, const LinkBund
     std::map<std::string, const NativeMaterial*> materialByKey;
     for (const NativeMaterial& m : scene.materials) materialByKey.emplace(m.key, &m);
 
+    // The classes of library materials an asset shows on its slots come from the catalog.
+    std::unique_ptr<MaterialCatalog> catalog;
+    {
+        Status opened;
+        catalog = MaterialCatalog::open(library, opened);
+    }
+
     std::set<std::string> seenTexture;
     for (auto& [id, group] : groups) {
         const std::string pascal = pascalOf(group.asset);
@@ -259,7 +268,7 @@ NativeLibraryOutcome writeNativeLibrary(const NativeScene& scene, const LinkBund
             std::string unique = keySafe(m->key);
             for (int n = 2; !takenKeys.insert(lowered(unique)).second; ++n) unique = keySafe(m->key) + "_" + std::to_string(n);
             keyOf[m] = unique;
-            ExportMaterial entry = nativeExportMaterial(*m, textureFile);
+            ExportMaterial entry = nativeExportMaterial(*m, textureFile, catalog.get());
             entry.key = unique;
             entry.name = m->key;
             set.materials.push_back(std::move(entry));

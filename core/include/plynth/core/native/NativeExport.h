@@ -12,6 +12,8 @@
 
 namespace plynth {
 
+class MaterialCatalog;
+
 // 0.7.0 (issue 333). The export behind runExport (Export.h). It reads build/building.glb (GlbReader.h) and runs the Export phase
 // steps of NativeBuild.h on the scene: export LODs when asked, the far version, textures copied as they are (no
 // PNG re-save, no resize), then writes GLB only, never FBX:
@@ -29,8 +31,17 @@ namespace plynth {
 // colour and a white transmission map, must stay two files.
 std::string nativeTextureKey(const LibraryTexture& texture);
 
+// What a scene material is made of (catalog/MaterialClass.h), by the rules exportMaterialSet has for a built material: a library
+// material has the class of its catalog record, or without one the class its id's words give; a build slot without a
+// library material has the class of its neutral surface; a material of a library asset the class the words of its own
+// name give. A transmission map makes it glass, and an asset's material is never glass by its name alone. A material an
+// export step made is light when it glows, else other. catalog may be null.
+MaterialClass nativeMaterialClass(const NativeMaterial& material, const MaterialCatalog* catalog);
+
 // One scene material as an export materials entry. Texture files come from textureFile (the path inside the export
 // folder) by nativeTextureKey first, then by content hash alone; a texture it lacks keeps the library file's own path.
-ExportMaterial nativeExportMaterial(const NativeMaterial& material, const std::map<std::string, std::string>& textureFile);
+// catalog gives library materials their class; without it their ids do.
+ExportMaterial nativeExportMaterial(const NativeMaterial& material, const std::map<std::string, std::string>& textureFile,
+                                    const MaterialCatalog* catalog = nullptr);
 
 }

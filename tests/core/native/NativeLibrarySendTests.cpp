@@ -120,6 +120,24 @@ TEST_CASE("the materials file of a native library asset names its slots and text
     CHECK(sent.textures[0].role == "base_color");
 }
 
+TEST_CASE("the materials file of a native library asset has a class for each material", "[core][native][library][class]") {
+    Fixture f("nlib-class");
+    // The asset's own material goes by its name, not by the asset's id, and a library material on a slot by its own id.
+    f.scene.materials[0].key = "asset:chair_oak:Leather seat";
+    f.scene.materials[1].key = "asset:chair_oak:library:grey_tile";
+    f.scene.materials[1].library = "grey_tile";
+    const NativeLibraryOutcome sent = writeNativeLibrary(f.scene, f.made.bundle, f.library, f.out, "Sample");
+    requireOk(sent.status);
+    REQUIRE(sent.exports.size() == 1);
+    const nlohmann::json file = readJson(sent.exports[0].folder / sent.exports[0].materialsFile);
+    CHECK(schemaProblem("export-materials.schema.json", file).empty());
+    REQUIRE(file.at("materials").size() == 2);
+    for (const nlohmann::json& m : file.at("materials")) {
+        CHECK(m.at("class") == (m.at("material").is_null() ? "fabric" : "ceramic"));
+    }
+    CHECK(file.at("classes").size() == 2);
+}
+
 TEST_CASE("pictures of equal bytes and different kinds of a native library asset stay two files", "[core][native][library]") {
     Fixture f("nlib-kinds");
     // A white transmission map has the bytes of a white base colour, and an engine reads the two differently.

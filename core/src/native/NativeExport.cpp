@@ -116,12 +116,15 @@ std::string keySafe(const std::string& text)
     return out.empty() ? std::string("Material") : out;
 }
 
+// How the key of a library asset's material starts: "asset:<asset id>:<material name>".
+constexpr std::string_view kAssetPrefix = "asset:";
+
 // The export materials file's set for the scene: each material with its texture files inside the export folder. A link
 // leaves out the materials of library assets ("asset:<id>:..."): they live in each asset's own materials file, which the
 // library manifest lists. A plain export has no such files, so its set names the asset each of them belongs to.
-ExportMaterialSet materialSetOf(const NativeScene& scene, const std::map<std::string, std::string>& textureFile, bool link)
+ExportMaterialSet materialSetOf(const NativeScene& scene, const std::map<std::string, std::string>& textureFile, bool link,
+                                const MaterialCatalog* catalog)
 {
-    constexpr std::string_view kAssetPrefix = "asset:";
     ExportMaterialSet set;
     std::set<std::string> taken;
     std::set<std::string> takenSlots;
@@ -130,7 +133,7 @@ ExportMaterialSet materialSetOf(const NativeScene& scene, const std::map<std::st
         if (ofAsset && link) continue;
         std::string key = keySafe(m.key);
         for (int n = 2; !taken.insert(key).second; ++n) key = keySafe(m.key) + "_" + std::to_string(n);
-        ExportMaterial entry = nativeExportMaterial(m, textureFile);
+        ExportMaterial entry = nativeExportMaterial(m, textureFile, catalog);
         entry.key = key;
         entry.name = m.key;
         if (ofAsset) {
@@ -339,7 +342,26 @@ std::string nativeTextureKey(const LibraryTexture& texture)
     return texture.hash + ":" + kind;
 }
 
-ExportMaterial nativeExportMaterial(const NativeMaterial& m, const std::map<std::string, std::string>& textureFile)
+MaterialClass nativeMaterialClass(const NativeMaterial& m, const MaterialCatalog* catalog)
+{
+    const bool transmission = std::any_of(m.textures.begin(), m.textures.end(), [](const LibraryTexture& t) { return t.role == "transmission"; });
+    if (transmission) return MaterialClass::Glass;
+    if (!m.library.empty()) {
+        std::optional<MaterialRecord> record;
+        if (catalog) record = catalog->material(m.library);
+        return record ? record->materialClass : guessMaterialClass(m.library, {}, {});
+    }
+    if (m.key.rfind(kAssetPrefix, 0) == 0) {
+        const std::size_t name = m.key.find(':', kAssetPrefix.size());
+        const MaterialClass found = guessMaterialClass(name == std::string::npos ? std::string() : m.key.substr(name + 1), {}, {});
+        return found == MaterialClass::Glass ? MaterialClass::Other : found;
+    }
+    if (!m.surface.empty()) return neutralSurfaceClass(m.surface);
+    const bool glows = m.emissionStrength > 0.0f && (m.emission[0] > 0.0f || m.emission[1] > 0.0f || m.emission[2] > 0.0f);
+    return glows ? MaterialClass::Light : MaterialClass::Other;
+}
+
+ExportMaterial nativeExportMaterial(const NativeMaterial& m, const std::map<std::string, std::string>& textureFile, const MaterialCatalog* catalog)
 {
     // The file of a texture inside the export folder: by its hash and kind, then by its hash, else its own path.
     const auto fileOf = [&](const LibraryTexture& t) {
@@ -351,6 +373,9 @@ ExportMaterial nativeExportMaterial(const NativeMaterial& m, const std::map<std:
     e.key = m.key;
     e.material = m.library;
     e.name = m.key;
+    e.materialClass = nativeMaterialClass(m, catalog);
+    // A glowing look, a light strip's or a bulb's, is no plain neutral surface that waits for a material.
+    if (m.library.empty() && e.materialClass != MaterialClass::Light) e.surface = m.surface;
     e.blend = m.alpha == NativeAlpha::Opaque ? MaterialBlend::Opaque : (m.alpha == NativeAlpha::Mask ? MaterialBlend::Masked : MaterialBlend::Translucent);
     e.twoSided = m.doubleSided;
     if (m.alpha == NativeAlpha::Mask) e.opacityClip = m.alphaCutoff;
@@ -737,7 +762,12 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     const std::string stem = exportFileStem(request.project.settings.name);
     const std::string materialsName = stem + std::string(kExportMaterialsSuffix);
     {
-        ExportMaterialSet set = materialSetOf(scene, state.textureFile, link);
+        std::unique_ptr<MaterialCatalog> catalog;
+        if (request.library) {
+            Status opened;
+            catalog = MaterialCatalog::open(*request.library, opened);
+        }
+        ExportMaterialSet set = materialSetOf(scene, state.textureFile, link, catalog.get());
         applyLookSettings(set, request.project.settings.look);
         const std::string text = exportMaterialsToJson(set, stem).dump(2, ' ', false, Json::error_handler_t::replace) + "\n";
         if (const Status written = fileio::writeAtomic(staging / pathFromUtf8(materialsName), text); !written.ok()) {

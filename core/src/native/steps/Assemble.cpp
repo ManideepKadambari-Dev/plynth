@@ -130,6 +130,7 @@ NativeMaterial makeMaterial(const BuildSlot& slot, const BuildPlan& plan)
         m.roughness = look.roughness;
         m.metallic = look.metallic;
         if (look.alpha < 1.0f) m.alpha = NativeAlpha::Blend;
+        m.surface = slot.surface.empty() ? slot.name : slot.surface;
     }
     Sha1 sha;
     sha.add(m.key);

@@ -137,7 +137,7 @@ MaterialClass neutralSurfaceClass(std::string_view surface)
     std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     if (lower == "glass") return MaterialClass::Glass;
     if (lower == "handle") return MaterialClass::Metal;
-    if (lower == "light_strip") return MaterialClass::Light;
+    if (lower == "light_strip" || lower == "light_bulb") return MaterialClass::Light;
     if (lower == "ground") return MaterialClass::Ground;
     if (lower == "paving") return MaterialClass::Stone;
     return MaterialClass::Other;

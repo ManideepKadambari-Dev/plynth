@@ -114,6 +114,7 @@ TEST_CASE("neutral surface names give their class", "[core][materialclass]") {
     REQUIRE(neutralSurfaceClass("Glass") == MaterialClass::Glass);
     REQUIRE(neutralSurfaceClass("Handle") == MaterialClass::Metal);
     REQUIRE(neutralSurfaceClass("Light_Strip") == MaterialClass::Light);
+    REQUIRE(neutralSurfaceClass("Light_Bulb") == MaterialClass::Light);
     REQUIRE(neutralSurfaceClass("Ground") == MaterialClass::Ground);
     REQUIRE(neutralSurfaceClass("Paving") == MaterialClass::Stone);
     REQUIRE(neutralSurfaceClass("Wall") == MaterialClass::Other);

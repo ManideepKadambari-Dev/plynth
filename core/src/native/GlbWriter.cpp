@@ -438,6 +438,7 @@ Status buildGlb(const NativeScene& scene, const GlbWriteOptions& options, const 
             x["plynth_key"] = m.key;
             x["plynth_slot"] = m.slot;
             if (!m.library.empty()) x["plynth_library"] = m.library;
+            if (!m.surface.empty()) x["plynth_surface"] = m.surface;
             x["plynth_tile_size"] = m.tileSize;
             x["plynth_hash"] = m.hash;
             x["plynth_emission"] = Json::array({m.emission[0], m.emission[1], m.emission[2]});
