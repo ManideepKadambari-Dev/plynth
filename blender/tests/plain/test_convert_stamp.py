@@ -156,6 +156,16 @@ class StampTests(unittest.TestCase):
         self.assertEqual([role for role, _file, _space in self.roles(document)],
                          ["base_color", "metallic_roughness", "opacity", "transmission"])
 
+    def test_glass_without_an_opacity_map_is_blended_too(self):
+        transmission = self.write("textures/maps/hose/transmission.png", flat(255))
+        document, by_image = self.document("Hose")
+        document["materials"][0].pop("alphaMode")
+        self.stamp(document, by_image, {"Hose": look({"transmission": transmission})})
+        material = document["materials"][0]
+        self.assertEqual((material["alphaMode"], material["doubleSided"]), ("BLEND", True))
+        self.assertEqual([role for role, _file, _space in self.roles(document)],
+                         ["base_color", "metallic_roughness", "transmission"])
+
     def test_a_fully_opaque_flat_opacity_is_opaque_and_dropped(self):
         opacity = self.write("textures/maps/metal/opacity.png", flat(255))
         document, by_image = self.document("Metal")
