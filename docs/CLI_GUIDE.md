@@ -5621,6 +5621,7 @@ The stages are `preparing`, `building` (one line per step, `index` counting from
 | `cut_failed` | error | The opening could not be cut into its wall. The wall is left as it was. |
 | `fill_failed` | warning | The opening was cut, but the door or window could not be made, for example because the opening is too small for a frame. The hole stays empty. |
 | `asset_load_failed` | error | The asset's model could not be loaded. The item is left out. |
+| `fill_asset_failed` | warning | The model of a catalog door or window could not be read or converted. The opening gets the door or window Plynth builds. |
 | `bevel_failed` | warning | The wall edges could not be rounded, so they stay sharp. |
 | `stair_overlaps_wall`, `stair_outside_floor`, `stair_arrival_outside_room`, `stair_no_floor_above`, `stair_type_unknown` | warning, error for the last two | The stair problems listed under `stair add`. The `object` is the stair. |
 | `ramp_too_steep`, `ramp_too_long` | error, warning | The ramp problems listed under `stair add`. The `object` is the stair. |
@@ -5656,7 +5657,7 @@ plynth build --check
 
 `--check` also gives the facade warnings `cladding_outside_wall`, `fill_unknown` and `corner_glass_mismatch`, so a script can fix a cladding zone or a glass wall before it builds.
 
-The build can find more problems while it runs (`cut_failed`, `fill_failed`, `asset_load_failed`, `bevel_failed`, `material_failed`, `slab_failed`, `stair_failed`, `roof_failed`), so a clean `--check` does not promise a clean build.
+The build can find more problems while it runs (`cut_failed`, `fill_failed`, `asset_load_failed`, `fill_asset_failed`, `bevel_failed`, `material_failed`, `slab_failed`, `stair_failed`, `roof_failed`), so a clean `--check` does not promise a clean build.
 
 **Every build makes everything.** The native build takes a few seconds, so it keeps nothing from the last build and has no partial build. A `build.json` from 0.6.2 or earlier has `blend_file` in its outputs and is no longer read; build again.
 
@@ -5690,6 +5691,7 @@ The example is shortened and written by hand from the code and the tests. It was
 | `textures\` | Small constant images for surfaces with no material, such as `Wall_Outside_base_color.png`. |
 | `build.json` | The report of the last build. |
 | `built-plan.json`, `used-items.json` | The plan of the last good build and the library items it used, for the export checks and the license report. |
+| `part-slots.json` | The objects of the last good build with their material slots, which `surface list` and the texture placements name the surfaces from. |
 | `build.lock` | Exists only while a build runs. |
 
 A build that fails or is stopped leaves the last good `building.glb` untouched. `build\` can be deleted at any time.
@@ -5808,7 +5810,7 @@ plynth export slots
 {"ok":true,"command":"export","result":{"count":1,"slots":[{"name":"Wall_w3_Left","label":"Wall w3 Left","base":"Exterior_Wall","object":"f1_Walls"}],"materials_file":"D:/Plans/MyApartment/export/MyApartment_materials.json","materials":{}},"warnings":[]}
 ```
 
-- `name` is the part slot, `base` is the shared slot whose material it shows, and `object` is the exported object it is on.
+- `name` is the part slot, `base` is the shared slot whose material it shows, and `object` is the exported object it is on. Parts of a link export that are exact copies of each other share one mesh and its shared slots, so they are not listed one by one.
 - `label` is the slot name with spaces for underscores.
 - `materials_file` is the materials file the export wrote, or `null` when it wrote none. `materials` holds its contents, or `null` when there is no file or it cannot be read.
 - `export` and `export report` also have `part_slot_count`, the number of part slots, next to the saved report fields.

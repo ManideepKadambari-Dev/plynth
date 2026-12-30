@@ -109,6 +109,7 @@ BuiltSlots nativeBuiltSlots(const NativeScene& scene)
         std::vector<std::string>& slots = out.objects[at->second].slotNames;
         for (std::size_t s = 0; s < mesh.submeshes.size(); ++s) {
             const std::string& slot = mesh.submeshes[s].slot;
+            if (slot.empty()) continue;
             if (std::find(slots.begin(), slots.end(), slot) == slots.end()) slots.push_back(slot);
             const std::size_t material = shown.ofInstance(instance, mesh, s);
             if (material == SceneMaterials::kNone) continue;

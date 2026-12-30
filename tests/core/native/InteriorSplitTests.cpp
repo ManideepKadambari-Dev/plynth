@@ -375,3 +375,51 @@ TEST_CASE("a link export sorts the shell into inside and outside groups and carr
     CHECK(insideTag);
     (void)outsideTag;
 }
+
+TEST_CASE("a library part of a link goes to the outside only building as itself and is never cut", "[core][native][zones][export]") {
+    Fixture f("zones-link-asset");
+    // A column outside the room and a stair asset that stands through its wall.
+    NativeInstance column = f.scene.instances[3];
+    column.object = "f1_c1_Column";
+    column.kind = "column";
+    column.id = "c1";
+    column.transform[12] = -3.0;
+    column.tags = {"Plynth.Library", "Library.Asset:stone_column"};
+    column.library = NativeLibrarySource{"stone_column", "", "0123456789abcdef"};
+    NativeInstance stair = column;
+    stair.object = "f1_s1_Stair";
+    stair.kind = "stair";
+    stair.id = "s1";
+    stair.transform[12] = 0.1;
+    f.scene.instances.push_back(column);
+    f.scene.instances.push_back(stair);
+    requireOk(writeGlb(f.scene, buildFolder(f.dir.path()) / std::string(kBuildGlbFileName)));
+    ExportRequest r = f.request();
+    r.settings.profile = ExportProfile::Unreal;
+    r.settings.shaping.splitInterior = true;
+    r.settings.shaping.exteriorOnly = true;
+    r.library = libraryPaths(f.dir.path() / "lib");
+    r.outputFolder = buildFolder(f.dir.path()) / "links" / "unreal" / "out";
+    const ExportReport report = runExport(r);
+    requireOk(report.status);
+    std::ifstream in(report.assemblyFile, std::ios::binary);
+    const nlohmann::json assembly = nlohmann::json::parse(in);
+    int placed = 0;
+    int outside = 0;
+    for (const nlohmann::json& component : assembly.at("components")) {
+        if (!component.contains("tags")) continue;
+        bool library = false;
+        for (const nlohmann::json& tag : component.at("tags")) library = library || tag == "Library.Asset:stone_column";
+        if (!library) continue;
+        CHECK(component.at("group") == "props");
+        placed += component.contains("instances") ? static_cast<int>(component.at("instances").size()) : 1;
+        for (const nlohmann::json& tag : component.at("tags")) outside += tag == "Plynth.Outside" ? 1 : 0;
+    }
+    CHECK(placed == 2);
+    CHECK(outside >= 1);
+    // The outside mesh of the building has none of the asset's slots.
+    for (const nlohmann::json& mesh : assembly.at("meshes")) {
+        if (mesh.at("role") != "exterior") continue;
+        for (const nlohmann::json& slot : mesh.at("slots")) CHECK((slot != "wall" && slot != "trim"));
+    }
+}
