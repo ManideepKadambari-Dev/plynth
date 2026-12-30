@@ -1399,7 +1399,7 @@ TEST_CASE("link unreal set stores the shadows per room and the all shadows switc
 }
 
 TEST_CASE("link unreal plugin shows the open project's plugin and install puts it in", "[cli][link][plugin]") {
-    LinkSample flat("link-plugin", 7061);
+    LinkSample flat("link-plugin", 7111);
     const fs::path source = flat.scripts / "PlynthLink";
     fs::create_directories(source / "Source");
     std::ofstream(source / "PlynthLink.uplugin") << R"({"VersionName": "0.7.0"})";
