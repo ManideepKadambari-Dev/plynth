@@ -2,6 +2,7 @@
 
 #include "../FileIo.h"
 #include "../Fnv.h"
+#include "AssetHulls.h"
 #include "ConvertSupport.h"
 #include "GlbInternal.h"
 
@@ -618,6 +619,7 @@ GlbRead readLibraryAsset(const LibraryPaths& library, std::string_view assetId, 
         scene.instances.erase(std::remove_if(scene.instances.begin(), scene.instances.end(),
                                              [&](const NativeInstance& i) { return hidden.count(i.object) != 0; }),
                               scene.instances.end());
+        convert::dropOwnShapes(scene);
     }
     for (const auto& [slotName, materialId] : variant.materials) {
         const fs::path folder = library.materialItems / pathFromUtf8(materialId);

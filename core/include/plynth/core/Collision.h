@@ -36,8 +36,7 @@ namespace plynth {
 //   stairs      per stair, one piece per step, landing and column, in the order of StairBuild::steps: its
 //               outline from its bottom to its top. An asset stair: a straight one gets one hull, its box's
 //               front edge at its bottom and its back edge at the bottom and at the height its top step reaches;
-//               the others get none here and the Blender build makes one convex hull of the joined asset, as for
-//               an item (<floor>_<stair>_Stair_Collision_00)
+//               the others get none here and the native build makes shapes that follow the asset's steps
 //   roofs       per roof section, one hull per convex piece of each covering face: the face is cut with
 //               convexPieces as seen from above, and a hull is the piece's points on the face's plane followed
 //               by the same points kRoofThickness (Roofs.h) lower. For a parapet, pieces: the convex pieces of
@@ -46,8 +45,10 @@ namespace plynth {
 //               piece's points and the same points kUprightThickness (0.1 m) inward, so a gable end can be
 //               leaned on and glass is no gap.
 //   door leaves and window fills get none, so doorways can be walked through
-//   furniture   one convex hull of each item's asset, made by the Blender build (core does not know the
-//               asset's mesh)
+//   furniture   one box for each mesh of the item's asset, or the asset's own shapes, made by the native build, since
+//               the plan does not know the asset's mesh
+//   parts       BuildPart::collision and hulls, else pieces cut from the part's own shape; native/steps/CollisionRules
+//               says which for every kind
 
 inline constexpr double kCollisionSlabThickness = 0.1; // metres
 

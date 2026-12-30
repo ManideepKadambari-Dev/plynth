@@ -191,6 +191,21 @@ class MeshTests(unittest.TestCase):
             counts[MESHES + "/SM_House_f2"] = 0
             self.assertIn("no collision", collision.run(ctx)[1])
 
+    # A decal, or a part of an asset whose other parts carry its shapes, has none on purpose, as the assembly file says.
+    def test_the_collision_check_leaves_out_a_mesh_the_assembly_gives_none(self):
+        ctx = self.context([self.entry("House.fbx", [("SM_House_f1", False), ("SM_House_f2", False)])])
+        meshes.run(ctx)
+        ctx.job["assembly_file"] = "House_assembly.json"
+        listed = [{"asset": "SM_House_f1", "role": "shell", "translucent": False, "collision": "ucx"},
+                  {"asset": "SM_House_f2", "role": "library", "translucent": False, "collision": "none"}]
+        write_json(self.folder, "House_assembly.json", {"meshes": listed})
+        counts = {MESHES + "/SM_House_f1": 1, MESHES + "/SM_House_f2": 0}
+        with mock.patch.object(ue, "collision_count", lambda mesh: counts[mesh.path]):
+            self.assertEqual(collision.run(ctx)[0], "pass")
+            listed[1]["collision"] = "ucx"
+            write_json(self.folder, "House_assembly.json", {"meshes": listed})
+            self.assertIn("SM_House_f2", collision.run(ctx)[1])
+
     def test_a_target_without_nanite_turns_it_off_for_every_mesh_and_the_check_agrees(self):
         ctx = self.context([self.entry("House.fbx", [("SM_House_f1", False), ("SM_House_f1_Glass", True)])])
         ctx.quality = {"target": "mobile", "nanite": False, "lod_count": 3, "collision": "simple", "extras": []}

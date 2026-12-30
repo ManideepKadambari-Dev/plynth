@@ -6,7 +6,8 @@ from ..registry import check
 
 
 # Returns the paths of the meshes a bundle job has with no collision by design: the doors, windows and their leaves, which
-# a box would close, the far version and the glass meshes. The assembly file gives each mesh its role.
+# a box would close, the far version, the glass meshes and every mesh the assembly file says carries none (a decal, or a
+# part of an asset whose other parts carry its shapes). The assembly file gives each mesh its role.
 def moving_pieces(ctx):
     found = set()
     name = ctx.job.get("assembly_file")
@@ -18,7 +19,7 @@ def moving_pieces(ctx):
     except (OSError, ValueError):
         return found
     for mesh in doc.get("meshes", []):
-        if mesh.get("role") in ("opening", "far") or mesh.get("translucent"):
+        if mesh.get("role") in ("opening", "far") or mesh.get("translucent") or mesh.get("collision") == "none":
             found.add(ctx.mesh_path(mesh["asset"]))
     # The far version of the whole building is a job mesh but not in the assembly.
     for _, asset in ctx.group_assets():

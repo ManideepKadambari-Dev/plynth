@@ -1,3 +1,5 @@
+#include "CollisionRules.h"
+#include "PartShapes.h"
 #include "StepSupport.h"
 #include "Shells.h"
 
@@ -264,6 +266,20 @@ bool isInterior(const std::string& kind)
     return kind == "ceiling_fixture" || kind == "false_ceiling" || kind == "light_fixture";
 }
 
+// Gives a built part its collision: what its maker says, or the part's own shape, as the rule of its kind asks.
+void setCollision(const BuildPart& part, NativeWorkObject& object)
+{
+    const nativecollision::CollisionRule* rule = nativecollision::findCollisionRule(part.kind);
+    const nativecollision::MadeCollision made = rule ? rule->made : nativecollision::MadeCollision::Plan;
+    const bool planned = !part.collision.empty() || !part.hulls.empty();
+    if (planned && made != nativecollision::MadeCollision::Shape) {
+        object.collision = part.collision;
+        object.hulls = part.hulls;
+    } else if (made != nativecollision::MadeCollision::None) {
+        nativecollision::addPartShape(part, object.collision, object.hulls);
+    }
+}
+
 // Builds one part and records it.
 void buildPart(NativeBuildContext& context, const BuildPart& part, const Id& floor)
 {
@@ -282,6 +298,8 @@ void buildPart(NativeBuildContext& context, const BuildPart& part, const Id& flo
         context.objects.push_back(std::move(object));
         return;
     }
+    // A part whose every piece is a library asset has nothing left to build: the assets carry the collision.
+    if (part.prisms.empty() && part.faces.empty() && part.sweeps.empty() && !(part.collision.empty() && part.hulls.empty())) return;
     NativeMesh mesh;
     std::vector<std::string> skipped;
     const bool ok = makePart(part, mesh, skipped);
@@ -303,8 +321,7 @@ void buildPart(NativeBuildContext& context, const BuildPart& part, const Id& flo
     object.bevel = part.bevel;
     object.bevelWidth = part.bevelWidth;
     object.uv = part.uv;
-    object.collision = part.collision;
-    object.hulls = part.hulls;
+    setCollision(part, object);
     context.objects.push_back(std::move(object));
 }
 

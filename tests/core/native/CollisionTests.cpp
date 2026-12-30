@@ -110,7 +110,7 @@ TEST_CASE("an item mesh that already has collision keeps it") {
     CHECK(context.scene.meshes[0].collision == AssemblyCollision::Ucx);
 }
 
-TEST_CASE("a strip round a room gets no box in a link, and a straight strip beside it gets one of its own") {
+TEST_CASE("a strip round a room gets one shape for each side in a link, and the room stays open") {
     // Four strips 0.1 m thick that meet round a 4 m square, as skirting does, and one straight strip away from them.
     NativeMesh strips;
     strips.name = "SM_Trim";
@@ -148,14 +148,23 @@ TEST_CASE("a strip round a room gets no box in a link, and a straight strip besi
     const nativeexport::Scope scope(state);
     REQUIRE(test::runStep("box_parts", context, NativePhase::Export).ok());
 
-    CHECK(context.scene.meshes[0].collision == AssemblyCollision::None);
-    CHECK(context.scene.meshes[0].hulls.empty());
+    CHECK(context.scene.meshes[0].collision == AssemblyCollision::Ucx);
+    CHECK(context.scene.meshes[0].hulls.size() == 4);
     const NativeMesh& both = context.scene.meshes[1];
     CHECK(both.collision == AssemblyCollision::Ucx);
-    REQUIRE(both.hulls.size() == 1);
-    REQUIRE(both.hulls[0].size() == 8);
-    CHECK(both.hulls[0].front().x == Catch::Approx(10.0f));
-    CHECK(both.hulls[0].back().x == Catch::Approx(12.0f));
+    REQUIRE(both.hulls.size() == 5);
+    for (const std::vector<Float3>& hull : both.hulls) {
+        REQUIRE(hull.size() == 8);
+        // Every shape is as thin as its strip along one side, so none reaches over the room.
+        float low[2] = {1e9f, 1e9f}, high[2] = {-1e9f, -1e9f};
+        for (const Float3& p : hull) {
+            low[0] = std::min(low[0], p.x);
+            high[0] = std::max(high[0], p.x);
+            low[1] = std::min(low[1], p.y);
+            high[1] = std::max(high[1], p.y);
+        }
+        CHECK(std::min(high[0] - low[0], high[1] - low[1]) == Catch::Approx(0.1f).margin(1e-4));
+    }
     CHECK(context.scene.meshes[2].collision == AssemblyCollision::Box);
 }
 

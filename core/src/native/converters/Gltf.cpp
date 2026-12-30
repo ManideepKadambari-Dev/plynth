@@ -1,3 +1,4 @@
+#include "../AssetHulls.h"
 #include "../ConvertSupport.h"
 #include "../GlbInternal.h"
 
@@ -44,6 +45,7 @@ public:
         scene.floors.clear();
         scene.others.clear();
         scene.glow.clear();
+        convert::takeCollisionShapes(scene);
         convert::centreOnBottom(scene);
         out.status = convert::writeAssetScene(scene, input.outputFolder);
         std::error_code ec;

@@ -52,8 +52,9 @@ inline constexpr std::string_view kAssetGlbFormat = "plynth-asset-glb";
 inline constexpr int kAssetGlbVersion = 1;
 // Raised when a converter changes what it writes, so older conversions show as stale and are made again. 3: the
 // materials of a Blender converted asset name their opacity map and extra maps (plynth_textures) and say whether an
-// opacity map cuts out or fades (issue 342).
-inline constexpr int kAssetGlbConverterVersion = 3;
+// opacity map cuts out or fades (issue 342). 4: asset.glb keeps the collision shapes the model file brought, in the
+// plynth_hulls of its first mesh.
+inline constexpr int kAssetGlbConverterVersion = 4;
 inline constexpr std::string_view kLibraryGlbCacheFolder = "cache/glb";
 inline constexpr std::string_view kConvertAssetGlbTask = "convert_asset_glb";
 
