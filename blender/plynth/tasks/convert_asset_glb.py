@@ -293,17 +293,41 @@ def picture_info(data, path):
     return size[0], size[1], 8
 
 
+# Returns True when PNG bytes have an alpha channel. A JPEG never has one.
+def has_alpha(data):
+    return data[:8] == b"\x89PNG\r\n\x1a\n" and len(data) > 25 and data[25] in (4, 6)
+
+
 # Returns the source picture when the exporter's copy of it has fewer pixels or bits than the file, so the file is
-# kept as it is, else None.
+# kept as it is, else None. A copy with an alpha channel the file lacks is the exporter's mix of colour and opacity,
+# not a smaller copy, so it is kept.
 def lost_quality(origin, data):
     if origin is None:
         return None
     try:
-        kept = picture_info(open(origin, "rb").read(), origin)
+        source = open(origin, "rb").read()
+        kept = picture_info(source, origin)
         written = picture_info(data, origin)
     except (OSError, WorkerError):
         return None
+    if has_alpha(data) and not has_alpha(source):
+        return None
     return origin if written[0] < kept[0] or written[1] < kept[1] or written[2] < kept[2] else None
+
+
+# Returns the source pictures by the name the exporter gives each copy: the image's own name without its ending, else
+# the file name without its ending. A name more than one picture has is left out: the library keeps each material's
+# maps in its own folder under the same file names, so such a name says nothing about which one the exporter copied.
+def pictures_by_stem(sources):
+    found = {}
+    for path, image in sources.items():
+        names = set([os.path.splitext(os.path.basename(path))[0].lower()])
+        own = getattr(image, "name", None)
+        if isinstance(own, str) and own:
+            names.add(os.path.splitext(own)[0].lower())
+        for name in names:
+            found.setdefault(name, set()).add(path)
+    return dict((name, next(iter(same))) for name, same in found.items() if len(same) == 1)
 
 
 # Takes the pictures out of the GLB into files and points the document at them. A picture that is a file already
@@ -314,11 +338,10 @@ def move_pictures(document, blob, sources, asset_folder, output):
     images = document.get("images", [])
     roles = image_roles(document)
     by_hash = {}
-    by_stem = {}
-    for path in sources:
-        if path.lower().endswith(KEEP_SUFFIXES):
-            by_stem.setdefault(os.path.splitext(os.path.basename(path))[0].lower(), path)
-            by_hash.setdefault(short_hash(path=path), path)
+    kept = [path for path in sources if path.lower().endswith(KEEP_SUFFIXES)]
+    by_stem = pictures_by_stem(dict((path, sources[path]) for path in kept))
+    for path in kept:
+        by_hash.setdefault(short_hash(path=path), path)
     entries = []
     dropped = set()
     used_names = set()
