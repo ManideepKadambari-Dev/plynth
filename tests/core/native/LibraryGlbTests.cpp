@@ -105,6 +105,9 @@ TEST_CASE("an asset is converted once and then reads from its GLB", "[core][nati
     requireOk(without.status);
     REQUIRE(without.scene.instances.size() == 1);
     CHECK(without.scene.instances[0].object == "body");
+    // The author's collision stands for the whole asset, so a version with parts left out has none of it.
+    CHECK_FALSE(read.scene.meshes[0].hulls.empty());
+    CHECK(without.scene.meshes[0].hulls.empty());
 }
 
 TEST_CASE("a changed source makes the conversion stale", "[core][native][library]") {

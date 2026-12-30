@@ -1,3 +1,4 @@
+#include "../AssetHulls.h"
 #include "../ConvertSupport.h"
 #include "../GlbInternal.h"
 
@@ -227,6 +228,7 @@ public:
             out.status = fail(ErrorCode::BadFile, "The FBX file has no geometry.");
             return out;
         }
+        convert::takeCollisionShapes(scene);
         convert::centreOnBottom(scene);
         out.status = convert::writeAssetScene(scene, input.outputFolder);
         std::error_code ec;

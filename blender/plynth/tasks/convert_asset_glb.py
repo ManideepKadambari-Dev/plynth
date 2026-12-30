@@ -13,7 +13,7 @@ from mathutils import Matrix, Vector
 
 from .. import materials, registry, scene as scene_tools, shading
 from ..building import assets as build_assets
-from ..cleanup import material_maps, realize_instances
+from ..cleanup import keep_collision, material_maps, realize_instances
 from ..exporters import glb as glb_exporter
 from ..exporting.hidden_faces import is_translucent
 from ..imagehead import header_size
@@ -28,11 +28,13 @@ MANIFEST_NAME = "asset-glb.json"
 TEXTURES_FOLDER = "textures"
 FORMAT = "plynth-asset-glb"
 VERSION = 1
-CONVERTER_VERSION = 3
+CONVERTER_VERSION = 4
 STEPS = (("scene", "Opening the asset"), ("materials", "Making the materials"), ("mesh", "Writing the GLB"))
 GLB_MAGIC = 0x46546C67
 JSON_CHUNK = 0x4E4F534A
 BIN_CHUNK = 0x004E4942
+FLOAT = 5126
+ARRAY_BUFFER = 34962
 KEEP_SUFFIXES = (".png", ".jpg", ".jpeg")
 USD_SUFFIXES = (".usd", ".usda", ".usdc", ".usdz")
 # The glTF material slot a picture is used in, as the role the manifest names it.
@@ -114,6 +116,69 @@ def open_source(ctx, params):
         raise WorkerError("import_failed", "The asset %s could not be loaded: %s" % (params["asset_id"], why))
     bpy.context.scene.collection.children.link(loaded)
     return loaded.instance_offset.copy()
+
+
+# Returns the collision shapes the asset's own model file brought, which the cleanup keeps in asset.blend in the
+# collection <asset id>_collision: the corner points of each in the asset's own frame, in name order. Empty for an asset
+# without them and for a source that is not a blend file. Nothing of them stays loaded.
+def own_hulls(params, offset):
+    source = params["source_file"]
+    if source.lower().endswith(USD_SUFFIXES):
+        return []
+    name = keep_collision.collection_name(params["collection"])
+    try:
+        with bpy.data.libraries.load(source, link=False, relative=False) as (found, target):
+            if name not in found.collections:
+                return []
+            target.collections = [name]
+    except Exception:
+        return []
+    holder = target.collections[0]
+    if holder is None:
+        return []
+    shapes = [obj for obj in sorted(holder.all_objects, key=lambda o: o.name) if obj.type == "MESH"]
+    hulls = []
+    # Only meshes named as the cleanup names them count, so a collection a user gave the same name is not taken.
+    if all(obj.name.startswith(name + "_") for obj in shapes):
+        # An object that is in no scene has no matrix worked out yet, so its own one is used.
+        for obj in shapes:
+            points = np.empty(len(obj.data.vertices) * 3, dtype=np.float64)
+            obj.data.vertices.foreach_get("co", points)
+            matrix = np.array(Matrix.Translation(-offset) @ obj.matrix_basis, dtype=np.float64)
+            hulls.append(points.reshape(-1, 3) @ matrix[:3, :3].T + matrix[:3, 3])
+    for obj in list(holder.all_objects):
+        mesh = obj.data if obj.type == "MESH" else None
+        bpy.data.objects.remove(obj, do_unlink=True)
+        if mesh is not None and mesh.users == 0:
+            bpy.data.meshes.remove(mesh)
+    bpy.data.collections.remove(holder)
+    return [hull for hull in hulls if len(hull) >= 4]
+
+
+# Puts collision shapes into a glTF document as point lists, named in the plynth_hulls of its first mesh, where the GLB
+# reader finds them. Every part lies in the asset's own frame, so the first mesh's frame is the frame of the shapes.
+# Returns the binary chunk with their points added.
+def add_hulls(document, blob, hulls):
+    if not hulls or not document.get("meshes"):
+        return blob
+    out = bytearray(blob)
+    numbers = []
+    for hull in hulls:
+        # glTF has Y up: its x, y, z are the asset's x, z, -y.
+        points = np.stack([hull[:, 0], hull[:, 2], -hull[:, 1]], axis=1).astype("<f4")
+        out.extend(b"\0" * (-len(out) % 4))
+        data = points.tobytes()
+        views = document.setdefault("bufferViews", [])
+        views.append({"buffer": 0, "byteOffset": len(out), "byteLength": len(data), "target": ARRAY_BUFFER})
+        accessors = document.setdefault("accessors", [])
+        accessors.append({"bufferView": len(views) - 1, "componentType": FLOAT, "count": len(points), "type": "VEC3",
+                          "min": [float(v) for v in points.min(axis=0)], "max": [float(v) for v in points.max(axis=0)]})
+        numbers.append(len(accessors) - 1)
+        out.extend(data)
+    buffers = document.setdefault("buffers", [{}])
+    buffers[0]["byteLength"] = len(out)
+    document["meshes"][0].setdefault("extras", {})["plynth_hulls"] = numbers
+    return bytes(out)
 
 
 # Makes every instance real, then returns one (name, mesh, materials) per mesh object that renders, with the mesh
@@ -763,6 +828,7 @@ def run(ctx):
     progress(STEPS[0][0], 1, len(STEPS), STEPS[0][1])
     clear_session()
     offset = open_source(ctx, params)
+    hulls = own_hulls(params, offset)
     found = flatten(ctx, offset)
     parts = make_parts(found)
 
@@ -781,6 +847,7 @@ def run(ctx):
     listed = set((entry["file"], entry["role"]) for entry in textures)
     textures += [entry for entry in stamp_materials(document, looks, by_image, asset_folder, output)
                  if (entry["file"], entry["role"]) not in listed]
+    blob = add_hulls(document, blob, hulls)
     write_glb(os.path.join(output, GLB_NAME), document, blob)
 
     meshes, low, high = [], np.full(3, np.inf), np.full(3, -np.inf)

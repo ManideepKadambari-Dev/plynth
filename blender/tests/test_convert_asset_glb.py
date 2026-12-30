@@ -88,6 +88,36 @@ class ConvertAssetGlbTest(helpers.TempFolderTest):
             self.assertLess(accessor["bufferView"], len(document["bufferViews"]))
         self.assertEqual(document["buffers"][0]["byteLength"], len(blob))
 
+    # The collision shapes the cleanup kept in <id>_collision reach the first mesh of the GLB as point lists with Y up.
+    def test_the_collision_shapes_of_the_model_reach_the_glb(self):
+        params = self.params()
+        bpy.ops.wm.open_mainfile(filepath=params["source_file"])
+        holder = bpy.data.collections.new("chair_oak_collision")
+        holder.use_fake_user = True
+        for number, x in enumerate((0.0, 1.0), start=1):
+            bpy.ops.mesh.primitive_cube_add(size=0.3, location=(0, 0, 0))
+            obj = bpy.context.active_object
+            obj.name = "chair_oak_collision_%02d" % number
+            for vertex in obj.data.vertices:
+                vertex.co.x += x
+                vertex.co.z += 0.2
+            for owner in list(obj.users_collection):
+                owner.objects.unlink(obj)
+            holder.objects.link(obj)
+        bpy.ops.wm.save_as_mainfile(filepath=params["source_file"], compress=False)
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        result = self.run_task("convert_asset_glb", params)
+        self.assertTrue(result["ok"], result.get("error"))
+        document, blob = convert_asset_glb.read_glb(self.path("out", "asset.glb"))
+        self.assertEqual(sorted(n["name"] for n in document["nodes"]), ["Leg", "Seat"])
+        hulls = document["meshes"][0]["extras"]["plynth_hulls"]
+        self.assertEqual(len(hulls), 2)
+        second = document["accessors"][hulls[1]]
+        self.assertEqual(second["count"], 8)
+        for found, wanted in zip(second["min"] + second["max"], (0.85, 0.05, -0.15, 1.15, 0.35, 0.15)):
+            self.assertAlmostEqual(found, wanted, places=5)
+        self.assertEqual(document["buffers"][0]["byteLength"], len(blob))
+
     def test_the_source_blend_is_kept(self):
         params = self.params()
         before = os.path.getsize(params["source_file"])
