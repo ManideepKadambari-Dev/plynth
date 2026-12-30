@@ -18,7 +18,7 @@ from .parameters import (COPY_VALUE_NAMES, CUSTOM_DATA_INDEX, EXTRA_SAMPLERS, FE
 # bake the same, so the glass twin and the far version light the same windows without speckle. 13: a window whose pane
 # carries its room is lit when its room's lights are on (the room switch, room_lights), not by LitShare. 14: the night
 # code gets all four room words (13 gave it three and did not compile).
-GRAPH_VERSION = "master-graph-14"
+GRAPH_VERSION = "master-graph-15"
 
 # The uses every Plynth master is saved with, by the name of the engine's usage: static meshes, Nanite meshes, the
 # instanced components joined parts and kit pieces use, and baked lighting for parts a user makes static in a project
@@ -418,10 +418,12 @@ def base_color(g, coordinates, values):
 
 
 # Returns the color with the weathering vertex colours blended in: red mixes towards the dirt color, green
-# darkens towards the streak color, blue mixes towards the worn color, each by its strength.
+# darkens towards the streak color, blue mixes towards the worn color, each by its strength. Plynth writes alpha 0 on the
+# points it paints. A mesh without vertex colours reads white with alpha 1, which counts as no weathering.
 def weathered(g, color):
     mul, lerp_class = unreal.MaterialExpressionMultiply, unreal.MaterialExpressionLinearInterpolate
-    painted = g.node(unreal.MaterialExpressionVertexColor)
+    colours = g.node(unreal.MaterialExpressionVertexColor)
+    painted = g.lerp(g.mask(colours, "rgb"), g.triple(0.0, 0.0, 0.0), g.mask(colours, "a"))
     dirt = g.math(mul, g.mask(painted, "r"), g.scalar("DirtStrength"))
     streak = g.math(mul, g.mask(painted, "g"), g.scalar("StreakStrength"))
     wear = g.math(mul, g.mask(painted, "b"), g.scalar("WearStrength"))
@@ -501,7 +503,7 @@ def copy_seed(g):
 
 
 # Returns the colour with the copy's variation: tint, wear and dirt from the custom data, placed by the baked shape
-# layer when UseShapeWear is on and evenly otherwise.
+# layer when UseShapeWear is on and evenly otherwise. A mesh without vertex colours, alpha 1, gets the even values too.
 def copy_variation(g, color):
     variation = custom_primitive(g, "PlynthVariation")
     parts = [per_instance(g, index, variation, output) for index, output in enumerate(("R", "G", "B", "A"))]
@@ -510,7 +512,9 @@ def copy_variation(g, color):
     dirt = per_instance(g, CUSTOM_DATA_INDEX["PlynthDirt"], custom_primitive(g, "PlynthDirt"))
     random = per_instance(g, CUSTOM_DATA_INDEX["PlynthRandom"], custom_primitive(g, "PlynthRandom"))
     flat = g.node(unreal.MaterialExpressionConstant4Vector, constant=unreal.LinearColor(1.0, 0.5, 1.0, 1.0))
-    shape = g.switch("UseShapeWear", g.node(unreal.MaterialExpressionVertexColor), flat)
+    colours = g.node(unreal.MaterialExpressionVertexColor)
+    baked = g.lerp(g.mask(colours, "rgb"), g.triple(1.0, 0.5, 1.0), g.mask(colours, "a"))
+    shape = g.switch("UseShapeWear", baked, flat)
     return code(g, VARIATION_CODE, [("Color", color, ""), ("Var", tint_wear, ""), ("Dirt", dirt, ""),
                                     ("Random", random, ""), ("Seed", copy_seed(g), ""), ("Shape", shape, ""),
                                     ("DirtColor", g.vector("DirtColor"), "RGB"),
