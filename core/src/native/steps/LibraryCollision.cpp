@@ -24,6 +24,7 @@ struct Job {
     Shape shape = Shape::Box;
     std::vector<Float3> slope;
     std::vector<std::size_t> instances;
+    bool besideOpening = false; // a door or window shows the same mesh and keeps it as it is
 };
 
 // The name a mesh of the shared library takes for a shape. Furniture and an asset's own shapes keep the plain name, so the
@@ -80,7 +81,8 @@ void apply(NativeMesh& mesh, const Job& job)
     if (!mesh.hulls.empty()) mesh.collision = AssemblyCollision::Ucx;
     else if (job.shape == Shape::Own || job.shape == Shape::None) mesh.collision = AssemblyCollision::None;
     else mesh.collision = AssemblyCollision::Box;
-    mesh.name += suffixOf(job.shape);
+    const std::string suffix = suffixOf(job.shape);
+    mesh.name += suffix.empty() && job.besideOpening ? std::string("_Solid") : suffix;
     setMeshHash(mesh);
     // Two stairs of one asset can climb different heights, so the name tells their slopes apart.
     if (job.shape == Shape::Slope) mesh.name += "_" + mesh.hash.substr(0, 6);
@@ -165,10 +167,16 @@ int setLibraryCollision(NativeScene& scene, const StairSlopes& slopes)
         jobs[found->second].instances.push_back(i);
     }
 
-    // The first job of a mesh changes it where it is; every other one gets a copy.
+    // The first job of a mesh changes it where it is; every other one gets a copy, and so does each one of a mesh a door or
+    // window shows.
+    std::set<std::size_t> openings;
+    for (const NativeInstance& instance : scene.instances) {
+        if (instance.kind == "door" || instance.kind == "window") openings.insert(instance.mesh);
+    }
     const std::size_t before = scene.meshes.size();
-    std::set<std::size_t> taken;
+    std::set<std::size_t> taken = openings;
     for (Job& job : jobs) {
+        job.besideOpening = openings.count(job.mesh) != 0;
         if (taken.insert(job.mesh).second) continue;
         NativeMesh copy = scene.meshes[job.mesh];
         job.mesh = scene.meshes.size();

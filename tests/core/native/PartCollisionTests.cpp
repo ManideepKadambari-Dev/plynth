@@ -454,6 +454,24 @@ TEST_CASE("one asset as furniture, as a pergola and as a post is three meshes", 
     CHECK(meshOf(1).hash != meshOf(0).hash);
 }
 
+TEST_CASE("a mesh a door shows stays as it is when the same asset is also furniture", "[core][native][collision]") {
+    BuildPlan plan = oneFloor();
+    NativeBuildInput input;
+    input.plan = &plan;
+    NativeBuildContext context;
+    context.input = &input;
+    context.scene.meshes = {hashed(test::boxMesh({0, 0, 0}, {0.9, 0.05, 2.1}, "Wood"), "SM_leaf")};
+    place(context.scene, 0, "leaf", "item", "i1");
+    place(context.scene, 0, "leaf", "door", "d1");
+    REQUIRE(test::runStep("collision", context).ok());
+    const NativeMesh& item = context.scene.meshes[context.scene.instances[0].mesh];
+    const NativeMesh& door = context.scene.meshes[context.scene.instances[1].mesh];
+    CHECK(item.collision == AssemblyCollision::Box);
+    CHECK(item.name == "SM_leaf_Solid");
+    CHECK(door.collision == AssemblyCollision::None);
+    CHECK(door.name == "SM_leaf");
+}
+
 TEST_CASE("the collision shapes of a model file become the asset's own when it converts", "[core][native][collision]") {
     const auto modelFile = [] {
         NativeScene made;
