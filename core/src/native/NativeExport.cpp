@@ -875,6 +875,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
             parkedAll = parkedAll && park(previous.report.materialsFile);
             parkedAll = parkedAll && park(previous.report.exteriorFile);
             parkedAll = parkedAll && park(previous.report.exteriorData);
+            if (previous.report.budget.farOutput) parkedAll = parkedAll && park(exportDir / pathFromUtf8(previous.report.budget.farOutput->file));
             parkedAll = parkedAll && park(previous.report.texturesFolder);
         }
         parkedAll = parkedAll && park(exportDir / "Textures");
@@ -981,10 +982,11 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         }
     }
     report.emptyGroups = state.emptyGroups;
+    if (state.plainFar) report.budget.farOutput = state.plainFar;
     report.formatNotes = state.notes;
     report.embedded = state.embedTextures && !state.picturesBeside;
     report.materialsFile = exportDir / pathFromUtf8(materialsName);
-    if (state.textureCount > 0 || (state.interiors && state.interiors->rooms > 0)) report.texturesFolder = exportDir / "Textures";
+    if (state.textureCount > 0 || state.plainFar || (state.interiors && state.interiors->rooms > 0)) report.texturesFolder = exportDir / "Textures";
     report.textureCount = state.textureCount;
     if (!assemblyName.empty()) report.assemblyFile = exportDir / pathFromUtf8(assemblyName);
     report.linkBundleFile = state.linkBundleFile;
