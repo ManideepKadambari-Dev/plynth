@@ -472,7 +472,12 @@ TEST_CASE("cheeks go through the build as a stair part", "[stairs][outside][part
 TEST_CASE("outside steps cut no ceiling hole and ask for no floor above in the native build", "[stairs][outside][native]")
 {
     Project project = buildProject();
-    project.plan.floors[0].stairs.push_back(stepsUpTo(2.0, 3.0, 0.6));
+    // The fixture's open room, window past the wall's end and furniture without a library are errors of their own.
+    Floor& floor = project.plan.floors[0];
+    floor.rooms.resize(1);
+    floor.openings.resize(1);
+    floor.items.clear();
+    floor.stairs.push_back(stepsUpTo(2.0, 3.0, 0.6));
     const auto built = plynth::test::buildNatively(project, "outside-steps-native");
     CHECK(built->problems("stair_no_floor_above") == 0);
     INFO(built->errors());

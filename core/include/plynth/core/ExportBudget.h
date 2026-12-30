@@ -230,7 +230,7 @@ struct ExportTextureOutput {
     bool value = false;               // a constant picture the file carries as a material value (GLB), not as a picture
     long long memory = 0;             // what it takes in an engine before compression, pixels times channels and mips; 0 when the result has none
     std::string partKind;             // issue 249: the kind of part a part texture cap applied to ("item", "door", ...); empty when none did
-    std::string hash;                 // SHA-1 of the file's bytes, 40 hex digits; empty when not worked out (issue 241)
+    std::string hash;                 // what the picture holds, 16 hex digits (40, a SHA-1, in reports before 0.7.0); empty when not worked out
     // Issue 241, incremental export: SHA-1 of everything the picture is made from (the material entry, the source
     // images' bytes, the size cap, the bake settings and the worker's maker version), "source_hash"; empty when not
     // worked out. reused: the worker copied the last export's file instead of making it again ("reused", only when true).

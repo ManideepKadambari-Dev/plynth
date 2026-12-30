@@ -451,11 +451,13 @@ std::vector<QualityCheckResult> runNativeQualityChecks(const NativeScene& scene,
                 c.add("No wall mesh was found to measure.");
             } else {
                 const char* axes = "xyz";
+                const std::array<double, 3>& roundedMin = params.wallsMinRounded ? *params.wallsMinRounded : *params.wallsMin;
+                const std::array<double, 3>& roundedMax = params.wallsMaxRounded ? *params.wallsMaxRounded : *params.wallsMax;
                 for (int a = 0; a < 3; ++a) {
-                    if (std::abs(lo[a] - (*params.wallsMin)[a]) > params.boundsTolerance)
+                    if (lo[a] < (*params.wallsMin)[a] - params.boundsTolerance || lo[a] > roundedMin[a] + params.boundsTolerance)
                         c.add(std::string("The lowest ") + axes[a] + " of the walls is " + number("%.4f", lo[a]) + " m, the plan says " +
                               number("%.4f", (*params.wallsMin)[a]) + " m.");
-                    if (std::abs(hi[a] - (*params.wallsMax)[a]) > params.boundsTolerance)
+                    if (hi[a] > (*params.wallsMax)[a] + params.boundsTolerance || hi[a] < roundedMax[a] - params.boundsTolerance)
                         c.add(std::string("The highest ") + axes[a] + " of the walls is " + number("%.4f", hi[a]) + " m, the plan says " +
                               number("%.4f", (*params.wallsMax)[a]) + " m.");
                 }

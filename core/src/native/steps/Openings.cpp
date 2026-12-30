@@ -336,6 +336,27 @@ std::vector<Vec2> flatOf(const std::vector<Vec3>& right, Vec2 centre, Vec2 tange
     return flat;
 }
 
+// The direction a ruin's break runs along its wall in world X and Y: the way its ring moves as the distance along the
+// wall grows.
+Vec2 breakTangent(const WallBreak& b) {
+    Vec2 mid{};
+    double along = 0.0;
+    const double n = static_cast<double>(b.right.size());
+    for (std::size_t i = 0; i < b.right.size(); ++i) {
+        mid.x += (b.right[i].x + b.left[i].x) / (2.0 * n);
+        mid.y += (b.right[i].y + b.left[i].y) / (2.0 * n);
+        along += b.outline[i].x / n;
+    }
+    Vec2 sum{};
+    for (std::size_t i = 0; i < b.right.size(); ++i) {
+        const double step = b.outline[i].x - along;
+        sum.x += step * ((b.right[i].x + b.left[i].x) / 2.0 - mid.x);
+        sum.y += step * ((b.right[i].y + b.left[i].y) / 2.0 - mid.y);
+    }
+    const double size = std::hypot(sum.x, sum.y);
+    return size > 0.0 ? Vec2{sum.x / size, sum.y / size} : Vec2{1.0, 0.0};
+}
+
 double polygonArea(const std::vector<Vec2>& points) { return std::abs(nativekit::ringArea(points)); }
 
 // The cut wall as a native mesh: every triangle owns its corners. Faces of a cutter take their UVs from the world
@@ -561,8 +582,8 @@ private:
                 c.mustReach = true;
                 c.runId = next++;
                 c.expected = polygonArea(b.outline) * b.thickness;
-                if (walls != nullptr && b.right.size() >= 3 && b.right.size() == b.left.size()) {
-                    c.solid = Manifold(cutterGl(b.right, b.left, flatOf(b.right, {0.0, 0.0}, {1.0, 0.0}), {1.0, 0.0}, c.runId));
+                if (walls != nullptr && b.right.size() >= 3 && b.right.size() == b.left.size() && b.right.size() == b.outline.size()) {
+                    c.solid = Manifold(cutterGl(b.right, b.left, b.outline, breakTangent(b), c.runId));
                 }
                 cutters.push_back(std::move(c));
             }

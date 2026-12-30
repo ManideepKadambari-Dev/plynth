@@ -26,6 +26,10 @@ struct NativeCheckParams {
     bool lightmapUvs = false;                          // baked lighting asked for: every mesh needs the second UV set
     std::optional<std::array<double, 3>> wallsMin;     // the walls' bounds the plan gives, for the scale check
     std::optional<std::array<double, 3>> wallsMax;
+    // The same bounds with the upright corners rounded, for walls that stand turned. The walls may end anywhere
+    // between the two. Missing means the corners stay sharp.
+    std::optional<std::array<double, 3>> wallsMinRounded;
+    std::optional<std::array<double, 3>> wallsMaxRounded;
 };
 
 // Every check in order, as QualityCheckResult with phase Scene.

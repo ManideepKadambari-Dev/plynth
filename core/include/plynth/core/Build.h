@@ -143,7 +143,8 @@ struct BuildReportRead {
 
 // Reads projectFolder/build/build.json, for the app when it opens a project. A report written before milestone
 // 9 has no materials count and no materials_file; they read as 0 and empty. One written before milestone 10
-// has no collision count; it reads as 0. So does a missing generators count.
+// has no collision count; it reads as 0. So does a missing generators count. One of a build made with Blender, before
+// 0.7.0, names no GLB file: glbFile is empty although the status is ok, and the project must be built again.
 BuildReportRead readBuildReport(const std::filesystem::path& projectFolder);
 
 // build/materials.json, schema/build-materials.schema.json: for each Blender material of the built surfaces

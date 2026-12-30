@@ -91,7 +91,12 @@ Answer buildReport(const RunContext& context, const BuildOptions& options) {
     if (!read.status.ok()) {
         return failure(command, read.status);
     }
-    return success(command, buildReportToJson(read.report));
+    Answer answer = success(command, buildReportToJson(read.report));
+    if (read.report.status.ok() && read.report.glbFile.empty()) {
+        answer.warnings.push_back({"out_of_date", "This build was made by an older Plynth and has no building.glb. "
+                                                  "Build again before an export."});
+    }
+    return answer;
 }
 
 }
@@ -205,7 +210,7 @@ std::vector<CommandSpec> buildCommands() {
     CommandSpec build;
     build.words = {"build"};
     build.description = "Build the project with the native engine, which needs no Blender: walls, openings, floors, ceilings, furniture and "
-                        "stairs, written to build/building.glb. With --check, only list the problems. After a good build, every engine link with a linked "
+                        "stairs, written to build/building.glb. Generator items are left out with a warning. With --check, only list the problems. After a good build, every engine link with a linked "
                         "project updates it when its editor is open, unless --no-sync is given. 'build report' shows the "
                         "last report and 'build cancel' stops a running build.";
     build.setup = [](CLI::App& sub) -> Handler {
@@ -216,7 +221,9 @@ std::vector<CommandSpec> buildCommands() {
             ->check(CLI::IsMember({"report", "cancel"}));
         addProjectOption(sub, options->project);
         addLibraryOption(sub, options->library);
-        addBlenderOption(sub, options->blender);
+        addBlenderOption(sub, options->blender,
+                         "The blender.exe that converts a .blend library asset, once. The build itself needs no Blender. "
+                         "Default: the setup check's choice.");
         addEngineOption(sub, options->engine);
         sub.add_flag("--quiet", options->quiet, "Write no progress lines to standard error.");
         sub.add_flag("--check", options->check, "List the problems without building or writing anything.");

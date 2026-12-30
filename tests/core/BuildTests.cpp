@@ -358,6 +358,8 @@ TEST_CASE("a report written by milestone 9 reads with the new counts at 0", "[co
     fs::copy_file(fs::path(PLYNTH_TEST_DATA_DIR) / "build" / "build-m9.json", tmp.path() / "build" / "build.json");
     const BuildReportRead read = readBuildReport(tmp.path());
     plynth::test::requireOk(read.status);
+    REQUIRE(read.report.status.ok());
+    REQUIRE(read.report.glbFile.empty());
     REQUIRE(read.report.counts.materials == 3);
     REQUIRE(read.report.counts.slabs == 0);
     REQUIRE(read.report.counts.stairs == 0);

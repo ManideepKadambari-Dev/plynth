@@ -420,6 +420,19 @@ TEST_CASE("a ruin survives a save and a read", "[core][ruin][json]")
 TEST_CASE("a ruin builds natively with broken walls", "[core][ruin][native]")
 {
     const Project p = ruinedTwoFloors(4, 0.8);
+    // Walls that run along x and walls that run along y are both broken.
+    const BuildPlan plan = makeBuildPlan(p, BuildAssetSource{});
+    bool alongX = false;
+    bool alongY = false;
+    for (const std::vector<WallBreak>& breaks : plan.wallBreaks) {
+        for (const WallBreak& b : breaks) {
+            const bool oddWall = b.wall.back() == '1' || b.wall.back() == '3';
+            alongX = alongX || oddWall;
+            alongY = alongY || !oddWall;
+        }
+    }
+    CHECK(alongX);
+    CHECK(alongY);
     const auto built = test::buildNatively(p, "ruin-native");
     INFO(built->errors());
     CHECK(built->report.errorCount() == 0);

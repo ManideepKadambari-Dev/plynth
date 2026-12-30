@@ -6,7 +6,7 @@ Plynth's source code is free software under the GNU General Public License versi
 
 The sample plans, models, textures, materials, shapes and sample projects in `samples/` are dedicated to the public domain under CC0 1.0, see [CC0-1.0.txt](texts/CC0-1.0.txt). The scripts and generators in `samples/` are GPL-3.0-or-later code. The logo and the program icon are not part of the CC0 samples.
 
-This page lists every library, font and data file the program ships that was not written for Plynth, with its license and a link to the full text. The texts in `texts/` are exact copies of the texts the projects publish. This page is not legal advice.
+This page lists every library, font and data file the program ships that was not written for Plynth, with its license and a link to the full text. It also lists the Plynth Link plugin, which is Plynth's own work under a license of its own. The texts in `texts/` are exact copies of the texts the projects publish. This page is not legal advice.
 
 ## Shipped components
 
@@ -43,6 +43,7 @@ The shipped files column names the files in the program folder that come from ea
 | Inter and Inter Display fonts (Regular, Medium, SemiBold, Bold; Display SemiBold) | 4.001 | OFL-1.1 | built into `plynth.exe` | Copyright (c) 2016 The Inter Project Authors | [Inter-OFL.txt](texts/fonts/Inter-OFL.txt) | https://github.com/rsms/inter |
 | JetBrains Mono font (Regular 2.305, Medium 2.304) | 2.305 and 2.304 | OFL-1.1 | built into `plynth.exe` | Copyright 2020 The JetBrains Mono Project Authors | [JetBrainsMono-OFL.txt](texts/fonts/JetBrainsMono-OFL.txt) | https://github.com/JetBrains/JetBrainsMono |
 | Microsoft Visual C++ runtime | from Visual Studio | Microsoft Software License Terms, redistributable files | `msvcp140*.dll`, `vcruntime140*.dll`, `concrt140*.dll`, `vccorlib140*.dll` | Microsoft Corporation | [Redistributable files list](https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files) | https://visualstudio.microsoft.com/ |
+| Plynth Link, Plynth's own plugin for Unreal Engine, built against the Unreal Engine of each version folder; Unreal Engine itself is not shipped | 0.7.0 | MIT | `unreal/PlynthLink/Prebuilt/*/Binaries/Win64/UnrealEditor-PlynthLink.dll` | Copyright (c) 2026 Plynth contributors | [PlynthLink-LICENSE.txt](texts/plynth/PlynthLink-LICENSE.txt) | https://github.com/ManideepKadambari-Dev/plynth |
 
 ## Not shipped
 

@@ -6977,7 +6977,7 @@ The answer has `triangles`, `overlapping_triangle_pairs`, `area` in square metre
 
 ### build report, build cancel, export cancel
 
-`plynth build report` answers with the last build report, read from `build\build.json`, in the same shape as `build`. It reads only, so it works during a session and while the app has the project open. `not_found` when the project was never built.
+`plynth build report` answers with the last build report, read from `build\build.json`, in the same shape as `build`. It reads only, so it works during a session and while the app has the project open. `not_found` when the project was never built. The warning `out_of_date` says the build was made by a Plynth before 0.7.0 and has no `building.glb`: build again before an export.
 
 `plynth build cancel` and `plynth export cancel` stop a build or an export that runs on the project, started from the app or from another command. Both stop whichever of the two runs, because a build and an export never run at the same time. The running command then answers `cancelled`, and nothing it was making is kept.
 
@@ -8495,7 +8495,7 @@ Codes in use:
 - The build codes listed under `build`, including `missing_material`, `material_broken`, `material_failed`, the stair and roof codes. `build` puts one warning in the list for every problem it found, whether its severity is `error` or `warning`.
 - The furniture codes listed under "Furniture items": `no_room`, `outside_room`, `overlaps_item`, `overlaps_wall`, `overlaps_opening`, `off_wall`, `off_ceiling`, `too_tall`, `missing_asset`, `size_changed`, `wrong_mount`. `place` and the `item` commands that change an item give the problems of that item. With `--strict` they are refused instead.
 - The engine link codes: `link_skipped` and `link_failed` from the sync after `build`, and `check_failed` from `link unreal send --self-check`.
-- `out_of_date`: `export report` shows a report that comes from an older build than the last one. Export again.
+- `out_of_date`: `export report` shows a report that comes from an older build than the last one. Export again. From `build report`: the build was made by a Plynth before 0.7.0. Build again.
 - `over_budget`, `budget_changed` and `report_unreadable`: the game budget codes listed under `export budget`. `over_budget` also comes with `export`, `export report` and `link unreal send`, one for each finding of the check `budget`.
 
 A project whose plan image was deleted, after `scale set`:

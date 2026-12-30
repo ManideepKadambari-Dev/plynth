@@ -99,8 +99,13 @@ struct ExportBounds {
 };
 
 // The world bounds of every wall solid of the project (wallSolids of each floor raised from its elevation to its
-// height). Empty when the plan has no walls.
-std::optional<ExportBounds> expectedWallBounds(const Project& project);
+// height). Empty when the plan has no walls. rounding is the width the build rounds the upright corners with: a
+// corner that points along an axis then ends up to where its rounding starts, so the bounds of a turned wall are a
+// little smaller. A flat face reaches as far as before.
+std::optional<ExportBounds> expectedWallBounds(const Project& project, double rounding = 0.0);
+
+// The widest rounding the walls of a build or kit of the project can have, in metres.
+double wallRoundingWidth(const Project& project);
 
 // The export profiles above. Names in files: "plain", "unreal".
 enum class ExportProfile { Plain, Unreal };

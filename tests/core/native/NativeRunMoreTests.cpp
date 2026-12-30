@@ -170,8 +170,7 @@ TEST_CASE("a failed check blocks the export and leaves the last one alone", "[co
     CHECK_FALSE(fs::exists(f.exportDir() / ".staging"));
     CHECK_FALSE(fs::exists(buildFolder(f.dir.path()) / "build.lock"));
 
-    INFO(reportProblem(f.exportDir() / "export_report.json"));
-    CHECK(reportProblem(f.exportDir() / "export_report.json").empty());
+    CHECK(reportProblem(f.exportDir() / "export_report.json") == "");
     const nlohmann::json written = nlohmann::json::parse(readTextFile(f.exportDir() / "export_report.json"));
     CHECK(written["ok"] == false);
     CHECK(written["exported"] == false);
@@ -195,7 +194,7 @@ TEST_CASE("force exports past a failed check and names it", "[core][native][run]
     CHECK_FALSE(report.passed());
     CHECK(fs::exists(report.files[0]));
 
-    CHECK(reportProblem(f.exportDir() / "export_report.json").empty());
+    CHECK(reportProblem(f.exportDir() / "export_report.json") == "");
     const nlohmann::json written = nlohmann::json::parse(readTextFile(f.exportDir() / "export_report.json"));
     CHECK(written["ok"] == true);
     CHECK(written["forced"] == true);
@@ -347,7 +346,7 @@ TEST_CASE("an Unreal export writes the assembly file and a plain export has none
     REQUIRE_FALSE(read.assembly.meshes.empty());
     const nlohmann::json written = nlohmann::json::parse(readTextFile(f.reportFile()));
     CHECK(written["assembly_file"] == pathToUtf8(report.assemblyFile));
-    CHECK(reportProblem(f.reportFile()).empty());
+    CHECK(reportProblem(f.reportFile()) == "");
     CHECK(readExportReport(f.folder).report.assemblyFile == report.assemblyFile);
 
     const ExportReport again = runExport(f.request);
@@ -377,7 +376,7 @@ TEST_CASE("a plain export never makes the kit or the gameplay data, even when as
     CHECK_FALSE(report.kit.written);
     CHECK_FALSE(report.gameplay.enabled);
     CHECK(f.entries() == std::set<std::string>{"Square.glb", "export_report.json", "Square_materials.json"});
-    CHECK(reportProblem(f.reportFile()).empty());
+    CHECK(reportProblem(f.reportFile()) == "");
     const ExportReportRead read = readExportReport(f.folder);
     requireOk(read.status);
     CHECK(read.report.profile == ExportProfile::Plain);
@@ -403,7 +402,7 @@ TEST_CASE("the kit is written with its layout when the options switch it on", "[
     CHECK(schemaProblem("kit-layout.schema.json", layout).empty());
     CHECK(layout["pieces"].size() == static_cast<std::size_t>(report.kit.pieces));
     CHECK(layout["placements"].size() == static_cast<std::size_t>(report.kit.placements));
-    CHECK(reportProblem(f.reportFile()).empty());
+    CHECK(reportProblem(f.reportFile()) == "");
     const ExportReportRead read = readExportReport(f.folder);
     requireOk(read.status);
     CHECK(exportReportToJson(read.report) == exportReportToJson(report));
@@ -419,7 +418,7 @@ TEST_CASE("without a library the export goes on and says why the kit was left ou
     CHECK_FALSE(report.kit.written);
     CHECK(report.kit.skipped == "No library is set, so the kit was left out.");
     CHECK(f.entries().count("Square_Kit_layout.json") == 0);
-    CHECK(reportProblem(f.reportFile()).empty());
+    CHECK(reportProblem(f.reportFile()) == "");
 }
 
 TEST_CASE("switching the kit off removes the old kit files at the next export", "[core][native][run][export][kit]") {
@@ -477,7 +476,7 @@ TEST_CASE("an Unreal export writes the kit and gameplay data it is asked for, an
     CHECK(f.entries().count("Square_assembly.json") == 1);
     const nlohmann::json written = nlohmann::json::parse(readTextFile(f.reportFile()));
     CHECK(written["profile"] == "unreal");
-    CHECK(reportProblem(f.reportFile()).empty());
+    CHECK(reportProblem(f.reportFile()) == "");
 
     f.request.settings.profile = ExportProfile::Plain;
     requireOk(runExport(f.request).status);
@@ -527,7 +526,7 @@ TEST_CASE("a saved edit that no longer applies is in the report notes", "[core][
     requireOk(report.status);
     REQUIRE(report.groupNotes.size() == 1);
     CHECK(report.groupNotes[0].find("furniture_r9") != std::string::npos);
-    CHECK(reportProblem(f.reportFile()).empty());
+    CHECK(reportProblem(f.reportFile()) == "");
     const nlohmann::json written = nlohmann::json::parse(readTextFile(f.reportFile()));
     CHECK(written["groups"]["notes"].size() == 1);
     CHECK(readExportReport(f.folder).report.groupNotes == report.groupNotes);
@@ -553,7 +552,7 @@ TEST_CASE("a milestone 10 report still reads", "[core][native][run][export]") {
     written.erase("profile");
     written["outputs"]["files"][0].erase("name");
     std::ofstream(f.reportFile(), std::ios::binary | std::ios::trunc) << written.dump(2);
-    CHECK(reportProblem(f.reportFile()).empty());
+    CHECK(reportProblem(f.reportFile()) == "");
     const ExportReportRead read = readExportReport(f.folder);
     requireOk(read.status);
     REQUIRE(read.report.fileOutputs.size() == 1);

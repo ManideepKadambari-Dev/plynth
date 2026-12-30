@@ -48,6 +48,20 @@ std::vector<AtlasPage> packRects(const std::vector<Rect>& sizes, int maxSide)
         return a.key < b.key;
     });
     std::vector<AtlasPage> pages;
+    // A rectangle past the limit fills a page alone, so nothing makes that page larger still.
+    std::vector<Rect> fitting;
+    for (const Rect& r : remaining) {
+        if (r.width <= maxSide && r.height <= maxSide) {
+            fitting.push_back(r);
+            continue;
+        }
+        AtlasPage alone;
+        alone.width = pow2Up(r.width);
+        alone.height = pow2Up(r.height);
+        alone.places[r.key] = {0, 0};
+        pages.push_back(std::move(alone));
+    }
+    remaining = std::move(fitting);
     while (!remaining.empty()) {
         int widest = 0;
         int tallest = 0;

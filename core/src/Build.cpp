@@ -704,7 +704,8 @@ BuildReportRead readBuildReport(const fs::path& projectFolder)
         report.elapsedMs = whole(json, "elapsed_ms", "");
         report.planFingerprint = text(json, "plan_fingerprint", "");
         if (!json.contains("outputs") || !json["outputs"].is_object()) throw std::string("/outputs");
-        report.glbFile = path(json["outputs"], "glb_file", "/outputs");
+        // A build made with Blender, before 0.7.0, wrote no GLB file and its report names none.
+        if (json["outputs"].contains("glb_file")) report.glbFile = path(json["outputs"], "glb_file", "/outputs");
         report.objects = whole(json, "objects", "");
         report.triangles = whole(json, "triangles", "");
         if (!json.contains("counts") || !json["counts"].is_object()) throw std::string("/counts");

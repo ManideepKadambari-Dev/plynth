@@ -122,7 +122,7 @@ TEST_CASE("a material set gives each material one entry whatever slots show it",
 {
     const ExportMaterialSet set = exportMaterialSet(house(), {}, {}, kTextures, "T_", std::nullopt);
     INFO(fileProblem(set));
-    CHECK(fileProblem(set).empty());
+    CHECK(fileProblem(set) == "");
 
     std::vector<std::string> keys;
     for (const ExportMaterial& m : set.materials) keys.push_back(m.key);
@@ -204,7 +204,7 @@ TEST_CASE("the light strip has its glow and the class light", "[core][export][ma
     wild.emissionColour = std::array<double, 3>{2.0, -1.0, 0.5};
     wild.emissionStrength = 5000.0;
     const ExportMaterialSet clamped = exportMaterialSet({wild}, {}, {}, {}, "T_", std::nullopt);
-    CHECK(fileProblem(clamped).empty());
+    CHECK(fileProblem(clamped) == "");
     CHECK((*clamped.materials[0].settings.emissiveColour) == std::array<double, 3>{1.0, 0.0, 0.5});
     CHECK(clamped.materials[0].settings.emissiveStrength == 1000.0);
 }
@@ -226,7 +226,7 @@ TEST_CASE("textures are found with the profile's prefix or without one, and a mi
     const ExportMaterialSet odd = exportMaterialSet({built("Living_Floor", "oak_planks")}, {}, {}, {"T_OakPlanks_BaseColor.png", "bad name.png"},
                                                     "T_", std::nullopt);
     CHECK(odd.materials[0].textures[0] == "Textures/T_OakPlanks_BaseColor.png");
-    CHECK(fileProblem(odd).empty());
+    CHECK(fileProblem(odd) == "");
 }
 
 TEST_CASE("an opacity map without glass makes the material masked", "[core][export][materials]")
@@ -252,7 +252,7 @@ TEST_CASE("part slots show the material of their base, and one with no base gets
     const std::vector<PartSlot> info{wallFace("Wall_w1_Left", "w1", WallSide::Left), wallFace("Wall_w9_Right", "w9", WallSide::Right)};
     const ExportMaterialSet set = exportMaterialSet(house(), used, info, kTextures, "T_", std::nullopt);
     INFO(fileProblem(set));
-    CHECK(fileProblem(set).empty());
+    CHECK(fileProblem(set) == "");
 
     const ExportSlot* left = slotOf(set, "Wall_w1_Left");
     REQUIRE(left);
@@ -299,7 +299,7 @@ TEST_CASE("the glass slot of a window is listed when only its frame is reported"
     const std::vector<UsedPartSlot> used{{"Frame_o2", "Frame", "f1_o2_Window", ""}};
     const ExportMaterialSet set = exportMaterialSet(house(), used, info, kTextures, "T_", std::nullopt);
     INFO(fileProblem(set));
-    CHECK(fileProblem(set).empty());
+    CHECK(fileProblem(set) == "");
 
     const ExportSlot* glass = slotOf(set, "Glass_o2");
     REQUIRE(glass);
@@ -355,7 +355,7 @@ TEST_CASE("classes and tile sizes come from the library when it has the material
     sized.tileSize = TileSize{3.0, 4.0};
     const ExportMaterialSet withBuilt = exportMaterialSet({sized}, {}, {}, {}, "T_", lib.paths);
     CHECK(withBuilt.materials[0].settings.worldTileSize == std::array<double, 2>{3.0, 4.0});
-    CHECK(fileProblem(withBuilt).empty());
+    CHECK(fileProblem(withBuilt) == "");
 }
 
 
@@ -422,7 +422,7 @@ TEST_CASE("an ORM texture fills ormTexture and empties the three maps", "[core][
     CHECK(glass->ormTexture.empty());
 
     INFO(fileProblem(set));
-    CHECK(fileProblem(set).empty());
+    CHECK(fileProblem(set) == "");
     const nlohmann::json file = asJson(set);
     bool found = false;
     for (const nlohmann::json& m : file["materials"]) {
@@ -485,7 +485,7 @@ TEST_CASE("tiling breakup goes on opaque building surfaces only and the default 
     CHECK_FALSE(materialOf(broken, "Light_Strip")->settings.breakup);
     CHECK_FALSE(broken.weathering);
     INFO(fileProblem(broken));
-    CHECK(fileProblem(broken).empty());
+    CHECK(fileProblem(broken) == "");
     const nlohmann::json file = asJson(broken);
     for (const nlohmann::json& m : file["materials"]) {
         INFO(m["key"].get<std::string>());
@@ -510,7 +510,7 @@ TEST_CASE("the materials file carries the project's weathering for the engine pa
     REQUIRE(set.weathering);
     CHECK(*set.weathering == w);
     INFO(fileProblem(set));
-    CHECK(fileProblem(set).empty());
+    CHECK(fileProblem(set) == "");
     const nlohmann::json file = asJson(set);
     CHECK(file["weathering"]["amount"] == 0.8);
     CHECK(file["weathering"]["dirt_height"] == 1.0);
@@ -533,7 +533,7 @@ TEST_CASE("extra channels get their textures, numbers and glow, and a material w
     const ExportMaterialSet set = exportMaterialSet({lamp, built("Living_Floor", "oak_planks")}, {}, {},
                                                     {"T_OakPlanks_BaseColor.png", files[0], files[1], files[2]}, "T_", std::nullopt);
     INFO(fileProblem(set));
-    CHECK(fileProblem(set).empty());
+    CHECK(fileProblem(set) == "");
     const ExportMaterial* shade = materialOf(set, "Lamp_Shade");
     REQUIRE(shade);
     CHECK(shade->extraTextures.at(MapChannel::Emission) == "Textures/T_Lamp_Shade_Emission.png");
@@ -588,7 +588,7 @@ TEST_CASE("one colour pictures become values and merged pictures are found by ea
     REQUIRE(slate);
     CHECK(slate->textures[0] == "Textures/T_Slate_BaseColor.png");
     CHECK(slate->textures[5].empty());
-    CHECK(fileProblem(set).empty());
+    CHECK(fileProblem(set) == "");
 
     // Without facts nothing changes.
     const ExportMaterialSet plain = exportMaterialSet(list, {}, {}, textures, "T_", std::nullopt);
@@ -659,7 +659,7 @@ TEST_CASE("an opacity picture of one colour is never a cut-out", "[core][export]
     CHECK(plant->textures[4] == "Textures/Plant_Leaf_Opacity.png");
     CHECK(plant->blend == MaterialBlend::Masked);
     CHECK(plant->twoSided);
-    CHECK(fileProblem(set).empty());
+    CHECK(fileProblem(set) == "");
 }
 
 TEST_CASE("what an asset's model file says about sides and alpha reaches the materials file", "[core][export][exportmaterials]")
@@ -712,7 +712,7 @@ TEST_CASE("what an asset's model file says about sides and alpha reaches the mat
     REQUIRE(materialOf(set, "RedBrick"));
     CHECK_FALSE(materialOf(set, "RedBrick")->twoSided);
 
-    CHECK(fileProblem(set).empty());
+    CHECK(fileProblem(set) == "");
     const Json file = exportMaterialsToJson(set, "House");
     for (const Json& entry : file["materials"]) {
         const std::string key = entry["key"].get<std::string>();
