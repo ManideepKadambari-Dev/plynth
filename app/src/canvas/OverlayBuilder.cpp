@@ -39,6 +39,7 @@
 #include <cmath>
 #include <filesystem>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <limits>
 #include <numbers>
@@ -53,6 +54,31 @@ QString fromCore(const std::string& text)
 {
     return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
 }
+
+// Remembers every room shape of a plan while its overlay is made, because the stairs, the double height rooms, the
+// room labels and the item checks all ask for the same rooms. The plan must not change meanwhile.
+class PlanRoomShapes {
+public:
+    explicit PlanRoomShapes(const plynth::Plan& plan)
+    {
+        scopes_.reserve(plan.floors.size());
+        for (const plynth::Floor& floor : plan.floors)
+            scopes_.push_back(std::make_unique<plynth::RoomShapeScope>(floor));
+    }
+
+    // Scopes are nested, so the last one opened closes first.
+    ~PlanRoomShapes()
+    {
+        while (!scopes_.empty())
+            scopes_.pop_back();
+    }
+
+    PlanRoomShapes(const PlanRoomShapes&) = delete;
+    PlanRoomShapes& operator=(const PlanRoomShapes&) = delete;
+
+private:
+    std::vector<std::unique_ptr<plynth::RoomShapeScope>> scopes_;
+};
 
 // A closed outline in metres as a polygon in image pixels.
 QPolygonF toPolygon(const std::vector<plynth::Vec2>& ring, double ppm)
@@ -644,6 +670,7 @@ OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, c
         return overlay;
     const double ppm = *viewScale;
     const plynth::Floor& floor = *shown;
+    const PlanRoomShapes roomShapes(plan);
     if (!floor.image.has_value()) {
         overlay.blankSheet = true;
         overlay.blankSheetRect = blankSheetRect(plan, ppm);

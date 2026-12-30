@@ -53,6 +53,8 @@ add_executable(plynth WIN32
     src/canvas/OverlayBuilder.h
     src/canvas/OverlayBuilder.cpp
     src/canvas/OverlayOpenings.cpp
+    src/canvas/OverlayCut.h
+    src/canvas/OverlayCut.cpp
     src/canvas/PlanCanvas.h
     src/canvas/PlanCanvas.cpp
     src/detection/DetectionRunner.h

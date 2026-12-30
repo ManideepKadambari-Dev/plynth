@@ -339,6 +339,8 @@ struct OverlaySiteBoundary {
 
 // Everything the canvas draws over the plan image.
 struct OverlayData {
+    // True once cutOpenings cut the openings out of the walls.
+    bool openingsCut = false;
     QVector<OverlayItem> items;
     QVector<OverlayWall> walls;
     QVector<OverlayOpening> openings;
