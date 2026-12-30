@@ -780,7 +780,7 @@ void BuildLinkMeshes(const FLinkBundle& Bundle, const TSet<FString>& Wanted, TAr
 				continue;
 			}
 			// The memory gate: never start a build that the estimate says would cross the free floor.
-			const bool bLarge = Item.Estimate >= Budget / 2;
+			bool bLarge = Item.Estimate >= Budget / 2;
 			if (!Batch.IsEmpty()
 				&& (bLarge || BatchEstimate + Item.Estimate > Budget
 					|| FPlatformMemory::GetStats().AvailablePhysical < kLinkFreeFloorBytes + BatchEstimate + Item.Estimate))
@@ -790,14 +790,18 @@ void BuildLinkMeshes(const FLinkBundle& Bundle, const TSet<FString>& Wanted, TAr
 			if (FPlatformMemory::GetStats().AvailablePhysical < kLinkFreeFloorBytes + Item.Estimate)
 			{
 				Release();
-				if (FPlatformMemory::GetStats().AvailablePhysical < kLinkFreeFloorBytes + Item.Estimate)
+				// With everything released a mesh is built on its own, below the floor too, as long as the PC can hold it.
+				const FPlatformMemoryStats Now = FPlatformMemory::GetStats();
+				if (Now.AvailablePhysical < kLinkAloneFloorBytes + Item.Estimate / 2 || Now.AvailableVirtual < 2 * kLinkAloneFloorBytes + Item.Estimate)
 				{
-					Failed.Message = FString::Printf(TEXT("Not enough free memory to build %s: about %llu MB needed above a floor of %llu MB."),
-						*Source.Asset, Item.Estimate / (1024 * 1024), kLinkFreeFloorBytes / (1024 * 1024));
+					Failed.Message = FString::Printf(TEXT("Not enough free memory to build %s: it needs about %llu MB and %llu MB are free. Close other programs and send again."),
+						*Source.Asset, Item.Estimate / (1024 * 1024), Now.AvailablePhysical / (1024 * 1024));
 					Failed.Ms = static_cast<int32>((FPlatformTime::Seconds() - Item.Start) * 1000.0);
 					Results.Add(Failed);
 					continue;
 				}
+				// Built at once, so nothing joins it.
+				bLarge = bLarge || Now.AvailablePhysical < kLinkFreeFloorBytes + Item.Estimate;
 			}
 			{
 				FLinkStepTimer Timer(Steps, TEXT("mesh_prepare"));

@@ -33,9 +33,12 @@ FString LinkMeshPackagePath(const FLinkBundle& Bundle, const FLinkMesh& Mesh);
 // roughly a kilobyte for each triangle at their peak, and the first native send peaked at 23.8 GB over 112 building
 // meshes, which this value keeps clear of by building few large meshes at once. A build never starts when the editor's
 // available memory minus the estimate would fall under kLinkFreeFloorBytes; the batch is finished first, and when memory is still
-// short finished meshes are saved and unloaded. A mesh whose estimate is half the batch budget or more builds alone.
+// short finished meshes are saved and unloaded. A mesh that still does not fit is built on its own down to
+// kLinkAloneFloorBytes, so a PC with less memory is slower instead of refused. A mesh whose estimate is half the batch budget or more builds alone.
 constexpr uint64 kLinkBytesPerTriangle = 1024;
 constexpr uint64 kLinkFreeFloorBytes = 6ull * 1024 * 1024 * 1024;
+// What must stay free when a mesh that does not fit above the floor is built on its own.
+constexpr uint64 kLinkAloneFloorBytes = 2ull * 1024 * 1024 * 1024;
 
 // Builds the wanted meshes (all of them when Wanted is empty) with every setting made before one build, skipping
 // a mesh whose asset already holds its hash. Builds run in batches whose estimated memory fits the bundle's budget and

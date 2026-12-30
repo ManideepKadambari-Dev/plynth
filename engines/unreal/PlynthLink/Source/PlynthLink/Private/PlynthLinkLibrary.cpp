@@ -164,7 +164,8 @@ bool UPlynthLinkLibrary::WaitForMemory(int64 EstimateBytes)
 		FinishCompiles();
 		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 	}
-	return FPlatformMemory::GetStats().AvailablePhysical >= Need;
+	// With everything released, a batch goes on below the floor too, as long as the PC can hold it.
+	return FPlatformMemory::GetStats().AvailablePhysical >= Need - kLinkFreeFloorBytes + kLinkAloneFloorBytes;
 }
 
 FString UPlynthLinkLibrary::FinishTextureBatch(const TArray<FString>& PackagePaths)
