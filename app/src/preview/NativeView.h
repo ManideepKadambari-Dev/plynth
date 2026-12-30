@@ -137,6 +137,8 @@ public:
     // doubleSided and the image urls of the maps at the display size and in full ("" when none).
     const QVariantList& materials() const { return materialList_; }
     bool close() const { return close_; }
+    // True while the camera is inside the building shell, where the sky must not light the rooms.
+    bool inside() const { return inside_; }
     // The keys of the materials of the batches the camera is close to, which show their maps at full size.
     const QStringList& closeMaterials() const { return closeMaterials_; }
     // The few lights nearest the camera, one map each: x, y, z (scene metres), r, g, b, brightness, range, spot (bool),
@@ -191,6 +193,8 @@ private:
     plynth::Vec3 camera_{0, 0, 1000};
     bool haveCamera_ = false;
     bool close_ = false;
+    bool inside_ = false;
+    std::array<double, 6> insideBox_{};
     QStringList closeMaterials_;
     QVariantList lights_;
     struct LightSpot {

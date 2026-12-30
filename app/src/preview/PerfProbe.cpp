@@ -1,5 +1,6 @@
 #include "PerfProbe.h"
 
+#include "GraphicsProbe.h"
 #include "ModelView.h"
 
 #include <QApplication>
@@ -12,6 +13,8 @@
 #include <QTextStream>
 #include <QTimer>
 #include <QWidget>
+#include <QPixmap>
+#include <QVector3D>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -32,6 +35,7 @@ public:
     {
         log_.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text);
         clock_.start();
+        write(QStringLiteral("graphics card: %1").arg(QString::fromStdString(chosenAdapterName())));
         last_ = 0;
         const QStringList orbit = qEnvironmentVariable("PLYNTH_ORBIT").split(QLatin1Char(','));
         if (orbit.size() == 2) {
@@ -45,6 +49,16 @@ public:
         mainThread_ = OpenThread(THREAD_ALL_ACCESS, FALSE, GetCurrentThreadId());
         watchdog_ = std::thread([this]() { watch(); });
 #endif
+        const QStringList shot = qEnvironmentVariable("PLYNTH_SHOT").split(QLatin1Char('@'));
+        if (shot.size() == 2)
+            QTimer::singleShot(static_cast<int>(shot[1].toDouble() * 1000.0), qApp, [file = shot[0]]() {
+                if (QWidget* window = qApp->activeWindow())
+                    window->grab().save(file);
+            });
+        const QStringList camera = qEnvironmentVariable("PLYNTH_CAMERA").split(QLatin1Char(','));
+        if (camera.size() == 6)
+            for (const QString& value : camera)
+                camera_.append(value.toDouble());
         tick_ = new QTimer(this);
         tick_->setInterval(8);
         tick_->setTimerType(Qt::PreciseTimer);
@@ -168,6 +182,11 @@ private:
                 orbiting_ ? QStringLiteral(", orbiting") : QString()));
             frames_ = 0;
         }
+        if (camera_.size() == 6 && now > 4000 && now - lastCamera_ > 500) {
+            lastCamera_ = now;
+            if (ModelView* view = nativeView())
+                view->setCamera(QVector3D(camera_[0], camera_[1], camera_[2]), QVector3D(camera_[3], camera_[4], camera_[5]), 70.0);
+        }
         if (orbitSeconds_ > 0.0) {
             const double t = now / 1000.0 - orbitStart_;
             ModelView* view = t >= 0.0 && t < orbitSeconds_ ? nativeView() : nullptr;
@@ -188,6 +207,8 @@ private:
     double orbitStart_ = 0.0;
     double orbitSeconds_ = 0.0;
     QSet<ModelView*> hooked_;
+    QList<double> camera_;
+    qint64 lastCamera_ = 0;
     QMutex mutex_;
     std::atomic<qint64> tickAt_{0};
     std::atomic<bool> done_{false};

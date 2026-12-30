@@ -318,6 +318,16 @@ void NativeViewModel::setScene(std::shared_ptr<const plynth::ViewScene> view)
                 name = QStringLiteral("normalMap");
             else if (texture.role == "orm")
                 name = QStringLiteral("ormMap");
+            else if (texture.role == "metallic_roughness")
+                name = QStringLiteral("mrMap");
+            else if (texture.role == "roughness")
+                name = QStringLiteral("roughnessMap");
+            else if (texture.role == "metallic")
+                name = QStringLiteral("metallicMap");
+            else if (texture.role == "occlusion")
+                name = QStringLiteral("occlusionMap");
+            else if (texture.role == "opacity")
+                name = QStringLiteral("opacityMap");
             else if (texture.role == "emission")
                 name = QStringLiteral("emissionMap");
             else
@@ -378,18 +388,29 @@ void NativeViewModel::setScene(std::shared_ptr<const plynth::ViewScene> view)
     }
     wanted_.assign(view_->groups.size(), false);
     for (const plynth::AssemblyComponent& component : view_->scene->others) {
-        if (component.kind != plynth::AssemblyComponentKind::Light || component.light == plynth::AssemblyLightKind::Rect)
+        if (component.kind != plynth::AssemblyComponentKind::Light)
             continue;
         LightSpot spot;
         spot.position = toScene(component.transform.location.x, component.transform.location.y, component.transform.location.z);
         spot.aim = QVector3D(0.0f, -1.0f, 0.0f);
         for (std::size_t a = 0; a < 3; ++a)
             spot.colour[a] = static_cast<float>(component.color[a]);
-        spot.brightness = static_cast<float>(std::clamp(component.intensityLm / 120.0, 1.0, 40.0));
+        spot.brightness = static_cast<float>(component.intensityLm);
         spot.range = static_cast<float>(std::clamp(component.radius, 4.0, 12.0));
         spot.spot = component.light == plynth::AssemblyLightKind::Spot;
         spot.angle = static_cast<float>(std::clamp(component.coneAngles[1] * 2.0, 20.0, 120.0));
         lightSpots_.push_back(spot);
+    }
+    insideBox_ = {};
+    bool haveBox = false;
+    for (const NativeBatch* item : items_) {
+        if (view_->groups[item->group].kind != plynth::ViewGroupKind::Shell)
+            continue;
+        for (int a = 0; a < 3; ++a) {
+            insideBox_[static_cast<std::size_t>(a)] = haveBox ? std::min<double>(insideBox_[static_cast<std::size_t>(a)], item->boxLow[static_cast<std::size_t>(a)]) : item->boxLow[static_cast<std::size_t>(a)];
+            insideBox_[static_cast<std::size_t>(a + 3)] = haveBox ? std::max<double>(insideBox_[static_cast<std::size_t>(a + 3)], item->boxHigh[static_cast<std::size_t>(a)]) : item->boxHigh[static_cast<std::size_t>(a)];
+        }
+        haveBox = true;
     }
     emit batchesChanged();
     // The first look is from far away until the scene reports where its camera is.
@@ -644,7 +665,14 @@ void NativeViewModel::applyLevels()
             }
     }
     keys.sort();
+    const bool inside = camera_.x >= insideBox_[0] && camera_.x <= insideBox_[3] && camera_.y >= insideBox_[1] &&
+                        camera_.y <= insideBox_[4] && camera_.z >= insideBox_[2] && camera_.z <= insideBox_[5] &&
+                        insideBox_[3] > insideBox_[0];
     const bool close = !keys.isEmpty();
+    if (inside != inside_) {
+        inside_ = inside;
+        emit closeChanged();
+    }
     if (close != close_ || keys != closeMaterials_) {
         // Furniture and fittings inside only throw shadows when the camera is near enough to see them.
         if (close != close_)
@@ -691,7 +719,7 @@ void NativeViewModel::pickLights()
         map.insert(QStringLiteral("r"), spot.colour[0]);
         map.insert(QStringLiteral("g"), spot.colour[1]);
         map.insert(QStringLiteral("b"), spot.colour[2]);
-        map.insert(QStringLiteral("brightness"), spot.brightness);
+        map.insert(QStringLiteral("lumens"), spot.brightness);
         map.insert(QStringLiteral("range"), spot.range);
         map.insert(QStringLiteral("spot"), spot.spot);
         map.insert(QStringLiteral("angle"), spot.angle);
@@ -700,7 +728,7 @@ void NativeViewModel::pickLights()
     // The renderer builds its shaders for the number of lights, so the list always has the same count once there is any.
     while (!nearby.empty() && lights_.size() < kMaxLights) {
         QVariantMap unused = lights_.first().toMap();
-        unused.insert(QStringLiteral("brightness"), 0.0);
+        unused.insert(QStringLiteral("lumens"), 0.0);
         lights_.append(unused);
     }
     emit lightsChanged();

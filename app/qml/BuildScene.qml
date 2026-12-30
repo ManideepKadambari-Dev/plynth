@@ -452,7 +452,8 @@ Item {
         }
         if (e.doubleSided)
             m.cullMode = Material.NoCulling
-        if (e.baseColorMapDisplay || e.normalMapDisplay || e.ormMapDisplay || e.emissionMapDisplay)
+        if (e.baseColorMapDisplay || e.normalMapDisplay || e.ormMapDisplay || e.mrMapDisplay || e.roughnessMapDisplay ||
+            e.metallicMapDisplay || e.occlusionMapDisplay || e.opacityMapDisplay || e.emissionMapDisplay)
             root.nativeJobs.push({ kind: "maps", material: m, entry: e })
         return m
     }
@@ -473,6 +474,37 @@ Item {
             m.roughnessChannel = Material.G
             m.metalnessMap = orm
             m.metalnessChannel = Material.B
+        }
+        if (e.mrMapDisplay && !e.ormMapDisplay) {
+            // One map with roughness in green and metal in blue, as in glTF.
+            var mr = nativeTexture(e.mrMapFull, e.mrMapDisplay)
+            m.roughness = 1
+            m.metalness = 1
+            m.roughnessMap = mr
+            m.roughnessChannel = Material.G
+            m.metalnessMap = mr
+            m.metalnessChannel = Material.B
+        }
+        if (!e.ormMapDisplay && !e.mrMapDisplay) {
+            // Separate grey maps read from the red channel.
+            if (e.roughnessMapDisplay) {
+                m.roughness = 1
+                m.roughnessMap = nativeTexture(e.roughnessMapFull, e.roughnessMapDisplay)
+                m.roughnessChannel = Material.R
+            }
+            if (e.metallicMapDisplay) {
+                m.metalness = 1
+                m.metalnessMap = nativeTexture(e.metallicMapFull, e.metallicMapDisplay)
+                m.metalnessChannel = Material.R
+            }
+        }
+        if (e.occlusionMapDisplay && !e.ormMapDisplay) {
+            m.occlusionMap = nativeTexture(e.occlusionMapFull, e.occlusionMapDisplay)
+            m.occlusionChannel = Material.R
+        }
+        if (e.opacityMapDisplay) {
+            m.opacityMap = nativeTexture(e.opacityMapFull, e.opacityMapDisplay)
+            m.opacityChannel = Material.R
         }
         if (e.emissionMapDisplay)
             m.emissiveMap = nativeTexture(e.emissionMapFull, e.emissionMapDisplay)
@@ -538,11 +570,10 @@ Item {
                     continue
                 // A map bigger than 4096 pixels stays at the display size: decoding it would hold the window for
                 // most of a second and it would take a quarter of a gigabyte of video memory.
-                var pairs = [[e.baseColorMapFull, e.baseColorMapDisplay, e.baseColorMapFullSize], [e.normalMapFull, e.normalMapDisplay, e.normalMapFullSize],
-                             [e.ormMapFull, e.ormMapDisplay, e.ormMapFullSize], [e.emissionMapFull, e.emissionMapDisplay, e.emissionMapFullSize]]
-                for (var p = 0; p < pairs.length; p++)
-                    if (pairs[p][1] && pairs[p][2] <= 4096)
-                        want[pairs[p][0] + "|" + pairs[p][1]] = true
+                var names = ["baseColorMap", "normalMap", "ormMap", "mrMap", "roughnessMap", "metallicMap", "occlusionMap", "opacityMap", "emissionMap"]
+                for (var p = 0; p < names.length; p++)
+                    if (e[names[p] + "Display"] && !(e[names[p] + "FullSize"] > 4096))
+                        want[e[names[p] + "Full"] + "|" + e[names[p] + "Display"]] = true
             }
         }
         for (var id in root.nativeSlots) {
@@ -678,7 +709,7 @@ Item {
                     groundBottomColor: Theme.groundBottomColor
                 }
             }
-            probeExposure: Theme.probeExposure * scene.skyScale
+            probeExposure: Theme.probeExposure * scene.skyScale * (scene.nativeInside ? 0.3 : 1.0)
             aoEnabled: true
             aoStrength: Theme.aoStrength
             aoDistance: 0.25
@@ -750,8 +781,9 @@ Item {
                 position: Qt.vector3d(modelData.x, modelData.y, modelData.z)
                 PointLight {
                     color: Qt.rgba(modelData.r, modelData.g, modelData.b, 1)
-                    brightness: modelData.brightness
-                    quadraticFade: 1.0 / Math.max(1.0, modelData.range * modelData.range * 0.05)
+                    // About 1.3 for a 1000 lumen lamp, with the fade falling to a third at 2 m and a tenth at 5 m.
+                    brightness: Math.min(3.0, modelData.lumens / 750.0)
+                    quadraticFade: 0.5
                     castsShadow: false
                 }
             }

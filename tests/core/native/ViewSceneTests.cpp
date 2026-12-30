@@ -142,6 +142,25 @@ TEST_CASE("close to the building from outside the rooms load while the budget al
     CHECK(std::find(distant.begin(), distant.end(), 3) == distant.end());
 }
 
+TEST_CASE("every map role of a material reaches the view's texture list", "[native][view][textures]") {
+    NativeScene scene = twoFloorScene();
+    scene.materials[0].textures.clear();
+    for (const char* role : {"base_color", "normal", "metallic_roughness", "roughness", "metallic", "occlusion", "emission"}) {
+        LibraryTexture texture;
+        texture.hash = std::string("h_") + role;
+        texture.file = std::string("does/not/exist/") + role + ".png";
+        texture.role = role;
+        texture.width = 64;
+        texture.height = 64;
+        scene.materials[0].textures.push_back(texture);
+    }
+    ViewSceneOptions options;
+    options.memoryBudget = 1LL << 40;
+    options.threads = 1;
+    const ViewScene view = makeViewScene(std::make_shared<const NativeScene>(scene), options);
+    CHECK(view.textures.size() == 7);
+}
+
 TEST_CASE("a roomy budget loads the other interiors too", "[native][view][groups]") {
     const ViewScene view = viewOf(twoFloorScene());
     ViewCamera inside;

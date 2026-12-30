@@ -458,6 +458,11 @@ bool ModelView::nativeClose() const
     return native_ != nullptr && native_->close();
 }
 
+bool ModelView::nativeInside() const
+{
+    return native_ != nullptr && nativeShown_ && native_->inside();
+}
+
 QStringList ModelView::nativeCloseMaterials() const
 {
     return native_ != nullptr && nativeShown_ ? native_->closeMaterials() : QStringList();

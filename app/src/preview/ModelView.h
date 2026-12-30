@@ -53,6 +53,7 @@ class ModelView : public QQuickWidget {
     Q_PROPERTY(QAbstractItemModel* nativeBatches READ nativeBatches NOTIFY nativeChanged)
     Q_PROPERTY(QVariantList nativeMaterials READ nativeMaterials NOTIFY nativeChanged)
     Q_PROPERTY(bool nativeClose READ nativeClose NOTIFY nativeCloseChanged)
+    Q_PROPERTY(bool nativeInside READ nativeInside NOTIFY nativeCloseChanged)
     Q_PROPERTY(QStringList nativeCloseMaterials READ nativeCloseMaterials NOTIFY nativeCloseChanged)
     Q_PROPERTY(QVariantList nativeLights READ nativeLights NOTIFY nativeLightsChanged)
 public:
@@ -137,6 +138,7 @@ public:
     QAbstractItemModel* nativeBatches() const;
     QVariantList nativeMaterials() const;
     bool nativeClose() const;
+    bool nativeInside() const;
     QStringList nativeCloseMaterials() const;
     QVariantList nativeLights() const;
     // The scene tells whether it still has maps to put on materials; a picture waits for that.
