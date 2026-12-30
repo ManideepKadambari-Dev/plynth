@@ -76,6 +76,48 @@ TEST_CASE("a cutter that misses the wall is cut_failed and the walls stay as the
     CHECK(test::meshVolume(context.objects[0].mesh) == Approx(before));
 }
 
+TEST_CASE("the broken edges of a ruined wall take that wall's own outside material") {
+    BuildPlan plan = test::openingPlan();
+    OpeningBuild hole = plan.floors[0].openings[0];
+    plan.floors[0].openings.clear();
+    WallBreak broken;
+    broken.wall = "w1";
+    broken.right = hole.cutter.right;
+    broken.left = hole.cutter.left;
+    broken.outline = hole.outline;
+    broken.thickness = 0.2;
+    plan.wallBreaks.push_back({broken});
+    // The broken wall w1 is brick outside and painted inside. The other wall is plain outside.
+    WallSolid solid;
+    solid.height = 3.0;
+    solid.outline.points = {{0, -0.1}, {4, -0.1}, {4, 0.1}, {0, 0.1}};
+    WallEdge outside;
+    outside.wall = "w1";
+    outside.side = WallSide::Right;
+    WallEdge inside = outside;
+    inside.side = WallSide::Left;
+    inside.room = "r1";
+    WallEdge other = outside;
+    other.wall = "w2";
+    solid.outline.edges = {outside, other, inside, other};
+    plan.floors[0].wallSolids.push_back(solid);
+    plan.floorMaterials[0].wallFaces = {{"w1", "", "brick", "Brick"}, {"w1", "r1", "paint", "Paint"}, {"w2", "", "", "Exterior_Wall"}};
+    NativeBuildInput input;
+    input.plan = &plan;
+    NativeBuildContext context;
+    context.input = &input;
+    NativeWorkObject walls;
+    walls.kind = "walls";
+    walls.id = "f1";
+    walls.mesh = test::boxMesh({0, -0.1, 0}, {4, 0.1, 3}, "Exterior_Wall");
+    context.objects.push_back(walls);
+    REQUIRE(test::runStep("openings", context).ok());
+    CHECK(context.problems.empty());
+    std::set<std::string> slots;
+    for (const NativeSubmesh& s : context.objects[0].mesh.submeshes) slots.insert(s.slot);
+    CHECK(slots == std::set<std::string>{"Exterior_Wall", "Brick"});
+}
+
 TEST_CASE("a doorway that reaches the floor gets a threshold object") {
     BuildPlan plan = test::openingPlan();
     plan.floors[0].openings[0].threshold = {{1.5, -0.1}, {2.5, -0.1}, {2.5, 0.1}, {1.5, 0.1}};
