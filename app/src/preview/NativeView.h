@@ -42,6 +42,7 @@ private:
     QByteArray vertices_;
     int stride_ = 0;
     bool tangents_ = false;
+    bool painted_ = false; // the vertices carry the shade of painted weathering
     int level_ = -1;
 };
 
@@ -68,6 +69,7 @@ class NativeBatch : public QObject {
     Q_PROPERTY(QQuick3DGeometry* geometry READ geometry NOTIFY changed)
     Q_PROPERTY(QQuick3DInstancing* instancing READ instancing NOTIFY changed)
     Q_PROPERTY(QStringList materialKeys READ materialKeys CONSTANT)
+    Q_PROPERTY(bool painted READ painted CONSTANT)
     Q_PROPERTY(bool shown READ shown NOTIFY changed)
     Q_PROPERTY(bool castsShadow READ castsShadow NOTIFY changed)
 public:
@@ -76,6 +78,8 @@ public:
     QQuick3DGeometry* geometry() const { return geometry_.data(); }
     QQuick3DInstancing* instancing() const { return instancing_.data(); }
     QStringList materialKeys() const { return materialKeys_; }
+    // True when the mesh carries painted weathering as vertex colours, which its materials multiply.
+    bool painted() const { return painted_; }
     bool shown() const { return shown_; }
     bool castsShadow() const { return castsShadow_; }
 
@@ -95,6 +99,7 @@ private:
     QPointer<QQuick3DGeometry> geometry_;
     QPointer<ViewInstancing> instancing_;
     QStringList materialKeys_;
+    bool painted_ = false;
     bool shown_ = false;
     bool castsShadow_ = true;
     bool interior_ = false;

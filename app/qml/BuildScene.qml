@@ -436,9 +436,10 @@ Item {
         return t
     }
 
-    // Makes the material of one entry with its colour only, and queues its maps.
-    function makeNativeMaterial(e) {
-        var m = nativeMaterialComponent.createObject(root, {})
+    // Makes the material of one entry with its colour only, and queues its maps. A painted one multiplies the colour by
+    // the vertex colours, which hold the weathering of the mesh.
+    function makeNativeMaterial(e, painted) {
+        var m = nativeMaterialComponent.createObject(root, { vertexColorsEnabled: painted })
         root.nativeObjects.push(m)
         m.baseColor = Qt.rgba(e.baseColor[0], e.baseColor[1], e.baseColor[2], e.baseColor[3])
         m.roughness = e.roughness
@@ -510,15 +511,17 @@ Item {
             m.emissiveMap = nativeTexture(e.emissionMapFull, e.emissionMapDisplay)
     }
 
-    // The material for a key. A key the host does not know gets one plain grey material.
-    function nativeMaterialFor(key) {
-        var m = root.nativeCache[key]
+    // The material for a key, apart for meshes with painted weathering. A key the host does not know gets one plain grey
+    // material.
+    function nativeMaterialFor(key, painted) {
+        var id = painted ? "painted|" + key : key
+        var m = root.nativeCache[id]
         if (m)
             return m
         var e = root.nativeEntries[key]
         if (e) {
-            m = makeNativeMaterial(e)
-            root.nativeCache[key] = m
+            m = makeNativeMaterial(e, painted)
+            root.nativeCache[id] = m
             nativeFeed.start()
             return m
         }
@@ -530,10 +533,10 @@ Item {
     }
 
     // The materials of a batch in submesh order.
-    function nativeMaterialList(keys) {
+    function nativeMaterialList(keys, painted) {
         var out = []
         for (var i = 0; i < keys.length; i++)
-            out.push(nativeMaterialFor(keys[i]))
+            out.push(nativeMaterialFor(keys[i], painted))
         return out
     }
 
@@ -766,7 +769,7 @@ Item {
                 required property var modelData
                 geometry: modelData.geometry
                 instancing: modelData.instancing
-                materials: modelData.shown ? root.nativeMaterialList(modelData.materialKeys) : []
+                materials: modelData.shown ? root.nativeMaterialList(modelData.materialKeys, modelData.painted) : []
                 castsShadows: modelData.castsShadow
                 visible: modelData.shown
             }

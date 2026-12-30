@@ -1,5 +1,7 @@
 #include "plynth/core/native/ViewScene.h"
 
+#include "ViewWeathering.h"
+
 #include "plynth/core/native/GlbReader.h"
 
 #include <meshoptimizer.h>
@@ -83,12 +85,57 @@ void parallelFor(std::size_t count, unsigned threads, const std::stop_token& sto
 // The memory a mesh's buffers take on the GPU, the view LODs included.
 long long bufferBytes(const NativeMesh& mesh, const std::vector<ViewLod>& lods) {
     long long bytes = static_cast<long long>(mesh.positions.size()) * 12 + static_cast<long long>(mesh.normals.size()) * 12 +
-                      static_cast<long long>(mesh.tangents.size()) * 16 + static_cast<long long>(mesh.indices.size()) * 4;
+                      static_cast<long long>(mesh.tangents.size()) * 16 + static_cast<long long>(mesh.indices.size()) * 4 +
+                      static_cast<long long>(mesh.weathering.size()) * 16;
     for (const auto& uv : mesh.uvs)
         bytes += static_cast<long long>(uv.size()) * 8;
     for (const auto& lod : lods)
         bytes += static_cast<long long>(lod.indices.size()) * 4;
     return bytes;
+}
+
+// Works out how the painted meshes show their weathering, from the materials the first batch of each mesh has.
+void shadePaintedMeshes(ViewScene& view, const std::unordered_map<std::string, const NativeMaterial*>& materialByKey, unsigned threads,
+                        const std::stop_token& stop) {
+    const NativeScene& scene = *view.scene;
+    std::unordered_map<std::size_t, const ViewBatch*> batchOf;
+    std::vector<std::size_t> painted;
+    std::unordered_map<std::string, std::size_t> meanOf;
+    std::vector<const NativeMaterial*> materials;
+    for (const auto& group : view.groups) {
+        for (const auto& batch : group.batches) {
+            const NativeMesh& mesh = scene.meshes[batch.mesh];
+            if (mesh.weathering.empty() || mesh.weathering.size() != mesh.positions.size() || !batchOf.emplace(batch.mesh, &batch).second)
+                continue;
+            painted.push_back(batch.mesh);
+            for (const std::string& key : batch.materials) {
+                const auto found = materialByKey.find(key);
+                if (meanOf.emplace(key, materials.size()).second)
+                    materials.push_back(found != materialByKey.end() ? found->second : nullptr);
+            }
+        }
+    }
+    std::vector<std::array<float, 3>> means(materials.size(), std::array<float, 3>{0.5f, 0.5f, 0.5f});
+    parallelFor(materials.size(), threads != 0 ? threads : kTextureThreads, stop, [&](std::size_t i) {
+        if (materials[i] == nullptr)
+            return;
+        std::filesystem::path picture;
+        for (const LibraryTexture& texture : materials[i]->textures) {
+            if (texture.role != "base_color")
+                continue;
+            picture = texture.file;
+            for (const ViewTexture& shown : view.textures)
+                if (!texture.hash.empty() && shown.hash == texture.hash && !shown.display.empty())
+                    picture = shown.display;
+        }
+        means[i] = nativeview::meanBaseColour(*materials[i], picture);
+    });
+    parallelFor(painted.size(), threads, stop, [&](std::size_t i) {
+        std::vector<std::array<float, 3>> bases;
+        for (const std::string& key : batchOf.at(painted[i])->materials)
+            bases.push_back(means[meanOf.at(key)]);
+        view.meshes[painted[i]].shade = nativeview::weatheringShade(scene.meshes[painted[i]], bases);
+    });
 }
 
 double meshRadius(const NativeMesh& mesh) {
@@ -435,6 +482,8 @@ ViewScene makeViewScene(std::shared_ptr<const NativeScene> scene, const ViewScen
         }
         view.groups.push_back(std::move(state.group));
     }
+
+    shadePaintedMeshes(view, materialByKey, options.threads, stop);
 
     long long total = 0;
     for (const auto& group : view.groups)

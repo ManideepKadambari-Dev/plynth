@@ -41,6 +41,8 @@ struct ViewMesh {
     std::size_t mesh = 0;          // index into the scene's meshes
     std::vector<ViewLod> lods;     // view only; lods[0] is always there and empty: the mesh itself; simpler ones follow
     long long bytes = 0;           // GPU memory of its buffers, every LOD included
+    // The factor painted weathering puts on the base colour, one for each point; empty for a mesh with no paint.
+    std::vector<Float3> shade;
 
     bool operator==(const ViewMesh&) const = default;
 };
