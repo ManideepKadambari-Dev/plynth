@@ -22,6 +22,8 @@ using manifold::MeshGL64;
 constexpr int kOpeningsOrder = 200;
 constexpr double kMinimumShare = 0.5;
 constexpr double kMaximumShare = 2.0;
+constexpr double kWholeShare = 0.9;   // of an opening's volume: less, beside a wall that could not be cut, is a hole cut in part
+constexpr double kMergeGap = 1e-4;    // metres
 constexpr double kWeld = 1e-5;
 constexpr std::string_view kBreakFallbackSlot = "Exterior_Wall";
 
@@ -433,6 +435,238 @@ struct CutOutcome {
     NativeMesh mesh;
 };
 
+// The separate solids of a wall soup. Triangles belong together when they share an edge nothing else uses, so two solids
+// that only touch stay apart, and when open edges of theirs meet, so a cracked solid stays whole.
+std::vector<WallSoup> separateSolids(const WallSoup& soup) {
+    std::vector<std::uint32_t> parent(soup.tris.size());
+    for (std::uint32_t i = 0; i < parent.size(); ++i) {
+        parent[i] = i;
+    }
+    const auto rootOf = [&](std::uint32_t i) {
+        while (parent[i] != i) {
+            parent[i] = parent[parent[i]];
+            i = parent[i];
+        }
+        return i;
+    };
+    std::map<std::pair<std::uint32_t, std::uint32_t>, std::vector<std::uint32_t>> users;
+    for (std::uint32_t t = 0; t < soup.tris.size(); ++t) {
+        for (int c = 0; c < 3; ++c) {
+            const std::uint32_t a = soup.tris[t].v[c];
+            const std::uint32_t b = soup.tris[t].v[(c + 1) % 3];
+            users[{std::min(a, b), std::max(a, b)}].push_back(t);
+        }
+    }
+    std::map<std::uint32_t, std::uint32_t> openAt;
+    for (const auto& [edge, list] : users) {
+        if (list.size() == 2) {
+            parent[rootOf(list[0])] = rootOf(list[1]);
+        } else if (list.size() == 1) {
+            for (const std::uint32_t v : {edge.first, edge.second}) {
+                const auto [found, fresh] = openAt.emplace(v, list[0]);
+                if (!fresh) {
+                    parent[rootOf(list[0])] = rootOf(found->second);
+                }
+            }
+        }
+    }
+    std::map<std::uint32_t, std::size_t> numberOf;
+    std::vector<WallSoup> out;
+    for (std::uint32_t t = 0; t < soup.tris.size(); ++t) {
+        const auto [found, fresh] = numberOf.emplace(rootOf(t), out.size());
+        if (fresh) {
+            WallSoup piece;
+            piece.points = soup.points;
+            piece.runSlots = soup.runSlots;
+            piece.hasUv = soup.hasUv;
+            out.push_back(std::move(piece));
+        }
+        out[found->second].tris.push_back(soup.tris[t]);
+    }
+    return out;
+}
+
+// A wall piece as a closed solid: as it is, then with its cracks healed, then with its open edges merged where they lie
+// closer than kMergeGap. Empty when it stays open.
+std::optional<Manifold> closedSolid(WallSoup& piece, const std::vector<std::uint32_t>& runIds) {
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        if (attempt == 1 && !healCracks(piece)) {
+            continue;
+        }
+        MeshGL64 gl = wallGl(piece, runIds);
+        if (attempt == 2) {
+            gl.tolerance = kMergeGap;
+            gl.Merge();
+        }
+        Manifold solid(gl);
+        if (solid.Status() == Manifold::Error::NoError && !solid.IsEmpty() && solid.Volume() > 0.0) {
+            return solid;
+        }
+    }
+    return std::nullopt;
+}
+
+// Whether a face of a wall piece reaches into a box.
+bool reachesInto(const WallSoup& piece, const manifold::Box& box) {
+    constexpr double overlap = 1e-6;
+    const double low[3] = {box.min.x, box.min.y, box.min.z};
+    const double high[3] = {box.max.x, box.max.y, box.max.z};
+    for (const WallTri& t : piece.tris) {
+        const Vec3 p[3] = {piece.points[t.v[0]], piece.points[t.v[1]], piece.points[t.v[2]]};
+        const double lo[3] = {std::min({p[0].x, p[1].x, p[2].x}), std::min({p[0].y, p[1].y, p[2].y}), std::min({p[0].z, p[1].z, p[2].z})};
+        const double hi[3] = {std::max({p[0].x, p[1].x, p[2].x}), std::max({p[0].y, p[1].y, p[2].y}), std::max({p[0].z, p[1].z, p[2].z})};
+        bool inside = true;
+        for (int k = 0; k < 3; ++k) {
+            inside = inside && lo[k] < high[k] - overlap && hi[k] > low[k] + overlap;
+        }
+        if (inside) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// The triangles of a wall piece as a mesh, every triangle with corners of its own.
+NativeMesh meshFromSoup(const WallSoup& piece) {
+    NativeMesh mesh;
+    if (piece.hasUv) {
+        mesh.uvs.emplace_back();
+    }
+    for (std::size_t r = 0; r < piece.runSlots.size(); ++r) {
+        NativeSubmesh sub;
+        sub.slot = piece.runSlots[r];
+        sub.firstIndex = static_cast<std::uint32_t>(mesh.indices.size());
+        for (const WallTri& t : piece.tris) {
+            if (t.run != static_cast<int>(r)) {
+                continue;
+            }
+            const Vec3 n = nativekit::triangleNormal(piece.points[t.v[0]], piece.points[t.v[1]], piece.points[t.v[2]]);
+            for (int c = 0; c < 3; ++c) {
+                mesh.indices.push_back(static_cast<std::uint32_t>(mesh.positions.size()));
+                mesh.positions.push_back(nativekit::toFloat(piece.points[t.v[c]]));
+                mesh.normals.push_back(nativekit::toFloat(n));
+                if (piece.hasUv) {
+                    mesh.uvs[0].push_back(t.uv[c]);
+                }
+            }
+        }
+        sub.indexCount = static_cast<std::uint32_t>(mesh.indices.size()) - sub.firstIndex;
+        if (sub.indexCount > 0) {
+            mesh.submeshes.push_back(std::move(sub));
+        }
+    }
+    return mesh;
+}
+
+// Meshes whose triangles have corners of their own as one mesh, one run for each slot.
+NativeMesh joinedMeshes(const std::vector<NativeMesh>& meshes, const std::string& name, bool hasUv) {
+    std::vector<std::string> slots;
+    for (const NativeMesh& m : meshes) {
+        for (const NativeSubmesh& s : m.submeshes) {
+            if (std::find(slots.begin(), slots.end(), s.slot) == slots.end()) {
+                slots.push_back(s.slot);
+            }
+        }
+    }
+    NativeMesh out;
+    out.name = name;
+    if (hasUv) {
+        out.uvs.emplace_back();
+    }
+    for (const std::string& slot : slots) {
+        NativeSubmesh sub;
+        sub.slot = slot;
+        sub.firstIndex = static_cast<std::uint32_t>(out.indices.size());
+        for (const NativeMesh& m : meshes) {
+            for (const NativeSubmesh& s : m.submeshes) {
+                if (s.slot != slot) {
+                    continue;
+                }
+                for (std::uint32_t k = s.firstIndex; k < s.firstIndex + s.indexCount; ++k) {
+                    const std::uint32_t from = m.indices[k];
+                    out.indices.push_back(static_cast<std::uint32_t>(out.positions.size()));
+                    out.positions.push_back(m.positions[from]);
+                    out.normals.push_back(m.normals[from]);
+                    if (hasUv) {
+                        out.uvs[0].push_back(m.uvs[0][from]);
+                    }
+                }
+            }
+        }
+        sub.indexCount = static_cast<std::uint32_t>(out.indices.size()) - sub.firstIndex;
+        out.submeshes.push_back(std::move(sub));
+    }
+    nativekit::computeBounds(out);
+    return out;
+}
+
+// Cuts walls that are not one clean solid: every separate solid is cut on its own. One that stays open is kept uncut, and
+// only the cutters that need it fail.
+CutOutcome cutApart(const WallSoup& soup, const std::vector<std::uint32_t>& runIds,
+                    std::unordered_map<std::uint32_t, std::string> slotOf, std::vector<Cutter>& cutters, const std::string& name) {
+    CutOutcome outcome;
+    std::vector<Manifold> solids;
+    std::vector<WallSoup> open;
+    for (WallSoup& piece : separateSolids(soup)) {
+        if (std::optional<Manifold> solid = closedSolid(piece, runIds)) {
+            solids.push_back(std::move(*solid));
+        } else {
+            open.push_back(std::move(piece));
+        }
+    }
+    if (solids.empty()) {
+        return outcome;
+    }
+    std::set<std::uint32_t> cutIds;
+    for (Cutter& c : cutters) {
+        if (!c.solid || c.solid->Status() != Manifold::Error::NoError || c.solid->IsEmpty()) {
+            c.failed = true;
+            continue;
+        }
+        const manifold::Box box = c.solid->BoundingBox();
+        double removed = 0.0;
+        for (const Manifold& solid : solids) {
+            if (solid.BoundingBox().DoesOverlap(box)) {
+                removed += solid.Boolean(*c.solid, manifold::OpType::Intersect).Volume();
+            }
+        }
+        const bool reached = removed > 1e-9;
+        const double least = c.partial ? 0.0 : c.expected * kMinimumShare;
+        const double whole = c.partial ? 1e-9 : c.expected * kWholeShare;
+        const bool spoilt = removed < whole && std::any_of(open.begin(), open.end(), [&](const WallSoup& p) { return reachesInto(p, box); });
+        if ((c.mustReach && !reached) || removed < least || removed > c.expected * kMaximumShare || spoilt) {
+            c.failed = true;
+            continue;
+        }
+        slotOf[c.runId] = c.slot;
+        cutIds.insert(c.runId);
+    }
+    const std::string fallback = soup.runSlots.empty() ? std::string() : soup.runSlots[0];
+    std::vector<NativeMesh> meshes;
+    for (Manifold& solid : solids) {
+        for (Cutter& c : cutters) {
+            if (c.failed || !solid.BoundingBox().DoesOverlap(c.solid->BoundingBox())) {
+                continue;
+            }
+            const Manifold step = solid.Boolean(*c.solid, manifold::OpType::Subtract);
+            if (step.Status() == Manifold::Error::NoError) {
+                solid = step;
+            } else {
+                c.failed = true;
+            }
+        }
+        if (!solid.IsEmpty()) {
+            meshes.push_back(meshFromResult(solid.GetMeshGL64(), slotOf, cutIds, soup.hasUv, name, fallback));
+        }
+    }
+    for (const WallSoup& piece : open) {
+        meshes.push_back(meshFromSoup(piece));
+    }
+    outcome.mesh = joinedMeshes(meshes, name, soup.hasUv);
+    outcome.ok = true;
+    return outcome;
+}
+
 CutOutcome cutWalls(const NativeMesh& walls, std::vector<Cutter>& cutters, NativeBuildContext& context,
                     const Id& floor, const std::string& breakSlot) {
     CutOutcome outcome;
@@ -450,11 +684,11 @@ CutOutcome cutWalls(const NativeMesh& walls, std::vector<Cutter>& cutters, Nativ
     Manifold wall(wallGl(soup, runIds));
     if (wall.Status() != Manifold::Error::NoError) {
         if (!healCracks(soup)) {
-            return outcome;
+            return cutApart(soup, runIds, slotOf, cutters, walls.name);
         }
         wall = Manifold(wallGl(soup, runIds));
         if (wall.Status() != Manifold::Error::NoError) {
-            return outcome;
+            return cutApart(soup, runIds, slotOf, cutters, walls.name);
         }
     }
     (void)breakSlot;

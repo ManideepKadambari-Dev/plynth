@@ -76,6 +76,52 @@ TEST_CASE("a cutter that misses the wall is cut_failed and the walls stay as the
     CHECK(test::meshVolume(context.objects[0].mesh) == Approx(before));
 }
 
+TEST_CASE("a wall that is not closed loses its own opening and no other") {
+    // Two walls 10 m apart, each with a door; the second wall has a triangle missing.
+    BuildPlan plan = test::openingPlan();
+    OpeningBuild other = plan.floors[0].openings[0];
+    other.id = "o2";
+    other.wall = "w2";
+    other.centre.x += 10.0;
+    for (std::vector<Vec3>* ring : {&other.cutter.right, &other.cutter.left}) {
+        for (Vec3& p : *ring) {
+            p.x += 10.0;
+        }
+    }
+    plan.floors[0].openings.push_back(other);
+    NativeBuildInput input;
+    input.plan = &plan;
+    NativeBuildContext context;
+    context.input = &input;
+    NativeWorkObject walls;
+    walls.kind = "walls";
+    walls.id = "f1";
+    nativekit::Soup soup;
+    nativekit::appendMesh(soup, test::boxMesh({0, -0.1, 0}, {4, 0.1, 3}, "Exterior_Wall"));
+    nativekit::appendMesh(soup, test::boxMesh({10, -0.1, 0}, {14, 0.1, 3}, "Exterior_Wall"));
+    walls.mesh = soup.take("f1_Walls");
+    walls.mesh.indices.resize(walls.mesh.indices.size() - 3);
+    walls.mesh.submeshes.back().indexCount -= 3;
+    context.objects.push_back(walls);
+    const double before = test::meshVolume(context.objects[0].mesh);
+    REQUIRE(test::runStep("openings", context).ok());
+
+    CHECK(context.counts.openingsCut == 1);
+    REQUIRE(context.problems.size() == 1);
+    CHECK(context.problems[0].code == "cut_failed");
+    CHECK(context.problems[0].object == "o2");
+    const NativeMesh& cut = context.objects[0].mesh;
+    CHECK(before - test::meshVolume(cut) == Approx(1.0 * 2.1 * 0.2).margin(1e-4));
+    CHECK(cut.name == "f1_Walls");
+    CHECK(cut.boundsMax.x == Approx(14.0f));
+    std::size_t covered = 0;
+    for (const NativeSubmesh& s : cut.submeshes) {
+        CHECK(s.firstIndex == covered);
+        covered += s.indexCount;
+    }
+    CHECK(covered == cut.indices.size());
+}
+
 TEST_CASE("a doorway that reaches the floor gets a threshold object") {
     BuildPlan plan = test::openingPlan();
     plan.floors[0].openings[0].threshold = {{1.5, -0.1}, {2.5, -0.1}, {2.5, 0.1}, {1.5, 0.1}};
