@@ -284,8 +284,9 @@ TEST_CASE("the copies kept in RAM are counted beside the graphics memory", "[nat
     options.ramBudget = 1;
     const ViewScene tight = makeViewScene(std::make_shared<const NativeScene>(twoFloorScene()), options);
     CHECK(tight.warning.find("the PC's memory") != std::string::npos);
+    // Beside the building and well above it: a camera on a floor's level inside the walls always gets that floor.
     ViewCamera close;
-    close.position = {-3, -3, 1};
+    close.position = {-3, -3, 8};
     const auto shown = visibleViewGroups(tight, close);
     CHECK(std::find(shown.begin(), shown.end(), 3) == shown.end());
     CHECK(std::find(shown.begin(), shown.end(), 4) == shown.end());

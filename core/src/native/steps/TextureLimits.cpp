@@ -114,7 +114,9 @@ Usage together(const Usage& a, const Usage& b)
     out.hero = a.hero || b.hero;
     out.decal = a.decal && b.decal;
     out.small = a.small && b.small;
-    out.kinds.insert(b.kinds.begin(), b.kinds.end());
+    // A decal has no limit of its own, so its kind does not lift the limit of the other user.
+    if (a.decal != b.decal) out.kinds = a.decal ? b.kinds : a.kinds;
+    else out.kinds.insert(b.kinds.begin(), b.kinds.end());
     return out;
 }
 

@@ -632,6 +632,22 @@ void BuildLinkMeshes(const FLinkBundle& Bundle, const TSet<FString>& Wanted, TAr
 			}
 			FText Problem;
 			UPackageTools::UnloadPackages(Packages, Problem);
+			// An asset something still uses stays loaded. It gets its flag back, or its next save would lose it.
+			for (const FString& Name : Unsaved)
+			{
+				if (UPackage* Package = FindPackage(nullptr, *Name))
+				{
+					TArray<UObject*> Inside;
+					GetObjectsWithOuter(Package, Inside, false);
+					for (UObject* Object : Inside)
+					{
+						if (Object->IsAsset())
+						{
+							Object->SetFlags(RF_Standalone);
+						}
+					}
+				}
+			}
 		}
 		Unsaved.Reset();
 		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);

@@ -298,7 +298,8 @@ TEST_CASE("an export gives every wall side and part of a real building a slot of
     const std::string text = readTextFile(report.materialsFile);
     CHECK(schemaProblemForText("export-materials.schema.json", text) == "");
     bool listed = false;
-    for (const nlohmann::json& slot : nlohmann::json::parse(text).at("slots")) {
+    const nlohmann::json written = nlohmann::json::parse(text);
+    for (const nlohmann::json& slot : written.at("slots")) {
         if (slot.at("slot") != "Glass_o3") continue;
         listed = true;
         CHECK(slot.at("material") == "Glass");
