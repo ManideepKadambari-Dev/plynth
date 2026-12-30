@@ -177,7 +177,7 @@
       }
     },
     "weathering": {
-      "description": "The project's weathering, when it has one. The building's meshes then carry the vertex colour layer Plynth_Weathering: red dirt at the foot of outside walls, green streaks under sills and openings, blue wear on outside corners. Engine parents blend it on materials that are not furniture.",
+      "description": "The project's weathering, when it has one. The building's meshes then carry the vertex colour layer Plynth_Weathering (the attribute _PLYNTH_WEATHERING in a GLB): red dirt at the foot of outside walls, green streaks under sills and openings, blue wear on outside corners. Engine parents blend it on materials that are not furniture.",
       "type": "object",
       "required": ["amount", "dirt_height", "streaks", "edge_wear", "seed"],
       "additionalProperties": false,
