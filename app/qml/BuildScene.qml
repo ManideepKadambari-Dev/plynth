@@ -408,35 +408,58 @@ Item {
         root.partList = scene.parts
     }
 
-    // The native building: materials from the host's list, made once by key. Textures show at the display size and
-    // switch to the full size file while the camera is close.
+    // The native building: one material for each key a drawn batch asks for, made when first asked. A new material is
+    // plain colour at once and gets its maps one material at a time on a timer, so the window never waits for a pile
+    // of image decodes. Maps show at the display size and the ones of materials near the camera go to full size.
     property var nativeEntries: ({})
     property var nativeCache: ({})
-    property var nativeTextures: ({})
+    property var nativeSlots: ({})
     property var nativeObjects: []
-    property int nativeRevision: 0
+    property var nativeJobs: []
+    property var nativeFallback: null
+    property var nativeBatchModel: []
     readonly property string nativeFallbackColor: "#b4b4b4"
 
     Component { id: nativeMaterialComponent; PrincipledMaterial { vertexColorsEnabled: false } }
     Component { id: nativeTextureComponent; Texture { generateMipmaps: true; mipFilter: Texture.Linear; minFilter: Texture.Linear; magFilter: Texture.Linear } }
 
-    // One texture for a display and full image pair, shared by the materials that use it.
+    // One texture for a display and full image pair, shared by the materials that use it. It starts at the display size.
     function nativeTexture(full, display) {
         var id = full + "|" + display
-        if (root.nativeTextures[id])
-            return root.nativeTextures[id]
+        var slot = root.nativeSlots[id]
+        if (slot)
+            return slot.texture
         var t = nativeTextureComponent.createObject(root, {})
-        t.source = Qt.binding(function() { return scene.nativeClose ? full : display })
+        t.source = display
         root.nativeObjects.push(t)
-        root.nativeTextures[id] = t
+        root.nativeSlots[id] = { texture: t, full: full, display: display, isFull: false, wantFull: false }
         return t
     }
 
-    // Makes the material of one entry of the host's list.
+    // Makes the material of one entry with its colour only, and queues its maps.
     function makeNativeMaterial(e) {
         var m = nativeMaterialComponent.createObject(root, {})
         root.nativeObjects.push(m)
         m.baseColor = Qt.rgba(e.baseColor[0], e.baseColor[1], e.baseColor[2], e.baseColor[3])
+        m.roughness = e.roughness
+        m.metalness = e.metallic
+        m.emissiveFactor = Qt.vector3d(e.emission[0], e.emission[1], e.emission[2])
+        if (e.alpha === "blend") {
+            m.alphaMode = PrincipledMaterial.Blend
+        } else if (e.alpha === "mask") {
+            m.alphaMode = PrincipledMaterial.Mask
+            m.alphaCutoff = e.alphaCutoff
+        }
+        if (e.doubleSided)
+            m.cullMode = Material.NoCulling
+        if (e.baseColorMapDisplay || e.normalMapDisplay || e.ormMapDisplay || e.mrMapDisplay || e.roughnessMapDisplay ||
+            e.metallicMapDisplay || e.occlusionMapDisplay || e.opacityMapDisplay || e.emissionMapDisplay)
+            root.nativeJobs.push({ kind: "maps", material: m, entry: e })
+        return m
+    }
+
+    // Gives a material its maps.
+    function attachNativeMaps(m, e) {
         if (e.baseColorMapDisplay)
             m.baseColorMap = nativeTexture(e.baseColorMapFull, e.baseColorMapDisplay)
         if (e.normalMapDisplay)
@@ -451,25 +474,43 @@ Item {
             m.roughnessChannel = Material.G
             m.metalnessMap = orm
             m.metalnessChannel = Material.B
-        } else {
-            m.roughness = e.roughness
-            m.metalness = e.metallic
         }
-        m.emissiveFactor = Qt.vector3d(e.emission[0], e.emission[1], e.emission[2])
+        if (e.mrMapDisplay && !e.ormMapDisplay) {
+            // One map with roughness in green and metal in blue, as in glTF.
+            var mr = nativeTexture(e.mrMapFull, e.mrMapDisplay)
+            m.roughness = 1
+            m.metalness = 1
+            m.roughnessMap = mr
+            m.roughnessChannel = Material.G
+            m.metalnessMap = mr
+            m.metalnessChannel = Material.B
+        }
+        if (!e.ormMapDisplay && !e.mrMapDisplay) {
+            // Separate grey maps read from the red channel.
+            if (e.roughnessMapDisplay) {
+                m.roughness = 1
+                m.roughnessMap = nativeTexture(e.roughnessMapFull, e.roughnessMapDisplay)
+                m.roughnessChannel = Material.R
+            }
+            if (e.metallicMapDisplay) {
+                m.metalness = 1
+                m.metalnessMap = nativeTexture(e.metallicMapFull, e.metallicMapDisplay)
+                m.metalnessChannel = Material.R
+            }
+        }
+        if (e.occlusionMapDisplay && !e.ormMapDisplay) {
+            m.occlusionMap = nativeTexture(e.occlusionMapFull, e.occlusionMapDisplay)
+            m.occlusionChannel = Material.R
+        }
+        if (e.opacityMapDisplay) {
+            m.opacityMap = nativeTexture(e.opacityMapFull, e.opacityMapDisplay)
+            m.opacityChannel = Material.R
+        }
         if (e.emissionMapDisplay)
             m.emissiveMap = nativeTexture(e.emissionMapFull, e.emissionMapDisplay)
-        if (e.alpha === "blend") {
-            m.alphaMode = PrincipledMaterial.Blend
-        } else if (e.alpha === "mask") {
-            m.alphaMode = PrincipledMaterial.Mask
-            m.alphaCutoff = e.alphaCutoff
-        }
-        if (e.doubleSided)
-            m.cullMode = Material.NoCulling
-        return m
     }
 
-    // The material for a key. A key the host does not know gets a plain grey one.
+    // The material for a key. A key the host does not know gets one plain grey material.
     function nativeMaterialFor(key) {
         var m = root.nativeCache[key]
         if (m)
@@ -477,35 +518,98 @@ Item {
         var e = root.nativeEntries[key]
         if (e) {
             m = makeNativeMaterial(e)
-        } else {
-            m = nativeMaterialComponent.createObject(root, { baseColor: root.nativeFallbackColor, roughness: 0.8 })
-            root.nativeObjects.push(m)
+            root.nativeCache[key] = m
+            nativeFeed.start()
+            return m
         }
-        root.nativeCache[key] = m
-        return m
+        if (!root.nativeFallback) {
+            root.nativeFallback = nativeMaterialComponent.createObject(root, { baseColor: root.nativeFallbackColor, roughness: 0.8 })
+            root.nativeObjects.push(root.nativeFallback)
+        }
+        return root.nativeFallback
     }
 
-    // The materials of a batch in submesh order. The revision makes a bound list ask again after a new scene.
-    function nativeMaterialList(keys, revision) {
+    // The materials of a batch in submesh order.
+    function nativeMaterialList(keys) {
         var out = []
         for (var i = 0; i < keys.length; i++)
             out.push(nativeMaterialFor(keys[i]))
         return out
     }
 
-    // Takes the host's material list for a new native scene and removes the ones made for the old.
+    // Takes the host's batches and materials for a new native scene. The old materials go first, and the batches are
+    // given to the repeater only after the entries are in place, so no batch ever asks before the list is there.
     function takeNative() {
+        nativeFeed.stop()
+        root.nativeBatchModel = []
         for (var i = 0; i < root.nativeObjects.length; i++)
             root.nativeObjects[i].destroy()
         root.nativeObjects = []
+        root.nativeJobs = []
         root.nativeCache = ({})
-        root.nativeTextures = ({})
+        root.nativeSlots = ({})
+        root.nativeFallback = null
         var entries = ({})
         var list = scene.nativeMaterials
         for (var j = 0; j < list.length; j++)
             entries[list[j].key] = list[j]
         root.nativeEntries = entries
-        root.nativeRevision = root.nativeRevision + 1
+        root.nativeBatchModel = scene.nativeBatches
+        root.nativeWantFull()
+    }
+
+    // Queues the switch of maps to full size for the materials near the camera and back to the display size for the
+    // others.
+    function nativeWantFull() {
+        var want = ({})
+        if (scene.nativeClose) {
+            var keys = scene.nativeCloseMaterials
+            for (var i = 0; i < keys.length; i++) {
+                var e = root.nativeEntries[keys[i]]
+                if (!e)
+                    continue
+                // A map bigger than 4096 pixels stays at the display size: decoding it would hold the window for
+                // most of a second and it would take a quarter of a gigabyte of video memory.
+                var names = ["baseColorMap", "normalMap", "ormMap", "mrMap", "roughnessMap", "metallicMap", "occlusionMap", "opacityMap", "emissionMap"]
+                for (var p = 0; p < names.length; p++)
+                    if (e[names[p] + "Display"] && !(e[names[p] + "FullSize"] > 4096))
+                        want[e[names[p] + "Full"] + "|" + e[names[p] + "Display"]] = true
+            }
+        }
+        for (var id in root.nativeSlots) {
+            var slot = root.nativeSlots[id]
+            slot.wantFull = want[id] === true
+            if (slot.wantFull !== slot.isFull && slot.full !== slot.display)
+                root.nativeJobs.push({ kind: "size", slot: slot })
+        }
+        if (root.nativeJobs.length > 0)
+            nativeFeed.start()
+    }
+
+    // Does one queued job: the maps of one material, or one texture's size.
+    function nativeStep() {
+        var job = root.nativeJobs.shift()
+        if (!job)
+            return
+        if (job.kind === "maps") {
+            attachNativeMaps(job.material, job.entry)
+            nativeWantFull()
+        } else if (job.slot.wantFull !== job.slot.isFull) {
+            job.slot.isFull = job.slot.wantFull
+            job.slot.texture.source = job.slot.isFull ? job.slot.full : job.slot.display
+        }
+    }
+
+    Timer {
+        id: nativeFeed
+        interval: 25
+        repeat: true
+        onRunningChanged: scene.reportNativeBusy(running)
+        onTriggered: {
+            root.nativeStep()
+            if (root.nativeJobs.length === 0)
+                stop()
+        }
     }
 
     // Removes the textures and materials made for the last load.
@@ -575,6 +679,7 @@ Item {
         function onBoundsChanged() { root.fit() }
         function onPartsChanged() { root.takeParts() }
         function onNativeChanged() { root.takeNative() }
+        function onNativeCloseChanged() { root.nativeWantFull() }
     }
 
     // The 3D view is transparent so the viewport colour shows exactly, without the renderer's colour curve.
@@ -604,7 +709,7 @@ Item {
                     groundBottomColor: Theme.groundBottomColor
                 }
             }
-            probeExposure: Theme.probeExposure * scene.skyScale
+            probeExposure: Theme.probeExposure * scene.skyScale * (scene.nativeInside ? 0.3 : 1.0)
             aoEnabled: true
             aoStrength: Theme.aoStrength
             aoDistance: 0.25
@@ -656,13 +761,31 @@ Item {
 
         Repeater3D {
             id: nativeLoaders
-            model: scene.nativeBatches
+            model: root.nativeBatchModel
             Model {
                 required property var modelData
                 geometry: modelData.geometry
                 instancing: modelData.instancing
-                materials: root.nativeMaterialList(modelData.materialKeys, root.nativeRevision)
+                materials: modelData.shown ? root.nativeMaterialList(modelData.materialKeys) : []
+                castsShadows: modelData.castsShadow
                 visible: modelData.shown
+            }
+        }
+
+        // The lights nearest the camera. The renderer carries only a few at a time, so the host picks them by distance.
+        Repeater3D {
+            id: nativeLightLoaders
+            model: scene.nativeLights
+            Node {
+                required property var modelData
+                position: Qt.vector3d(modelData.x, modelData.y, modelData.z)
+                PointLight {
+                    color: Qt.rgba(modelData.r, modelData.g, modelData.b, 1)
+                    // About 1.3 for a 1000 lumen lamp, with the fade falling to a third at 2 m and a tenth at 5 m.
+                    brightness: Math.min(3.0, modelData.lumens / 750.0)
+                    quadraticFade: 0.5
+                    castsShadow: false
+                }
             }
         }
 

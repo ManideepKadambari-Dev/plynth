@@ -11,6 +11,8 @@
 #include "setup/SetupCheckDialog.h"
 #include "guide/GuideHost.h"
 #include "preview/RenderHost.h"
+#include "preview/PerfProbe.h"
+#include "preview/GraphicsProbe.h"
 #include "update/UpdateController.h"
 #ifdef _WIN32
 #include "links/CheckEditor.h"
@@ -259,6 +261,14 @@ void showUpdateInProgress(const plynth::Status& status)
 
 }
 
+#ifdef _WIN32
+// Ask laptop drivers (NVIDIA Optimus, AMD PowerXpress) for the fast graphics card.
+extern "C" {
+__declspec(dllexport) unsigned long NvOptimusEnablement = 1;
+__declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
+}
+#endif
+
 // Parses the options, opens the window and optionally saves a screenshot.
 int main(int argc, char* argv[])
 {
@@ -280,6 +290,8 @@ int main(int argc, char* argv[])
     }
 
     plynth::app::keepLogForCrashes();
+    plynth::app::chooseGraphicsAdapter();
+    plynth::keepCrashLogLine("graphics card: " + plynth::app::chosenAdapterName());
     // Fractional scales such as 125 percent are used as they are, so text and hairlines stay sharp.
     QGuiApplication::setHighDpiScaleFactorRoundingPolicy(Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
     const int interfaceScale = applyInterfaceScale(argc, argv);
@@ -1415,6 +1427,7 @@ int main(int argc, char* argv[])
     if (!quiet && !hasSize && !window.restorePlace())
         placeFirstWindow(window);
     window.show();
+    plynth::app::installPerfProbe(&window);
     if (!quiet && !hasSize)
         QTimer::singleShot(0, &window, [&window]() { keepWindowOnScreen(window); });
     if (!quiet)

@@ -410,7 +410,8 @@ void ModelView::setNativeModel(std::shared_ptr<const plynth::ViewScene> view, co
     if (native_ == nullptr) {
         native_ = new NativeViewModel(this);
         connect(native_, &NativeViewModel::batchesChanged, this, &ModelView::nativeChanged);
-        connect(native_, &NativeViewModel::closeChanged, this, &ModelView::nativeChanged);
+        connect(native_, &NativeViewModel::closeChanged, this, &ModelView::nativeCloseChanged);
+        connect(native_, &NativeViewModel::lightsChanged, this, &ModelView::nativeLightsChanged);
         connect(native_, &NativeViewModel::warningChanged, this, &ModelView::nativeWarningChanged);
         connect(native_, &NativeViewModel::loadProgress, this, [this](int done, int total) {
             if (state_ == State::Loading)
@@ -439,9 +440,9 @@ void ModelView::setNativeModel(std::shared_ptr<const plynth::ViewScene> view, co
     native_->setScene(std::move(view));
 }
 
-QVariantList ModelView::nativeBatches() const
+QAbstractItemModel* ModelView::nativeBatches() const
 {
-    return native_ != nullptr && nativeShown_ ? native_->batches() : QVariantList();
+    return native_ != nullptr && nativeShown_ ? native_->batches() : nullptr;
 }
 
 QVariantList ModelView::nativeMaterials() const
@@ -452,6 +453,31 @@ QVariantList ModelView::nativeMaterials() const
 bool ModelView::nativeClose() const
 {
     return native_ != nullptr && native_->close();
+}
+
+bool ModelView::nativeInside() const
+{
+    return native_ != nullptr && nativeShown_ && native_->inside();
+}
+
+QStringList ModelView::nativeCloseMaterials() const
+{
+    return native_ != nullptr && nativeShown_ ? native_->closeMaterials() : QStringList();
+}
+
+QVariantList ModelView::nativeLights() const
+{
+    return native_ != nullptr && nativeShown_ ? native_->lights() : QVariantList();
+}
+
+// Keeps whether the scene is still putting maps on its materials.
+void ModelView::reportNativeBusy(bool busy)
+{
+    if (busy == nativeBusy_)
+        return;
+    nativeBusy_ = busy;
+    if (busy)
+        framesSinceLoad_ = 0;
 }
 
 QString ModelView::nativeWarning() const
@@ -475,7 +501,7 @@ void ModelView::fit()
 // Ready once the model has been drawn a few times, or when there is nothing to wait for.
 bool ModelView::pictureReady() const
 {
-    if (state_ == State::Loading)
+    if (state_ == State::Loading || nativeBusy_)
         return false;
     if (state_ == State::Ready)
         return framesSinceLoad_ >= kFramesAfterLoad;

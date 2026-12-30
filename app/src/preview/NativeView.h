@@ -3,6 +3,7 @@
 #include <plynth/core/native/ViewScene.h>
 
 #include <QByteArray>
+#include <QAbstractListModel>
 #include <QObject>
 #include <QPointer>
 #include <QQuick3DGeometry>
@@ -68,6 +69,7 @@ class NativeBatch : public QObject {
     Q_PROPERTY(QQuick3DInstancing* instancing READ instancing NOTIFY changed)
     Q_PROPERTY(QStringList materialKeys READ materialKeys CONSTANT)
     Q_PROPERTY(bool shown READ shown NOTIFY changed)
+    Q_PROPERTY(bool castsShadow READ castsShadow NOTIFY changed)
 public:
     explicit NativeBatch(QObject* parent) : QObject(parent) {}
 
@@ -75,6 +77,7 @@ public:
     QQuick3DInstancing* instancing() const { return instancing_.data(); }
     QStringList materialKeys() const { return materialKeys_; }
     bool shown() const { return shown_; }
+    bool castsShadow() const { return castsShadow_; }
 
     // Set by NativeViewModel only.
     std::size_t group = 0;
@@ -93,6 +96,27 @@ private:
     QPointer<ViewInstancing> instancing_;
     QStringList materialKeys_;
     bool shown_ = false;
+    bool castsShadow_ = true;
+    bool interior_ = false;
+};
+
+// The batches the view draws now, as a list model, so the scene makes and drops one Model at a time as batches load and
+// leave instead of all of them at once.
+class NativeBatchList : public QAbstractListModel {
+    Q_OBJECT
+public:
+    explicit NativeBatchList(QObject* parent) : QAbstractListModel(parent) {}
+
+    int rowCount(const QModelIndex& parent = QModelIndex()) const override { return parent.isValid() ? 0 : static_cast<int>(rows_.size()); }
+    QVariant data(const QModelIndex& index, int role) const override;
+    QHash<int, QByteArray> roleNames() const override { return {{Qt::UserRole + 1, "modelData"}}; }
+
+    void add(NativeBatch* batch);
+    void remove(NativeBatch* batch);
+    void clear();
+
+private:
+    std::vector<NativeBatch*> rows_;
 };
 
 // The native building in the 3D view: the view scene core worked out (ViewScene.h) turned into Qt Quick 3D batches.
@@ -108,11 +132,18 @@ public:
     // Takes a finished view scene and starts realizing the groups that show now.
     void setScene(std::shared_ptr<const plynth::ViewScene> view);
 
-    const QVariantList& batches() const { return batchList_; }
+    QAbstractItemModel* batches() const { return list_; }
     // One map per material: key, baseColor (r, g, b, a), metallic, roughness, emission, alpha, alphaCutoff,
     // doubleSided and the image urls of the maps at the display size and in full ("" when none).
     const QVariantList& materials() const { return materialList_; }
     bool close() const { return close_; }
+    // True while the camera is inside the building shell, where the sky must not light the rooms.
+    bool inside() const { return inside_; }
+    // The keys of the materials of the batches the camera is close to, which show their maps at full size.
+    const QStringList& closeMaterials() const { return closeMaterials_; }
+    // The few lights nearest the camera, one map each: x, y, z (scene metres), r, g, b, brightness, range, spot (bool),
+    // angle (outer cone in degrees) and the aim as aimX, aimY, aimZ.
+    const QVariantList& lights() const { return lights_; }
     QString warning() const;
 
     // Where the camera is, in scene metres (X right, Y up, Z toward the front of the plan).
@@ -129,6 +160,7 @@ signals:
     void loadProgress(int done, int total);
     void batchesChanged();
     void closeChanged();
+    void lightsChanged();
     void warningChanged();
 
 private:
@@ -140,12 +172,14 @@ private:
     void buildTable(NativeBatch& batch);
     void rebuildTables();
     void applyLevels();
+    void pickLights();
+    bool instanceWithin(const NativeBatch& batch, double reach) const;
     bool batchShown(const plynth::ViewBatch& batch) const;
 
     std::shared_ptr<const plynth::ViewScene> view_;
     std::vector<NativeBatch*> items_;
     std::vector<std::vector<NativeBatch*>> byGroup_;
-    QVariantList batchList_;
+    NativeBatchList* list_ = nullptr;
     QVariantList materialList_;
     struct Geometry {
         QPointer<ViewGeometry> geometry;
@@ -159,6 +193,22 @@ private:
     plynth::Vec3 camera_{0, 0, 1000};
     bool haveCamera_ = false;
     bool close_ = false;
+    bool inside_ = false;
+    std::array<double, 6> insideBox_{};
+    QStringList closeMaterials_;
+    QVariantList lights_;
+    struct LightSpot {
+        QVector3D position;
+        QVector3D aim;
+        std::array<float, 3> colour{1, 1, 1};
+        float brightness = 1.0f;
+        float range = 8.0f;
+        bool spot = false;
+        float angle = 40.0f;
+        Id floor;
+    };
+    std::vector<LightSpot> lightSpots_;
+    QStringList lightKeys_;
     bool readySent_ = false;
     int queued_ = 0;
     bool showRoofs_ = true;

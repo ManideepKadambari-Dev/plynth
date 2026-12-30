@@ -124,6 +124,43 @@ TEST_CASE("a tight budget keeps interiors unloaded except the floor the camera n
     CHECK(std::find(shown.begin(), shown.end(), 3) == shown.end());
 }
 
+TEST_CASE("close to the building from outside the rooms load while the budget allows", "[native][view][groups]") {
+    ViewCamera near;
+    near.position = {-3, -3, 1};
+    const ViewScene roomy = viewOf(twoFloorScene());
+    const auto shown = visibleViewGroups(roomy, near);
+    CHECK(std::find(shown.begin(), shown.end(), 3) != shown.end());
+    CHECK(std::find(shown.begin(), shown.end(), 4) != shown.end());
+
+    const ViewScene tight = viewOf(twoFloorScene(), 1);
+    const auto few = visibleViewGroups(tight, near);
+    CHECK(std::find(few.begin(), few.end(), 4) == few.end());
+
+    ViewCamera far;
+    far.position = {500, 500, 20};
+    const auto distant = visibleViewGroups(roomy, far);
+    CHECK(std::find(distant.begin(), distant.end(), 3) == distant.end());
+}
+
+TEST_CASE("every map role of a material reaches the view's texture list", "[native][view][textures]") {
+    NativeScene scene = twoFloorScene();
+    scene.materials[0].textures.clear();
+    for (const char* role : {"base_color", "normal", "metallic_roughness", "roughness", "metallic", "occlusion", "emission"}) {
+        LibraryTexture texture;
+        texture.hash = std::string("h_") + role;
+        texture.file = std::string("does/not/exist/") + role + ".png";
+        texture.role = role;
+        texture.width = 64;
+        texture.height = 64;
+        scene.materials[0].textures.push_back(texture);
+    }
+    ViewSceneOptions options;
+    options.memoryBudget = 1LL << 40;
+    options.threads = 1;
+    const ViewScene view = makeViewScene(std::make_shared<const NativeScene>(scene), options);
+    CHECK(view.textures.size() == 7);
+}
+
 TEST_CASE("a roomy budget loads the other interiors too", "[native][view][groups]") {
     const ViewScene view = viewOf(twoFloorScene());
     ViewCamera inside;
@@ -157,6 +194,8 @@ TEST_CASE("small textures are shown as they are and missing ones fall back", "[n
     CHECK(view.textures[0].displaySize == 16);
     CHECK(view.textures[1].display == view.textures[1].full);
     CHECK(view.textures[1].displaySize == 4096);
+    CHECK(view.textures[0].fullSize == 16);
+    CHECK(view.textures[1].fullSize == 4096);
 }
 
 TEST_CASE("a missing glb gives a status", "[native][view]") {
