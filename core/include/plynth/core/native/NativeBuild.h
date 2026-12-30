@@ -36,8 +36,8 @@ namespace plynth {
 //   Build phase:  walls 100, slabs 110, rooms 120, stairs 130, roofs 140, parts 150, fills 160, openings 200
 //                 (all cutters of a building in one Manifold tree), items 300, uvs 400, bevel 410, normals 420,
 //                 collision 500, lightmap_uvs 600 (only with baked lighting, xatlas), assemble 900
-//   Export phase: lods 100 (meshoptimizer, export only), far_proxy 200, textures 300, write_glb 800,
-//                 link_bundle 850, checks 900
+//   Export phase: fake_interiors 12 (room pictures of the building as it was built), lods 100 (meshoptimizer, export
+//                 only), far_proxy 200, textures 300, write_glb 800, link_bundle 850, checks 900
 // A step adds work objects, changes them, or (assemble) turns them into the scene's unique meshes and instances.
 
 inline constexpr std::string_view kBuildGlbFileName = "building.glb"; // in build/, read by the export and the 3D view

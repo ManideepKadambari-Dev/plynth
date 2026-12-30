@@ -213,6 +213,8 @@ struct ExportReport {
     long long exteriorBackPlanes = 0;      // openings of outside walls closed with a back plane
     // Issue 123: how the faces were told inside from outside ("interior_split"), only when the export did it.
     std::optional<ExportInteriorSplit> interiorSplit;
+    // Issue 257: the room pictures behind the windows ("interiors"), only when the export was asked for them.
+    std::optional<ExportInteriors> interiors;
     long long partsPlacements = 0;         // library asset placements in partsData
     std::vector<ExportPartsAsset> partsAssets; // each asset and variant partsData places
     bool kept = false;                     // issue 170: the last export's files were kept; "kept", only when true

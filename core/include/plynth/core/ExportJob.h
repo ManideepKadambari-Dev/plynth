@@ -14,6 +14,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <array>
 #include <filesystem>
 #include <map>
 #include <optional>
@@ -240,6 +241,22 @@ struct ExportInteriorSplit {
     std::vector<std::string> insideOpenings;    // plan ids of the doors and windows in inside walls
 
     bool operator==(const ExportInteriorSplit&) const = default;
+};
+
+// The end of the name of the file that says how an engine reads the room pictures of the fake interiors (issue 257).
+inline constexpr std::string_view kInteriorsFileSuffix = "_interiors.json";
+
+// The room pictures of the fake interiors, made only when the export asked for them. rooms is 0 and atlas empty when the
+// building has no room large enough to picture.
+struct ExportInteriors {
+    int rooms = 0;
+    std::string atlas;               // inside the export folder, "Textures/T_<Stem>_Interiors.png"
+    int columns = 0;
+    int rows = 0;
+    std::array<double, 3> roomSize{}; // width, height and depth in metres every room of the atlas is shown at
+    std::filesystem::path file;      // <Stem>_interiors.json; absolute in an export report
+
+    bool operator==(const ExportInteriors&) const = default;
 };
 
 // The file of the door leaves and window sashes that swing, and its data file, as the worker wrote them (the

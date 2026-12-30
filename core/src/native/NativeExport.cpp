@@ -201,6 +201,18 @@ std::string exportStamp(const ExportRequest& request, const fs::path& glbFile, c
     number(h.fakeInteriorsCell);
     text(h.collision);
     text(h.fakeInteriorsFolder);
+    // The room pictures of the user's own folder, so a changed picture makes the atlas again.
+    if (h.fakeInteriors && !h.fakeInteriorsFolder.empty()) {
+        std::set<std::string> pictures;
+        for (fs::directory_iterator it(pathFromUtf8(h.fakeInteriorsFolder), ec), end; !ec && it != end; it.increment(ec)) {
+            std::error_code one;
+            const auto size = fs::file_size(it->path(), one);
+            if (one) continue;
+            pictures.insert(pathToUtf8(it->path().filename()) + "|" + std::to_string(size) + "|" +
+                            std::to_string(fs::last_write_time(it->path(), one).time_since_epoch().count()));
+        }
+        for (const std::string& picture : pictures) text(picture);
+    }
     for (const std::string& e : h.extras) text(e);
     for (const std::string& m : h.libraryMaterials) text(m);
     text(farProxyBudgetToJson(request.project.settings.budget.farProxy).dump());
@@ -487,6 +499,9 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         state.atlas = shaping.atlas || shared.atlas;
         state.trimSheet = shaping.trimSheet || shared.trimSheets;
         state.bakeWear = shaping.bakeWear || shared.bakeWear;
+        state.fakeInteriors = shaping.fakeInteriors && request.settings.write;
+        state.interiorsFolder = shaping.fakeInteriorsFolder;
+        state.interiorsCell = shaping.fakeInteriorsCell;
     }
     for (ExportGroup& g : state.groups) {
         if (g.name.empty()) {
@@ -522,7 +537,12 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         if (in) std::getline(in, previous);
         if (previous == stamp) {
             const ExportReportRead kept = readExportReportIn(exportDir);
-            if (kept.status.ok() && kept.report.exported && fs::is_regular_file(kept.report.linkBundleFile, ec) &&
+            const auto picturesThere = [&] {
+                if (!shaping.fakeInteriors) return true;
+                const std::optional<ExportInteriors>& rooms = kept.report.interiors;
+                return rooms && (rooms->rooms == 0 || (fs::is_regular_file(rooms->file, ec) && fs::is_regular_file(exportDir / pathFromUtf8(rooms->atlas), ec)));
+            };
+            if (kept.status.ok() && kept.report.exported && picturesThere() && fs::is_regular_file(kept.report.linkBundleFile, ec) &&
                 fs::is_regular_file(kept.report.assemblyFile, ec) && fs::is_regular_file(kept.report.materialsFile, ec)) {
                 ExportReport again = kept.report;
                 again.kept = true;
@@ -832,7 +852,15 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         if (previous.status.ok()) {
             parkedAll = parkedAll && park(previous.report.kit.layoutFile);
             parkedAll = parkedAll && park(previous.report.kit.file);
+            if (previous.report.interiors) parkedAll = parkedAll && park(previous.report.interiors->file);
         }
+        // An engine reads the one room pictures file of the link's own folder, so none of an earlier name or switch stays.
+        std::vector<fs::path> older;
+        std::error_code listing;
+        for (fs::directory_iterator it(exportDir, listing), end; link && !listing && it != end; it.increment(listing)) {
+            if (pathToUtf8(it->path().filename()).ends_with(kInteriorsFileSuffix)) older.push_back(it->path());
+        }
+        for (const fs::path& file : older) parkedAll = parkedAll && park(file);
     }
     if (!parkedAll) {
         putBack();
@@ -921,7 +949,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     }
     report.emptyGroups = state.emptyGroups;
     report.materialsFile = exportDir / pathFromUtf8(materialsName);
-    if (state.textureCount > 0) report.texturesFolder = exportDir / "Textures";
+    if (state.textureCount > 0 || (state.interiors && state.interiors->rooms > 0)) report.texturesFolder = exportDir / "Textures";
     report.textureCount = state.textureCount;
     if (!assemblyName.empty()) report.assemblyFile = exportDir / pathFromUtf8(assemblyName);
     report.linkBundleFile = state.linkBundleFile;
@@ -954,6 +982,10 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         report.weight->fileBytes = bytes;
     }
     report.interiorSplit = state.interiorSplit;
+    if (state.interiors) {
+        report.interiors = state.interiors;
+        if (!report.interiors->file.empty()) report.interiors->file = exportDir / report.interiors->file;
+    }
     report.budget.ormSavedBytes = state.ormSavedBytes;
     if (!state.exteriorFileName.empty()) {
         report.exteriorFile = exportDir / pathFromUtf8(state.exteriorFileName);

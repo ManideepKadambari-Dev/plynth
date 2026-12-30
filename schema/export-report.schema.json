@@ -349,6 +349,20 @@
         "inside_openings": { "type": "array", "items": { "type": "string" } }
       }
     },
+    "interiors": {
+      "description": "Issue 257: the room pictures behind the windows. Written only when the export was asked for them (the Unreal link's fake interiors). rooms is 0 and atlas null when the building has no room large enough to picture; the other fields are then missing.",
+      "type": "object",
+      "required": ["rooms", "atlas"],
+      "additionalProperties": false,
+      "properties": {
+        "rooms": { "description": "Room pictures in the atlas.", "type": "integer", "minimum": 0, "maximum": 8 },
+        "atlas": { "description": "The picture inside the export folder, Textures/T_<Stem>_Interiors.png, or null.", "type": ["string", "null"] },
+        "columns": { "type": "integer", "minimum": 1 },
+        "rows": { "type": "integer", "minimum": 1 },
+        "room_size": { "description": "Width, height and depth in metres every room of the atlas is shown at.", "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" } },
+        "file": { "description": "<Stem>_interiors.json, absolute: how an engine reads the atlas (format plynth-interiors).", "type": "string", "minLength": 1 }
+      }
+    },
     "parts": {
       "description": "Issue 169: the parts file and what it places. Written only when the export separated the parts.",
       "type": "object",
