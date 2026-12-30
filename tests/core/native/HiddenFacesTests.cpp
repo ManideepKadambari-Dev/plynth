@@ -1,3 +1,4 @@
+#include "../SchemaSupport.h"
 #include "../TestSupport.h"
 #include "NativeTestScene.h"
 #include "StepTestSupport.h"

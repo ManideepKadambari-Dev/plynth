@@ -6,6 +6,7 @@
 #include <plynth/core/Build.h>
 #include <plynth/core/Export.h>
 #include <plynth/core/Project.h>
+#include <plynth/core/native/NativeBuild.h>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
