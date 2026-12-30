@@ -528,6 +528,7 @@ Status buildGlb(const NativeScene& scene, const GlbWriteOptions& options, const 
         node["mesh"] = written[inst.mesh].mesh;
         if (inst.transform != kNativeIdentity) node["matrix"] = nodeMatrix(inst.transform);
         if (options.extras) node["extras"] = instanceExtras(inst);
+        else if (inst.maxDistance > 0.0) node["extras"] = Json{{"plynth_cull_distance", inst.maxDistance}};
         const std::vector<int>& lodMeshes = written[inst.mesh].lodMeshes;
         if (!lodMeshes.empty()) {
             Json ids = Json::array();

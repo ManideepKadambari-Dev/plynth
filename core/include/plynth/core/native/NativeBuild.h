@@ -35,11 +35,13 @@ namespace plynth {
 // Step order numbers (gaps left for later steps):
 //   Build phase:  walls 100, slabs 110, rooms 120, stairs 130, roofs 140, parts 150, fills 160, openings 200
 //                 (all cutters of a building in one Manifold tree), items 300, uvs 400, decals 405, bevel 410, normals 420,
-//                 collision 500, lightmap_uvs 600 (only with baked lighting, xatlas), weathering 880 (the look's dirt
-//                 and wear, painted once nothing else changes the meshes), assemble 900
+//                 collision 500, weathering 880 (the look's dirt and wear, painted once nothing else changes the
+//                 meshes), assemble 900
 //   Export phase: fake_interiors 12 (room pictures of the building as it was built), hidden_faces 20 (faces nobody can
-//                 see go), lods 100 (meshoptimizer, export only), far_proxy 200, textures 300, write_glb 800,
-//                 clean_paint 280 (links), link_bundle 850, checks 900
+//                 see go), texture_limits 60, lightmap_uvs 95 (xatlas), lods 100 (meshoptimizer, export only),
+//                 cull_distance 110, far_proxy 200, kit 250, joining and one glass mesh 252 to 260 (links),
+//                 lightmap_uvs_late 290 (the meshes made since), clean_paint 280 (links), textures 300,
+//                 write_glb 800, link_bundle 850, checks 900
 // A step adds work objects, changes them, or (assemble) turns them into the scene's unique meshes and instances.
 
 inline constexpr std::string_view kBuildGlbFileName = "building.glb"; // in build/, read by the export and the 3D view
@@ -75,7 +77,6 @@ struct NativeBuildInput {
     std::filesystem::path projectFolder;       // relative picture names (a jali's image) are read from here
     std::optional<LibraryPaths> library;       // empty: no library items
     std::optional<BlenderInstall> blender;     // only for converting a .blend asset that has no asset.glb yet; empty: none
-    bool lightmapUvs = false;                  // baked lighting asked for; Lumen needs none
     unsigned threads = 0;                      // 0: every core
     // Told before each Build phase step starts: its id, its place from 1 and how many there are. Optional.
     std::function<void(std::string_view step, int index, int count)> onStep;

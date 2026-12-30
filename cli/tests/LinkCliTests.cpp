@@ -842,6 +842,7 @@ TEST_CASE("a building named like a shared folder of Content/Plynth is sent to a 
     nlohmann::json project = nlohmann::json::parse(readFile(file));
     project["name"] = "Kit";
     std::ofstream(file, std::ios::binary) << project.dump(2);
+    REQUIRE(kit.build({"--no-sync"}).exitCode == kExitOk);
     kit.openEditor("Game");
     const auto sent = kit.send();
     REQUIRE(sent.exitCode == kExitOk);
@@ -1120,7 +1121,8 @@ TEST_CASE("the link's kit uses a custom opening shape from --library", "[cli][li
     addCustomShapeDoor(flat, library / "shapes", "ghost_link_o1");
     const fs::path fresh = freshCopy(library);
     REQUIRE(flat.link({"set", "--kit", "on"}).exitCode == kExitOk);
-    REQUIRE(flat.build().exitCode == kExitOk);
+    // The build knows the shape too, or the door would be missing from it and the send refused.
+    REQUIRE(flat.build({"--library", utf8(library)}).exitCode == kExitOk);
 
     flat.openEditor("Game");
     const auto sent = flat.send({"--library", utf8(fresh)});
@@ -1562,6 +1564,25 @@ TEST_CASE("a blocked link export sends nothing and --force sends past it", "[cli
     REQUIRE(forced.exitCode == kExitOk);
     CHECK(forced.answer.at("result").at("export").at("forced") == true);
     CHECK(flat.script.runs() == 1);
+}
+
+TEST_CASE("a send of a changed plan stops until the building is built again, and --force sends the old one", "[cli][link]") {
+    LinkSample flat("link-stale", 7241);
+    flat.openEditor("Game");
+    REQUIRE(flat.sample.run({"wall", "set", "w1", "--thickness", "0.3"}).exitCode == kExitOk);
+    const auto stale = flat.send();
+    CHECK(stale.exitCode == kExitFailed);
+    CHECK(errorCode(stale) == "quality_failed");
+    CHECK(stale.answer.at("error").at("message").get<std::string>().find("Build is up to date") != std::string::npos);
+    CHECK(flat.script.runs() == 0);
+
+    const auto forced = flat.send({"--force"});
+    REQUIRE(forced.exitCode == kExitOk);
+    CHECK(forced.answer.at("result").at("export").at("overridden") == nlohmann::json::array({"build_current"}));
+    CHECK(flat.script.runs() == 1);
+
+    REQUIRE(flat.build({"--no-sync"}).exitCode == kExitOk);
+    CHECK(flat.send().exitCode == kExitOk);
 }
 
 TEST_CASE("the link sends the kit and its layout with the kit on", "[cli][link][kit]") {

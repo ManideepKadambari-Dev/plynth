@@ -1,3 +1,5 @@
+#include "ExportState.h"
+
 #include "plynth/core/native/NativeBuild.h"
 #include "plynth/core/native/NativeChecks.h"
 
@@ -5,8 +7,8 @@ namespace plynth {
 
 namespace {
 
-// Runs the quality checks on the finished scene and files what they find as build problems. The export reads the
-// full answers from runNativeQualityChecks; this step never stops the export.
+// Runs the quality checks on the finished scene and files what they find as build problems, for steps that run by
+// themselves. An export runs the checks after its steps, with what it knows of the plan and the files.
 class ChecksStep final : public NativeStep {
 public:
     std::string_view id() const override { return "checks"; }
@@ -14,8 +16,8 @@ public:
     int order() const override { return 900; }
 
     Status run(NativeBuildContext& context) const override {
-        NativeCheckParams params;
-        params.lightmapUvs = context.input && context.input->lightmapUvs;
+        if (nativeexport::g_state) return {};
+        const NativeCheckParams params;
         for (const auto& result : runNativeQualityChecks(context.scene, params)) {
             if (result.status != QualityStatus::Fail && result.status != QualityStatus::Warning)
                 continue;

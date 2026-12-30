@@ -4,7 +4,11 @@
 #include "../BuiltPlan.h"
 #include "../FileIo.h"
 #include "../Sha1.h"
+#include "ExportChecks.h"
+#include "ExportStamp.h"
 #include "GlbInternal.h"
+#include "ReplacedFiles.h"
+#include "ReportFacts.h"
 #include "SurfaceNumbers.h"
 #include "steps/ExportState.h"
 #include "steps/SlotLook.h"
@@ -26,10 +30,12 @@
 #include "plynth/core/native/NativeKit.h"
 #include "plynth/core/native/NativeLods.h"
 #include "plynth/core/ExportAssembly.h"
+#include "plynth/core/ExportFormat.h"
 #include "plynth/core/ExportMaterials.h"
 #include "plynth/core/IesProfiles.h"
 #include "plynth/core/JobProgress.h"
 #include "plynth/core/Exporter.h"
+#include "plynth/core/PathLength.h"
 #include "plynth/core/Process.h"
 #include "plynth/core/Project.h"
 #include "plynth/core/ProjectFiles.h"
@@ -180,7 +186,7 @@ ExportMaterialSet materialSetOf(const NativeScene& scene, const std::map<std::st
 }
 
 
-// What decides a link export's files: the build, the project's plan and every setting the steps read. When it equals the
+// What decides an export's files: the build, the project's plan and every setting the steps read. When it equals the
 // stamp the last export left, that export's files are still right and the export is not made again. Every field of the
 // shaping is listed by hand, so a new field must be added here.
 std::string exportStamp(const ExportRequest& request, const fs::path& glbFile, const std::string& planFingerprint, int optionBits)
@@ -275,27 +281,6 @@ std::string exportStamp(const ExportRequest& request, const fs::path& glbFile, c
     number(optionBits);
     number(request.library ? 1 : 0);
     return sha.finish();
-}
-
-// Moves a file or folder, copying when a rename is not possible.
-bool moveInto(const fs::path& from, const fs::path& to)
-{
-    std::error_code ec;
-    // A link keeps its copied textures in place between sends and the far version's pictures come in beside them, so the
-    // Textures folder is added to, not replaced.
-    if (to.filename() == "Textures" && fs::is_directory(from, ec) && fs::is_directory(to, ec)) {
-        fs::copy(from, to, fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
-        if (ec) return false;
-        fs::remove_all(from, ec);
-        return true;
-    }
-    fs::remove_all(to, ec);
-    fs::rename(from, to, ec);
-    if (!ec) return true;
-    fs::copy(from, to, fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
-    if (ec) return false;
-    fs::remove_all(from, ec);
-    return true;
 }
 
 // The build plan of the project, made as the native build makes it, for the far version to close its openings with.
@@ -596,6 +581,18 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     const fs::path exportDir = request.outputFolder.empty() ? exportFolder(request.projectFolder) : request.outputFolder;
     const fs::path staging = exportDir / pathFromUtf8(kExportStagingFolder);
     report.reportFile = exportDir / pathFromUtf8(kExportReportFileName);
+    {
+        // The longest names the export writes: a group's file, a link's data files and the files of its meshes.
+        std::vector<std::string> names;
+        for (const ExportGroup& g : state.groups) names.push_back(g.file);
+        const std::string stem = exportFileStem(request.project.settings.name);
+        names.push_back(stem + std::string(kExportMaterialsSuffix));
+        if (link) names.push_back(stem + std::string(kKitLayoutSuffix));
+        report.status = checkExportPaths(request.projectFolder, exportDir, names);
+        constexpr std::size_t kMeshFileName = 44; // 40 digits and ".glb"
+        if (report.status.ok() && link) report.status = checkWritePath(exportDir, 2 + kLinkMeshesFolder.size() + kMeshFileName, "export");
+        if (!report.status.ok()) return report;
+    }
 
     Lock lock;
     if (!lock.take(build / pathFromUtf8(kBuildLockFileName))) {
@@ -611,13 +608,16 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     progressFile = &shownProgress;
     report.planFingerprint = planFingerprint(request.project);
 
-    // A link export whose inputs equal the last one's keeps its files, which is most sends of an unchanged building.
-    const std::string stamp = link && request.settings.write && request.reuse ? exportStamp(request, glbFile, report.planFingerprint, (state.splitInterior ? 1 : 0) | (state.exteriorOnly ? 2 : 0) | (state.packOrm ? 4 : 0) | (state.atlas ? 8 : 0) | (state.trimSheet ? 16 : 0) | (state.bakeWear ? 32 : 0)) : std::string();
-    const fs::path stampFile = exportDir / "export_stamp.txt";
+    // An export whose inputs equal the last one's keeps its files, which is most sends of an unchanged building.
+    const std::string stamp = request.settings.write && request.reuse ? exportStamp(request, glbFile, report.planFingerprint, (state.splitInterior ? 1 : 0) | (state.exteriorOnly ? 2 : 0) | (state.packOrm ? 4 : 0) | (state.atlas ? 8 : 0) | (state.trimSheet ? 16 : 0) | (state.bakeWear ? 32 : 0)) + exportStampExtras(request, exportDir) : std::string();
+    // A plain export folder holds only what the user asked for, so its stamp waits in the build folder.
+    const fs::path stampFile = (link ? exportDir : build) / "export_stamp.txt";
     if (!stamp.empty()) {
         std::ifstream in(stampFile, std::ios::binary);
         std::string previous;
+        std::string files;
         if (in) std::getline(in, previous);
+        if (in) std::getline(in, files);
         if (previous == stamp) {
             const ExportReportRead kept = readExportReportIn(exportDir);
             const auto picturesThere = [&] {
@@ -625,8 +625,12 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
                 const std::optional<ExportInteriors>& rooms = kept.report.interiors;
                 return rooms && (rooms->rooms == 0 || (fs::is_regular_file(rooms->file, ec) && fs::is_regular_file(exportDir / pathFromUtf8(rooms->atlas), ec)));
             };
-            if (kept.status.ok() && kept.report.exported && picturesThere() && fs::is_regular_file(kept.report.linkBundleFile, ec) &&
-                fs::is_regular_file(kept.report.assemblyFile, ec) && fs::is_regular_file(kept.report.materialsFile, ec)) {
+            const auto filesThere = [&] {
+                if (!link) return exportedFilesMark(kept.report) == files;
+                return fs::is_regular_file(kept.report.linkBundleFile, ec) && fs::is_regular_file(kept.report.assemblyFile, ec) &&
+                       fs::is_regular_file(kept.report.materialsFile, ec);
+            };
+            if (kept.status.ok() && kept.report.exported && picturesThere() && filesThere()) {
                 ExportReport again = kept.report;
                 again.kept = true;
                 again.jobId = report.jobId;
@@ -634,6 +638,10 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
                 again.elapsedMs = since(started);
                 again.libraryMade = 0;
                 again.libraryReused = 0;
+                again.reusedFiles = 0;
+                again.reusedTextures = 0;
+                for (ExportTextureOutput& texture : again.budget.textures) texture.reused = false;
+                for (ExportFileOutput& file : again.fileOutputs) file.reused = false;
                 std::error_code listing;
                 for (fs::directory_iterator it(exportDir, listing), end; !listing && it != end; it.increment(listing)) {
                     const std::string name = pathToUtf8(it->path().filename());
@@ -651,7 +659,12 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         fs::remove(stampFile, ec);
     }
 
+    // The last good export moves aside while the new files go in, and comes back when the export does not finish.
+    ReplacedFiles replaced(exportDir / pathFromUtf8(std::string(kExportStagingFolder) + "-old"));
+
     const auto finish = [&](bool cleanStaging) {
+        if (report.exported) replaced.discard();
+        else replaced.restore();
         std::error_code removed;
         if (cleanStaging) fs::remove_all(staging, removed);
         report.elapsedMs = since(started);
@@ -663,9 +676,15 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     const auto prepareStart = std::chrono::steady_clock::now();
     const std::optional<BuiltPlan> builtPlan = readBuiltPlan(request.projectFolder);
     const BuildReportRead built = readBuildReport(request.projectFolder);
+    ExportBuildState buildState;
     if (built.status.ok()) {
+        buildState.reportFound = true;
+        buildState.problems = built.report.problems;
         report.buildFingerprint = built.report.planFingerprint;
+        // A failed build leaves the old building.glb, so only the last successful build counts.
         if (builtPlan) report.buildFingerprint = builtPlan->fingerprint;
+        else if (!built.report.status.ok()) report.buildFingerprint.clear();
+        buildState.planChanged = report.buildFingerprint != report.planFingerprint;
     }
     fs::remove_all(staging, ec);
     fs::create_directories(staging, ec);
@@ -678,6 +697,9 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     state.work = build / pathFromUtf8(kExportWorkFolder);
     state.outputRoot = exportDir;
     state.library = request.library;
+    state.facts.write = request.settings.write;
+    const bool reusing = request.settings.write && request.reuse;
+    const FileMarks picturesBefore = reusing ? fileMarks(exportDir / "Textures") : FileMarks{};
 
     // The modular kit of an Unreal send, when the link's options ask for it.
     report.kit.asked = link && request.kit;
@@ -804,7 +826,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         for (NativeMaterial& m : checked.materials) {
             for (LibraryTexture& t : m.textures) {
                 std::error_code exists;
-                if (t.file.empty() || fs::exists(t.file, exists)) continue;
+                if (t.file.empty() || t.file.parent_path() != exportDir / "Textures") continue;
                 const fs::path inStaging = staging / "Textures" / t.file.filename();
                 if (fs::exists(inStaging, exists)) {
                     staged.emplace_back(&t, t.file);
@@ -813,7 +835,24 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
             }
         }
     }
-    report.checks = runNativeQualityChecks(scene, checkParams);
+    if (!link && !state.groups.empty()) checkParams.groups = &state.groups;
+    report.checks = {buildCurrentCheck(buildState), buildCompleteCheck(buildState)};
+    for (QualityCheckResult& c : runNativeQualityChecks(scene, checkParams)) report.checks.push_back(std::move(c));
+    // The files wait in the staging folder, so one that does not read back right never replaces the last export.
+    if (!request.settings.write) {
+        report.checks.push_back(skippedFileCheck("fbx_scale", "Written files match", "Nothing was written, so no file was read back."));
+    } else if (link) {
+        report.checks.push_back(bundleFilesCheck(scene, staging / state.linkBundleFile.filename(), exportDir));
+    } else {
+        report.checks.push_back(writtenFilesCheck(scene, staging, state.facts.fileInstances));
+    }
+    if (link) {
+        report.checks.push_back(state.kitWritten && state.kit
+                                    ? kitCheck(scene, *state.kit, state.kitMerged)
+                                    : skippedFileCheck("kit_file", "Modular kit", "There is no kit, so it was not checked."));
+        report.checks.push_back(partCollisionCheck(scene));
+        if (!request.library) softenNoLibraryChecks(report.checks);
+    }
     // What the export holds against the project's budget, and its weight. The budget check only warns.
     NativeBudgetInput measure;
     measure.scene = &scene;
@@ -831,6 +870,19 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     report.budget.hiddenFacesRemoved = state.hiddenFaces;
     report.budget.hiddenTrianglesRemoved = state.hiddenTriangles;
     if (!state.sheets.empty()) report.budget.sheets = state.sheets;
+    report.budget.culledProps = state.facts.culledProps;
+    if (link) {
+        report.collisionObjects = collisionShapeCount(scene);
+        report.budget.noCollision = partsWithoutCollision(scene);
+    } else {
+        if (const ExportFormat* format = findExportFormat(kGlbFormatId)) report.formatNotes = format->readerNotes(state.embedTextures && !state.picturesBeside);
+    }
+    if (reusing && link) {
+        report.reusedFiles = state.meshesKept;
+        report.reusedTextures = markReusedTextures(report.budget, picturesBefore, exportDir / "Textures", staging / "Textures");
+    } else if (reusing) {
+        report.reusedTextures = markReusedTextures(report.budget, picturesBefore, staging / "Textures", {});
+    }
     report.weight = measureNativeWeight(measure, report.budget);
     report.checks.push_back(budgetCheck(report.budget, shaping));
     for (auto& [texture, file] : staged) texture->file = file;
@@ -849,6 +901,25 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         report.fileOutputs = previous.report.fileOutputs;
         report.texturesFolder = previous.report.texturesFolder;
         report.materialsFile = previous.report.materialsFile;
+        report.textureCount = previous.report.textureCount;
+        report.reusedFiles = 0;
+        report.reusedTextures = 0;
+        report.partSlots = previous.report.partSlots;
+        report.lightmapMeshes = previous.report.lightmapMeshes;
+        report.lodMeshes = previous.report.lodMeshes;
+        report.lodFiles = previous.report.lodFiles;
+        report.lodTriangles = previous.report.lodTriangles;
+        report.partsData = previous.report.partsData;
+        report.partsPlacements = previous.report.partsPlacements;
+        report.partsAssets = previous.report.partsAssets;
+        report.assemblyFile = previous.report.assemblyFile;
+        report.linkBundleFile = previous.report.linkBundleFile;
+        report.exteriorFile = previous.report.exteriorFile;
+        report.exteriorData = previous.report.exteriorData;
+        report.exteriorTriangles = previous.report.exteriorTriangles;
+        report.exteriorBackPlanes = previous.report.exteriorBackPlanes;
+        report.interiorSplit = previous.report.interiorSplit;
+        report.interiors = previous.report.interiors;
         const bool asked = report.kit.asked;
         const std::string skipped = report.kit.skipped;
         report.kit = previous.report.kit;
@@ -916,30 +987,24 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
 
     // Put the new files in place: the old export's files go to a folder of their own first, so a file another program holds
     // open keeps the whole last export, and the staged files move in.
-    const fs::path parking = exportDir / ".staging-old";
-    std::vector<std::pair<fs::path, fs::path>> parked; // where a file was, where it waits
-    std::vector<fs::path> placed;                      // the staged files already in the export folder
-    const auto park = [&](const fs::path& what) {
-        std::error_code e;
-        if (what.empty() || !fs::exists(what, e)) return true;
-        fs::create_directories(parking, e);
-        const fs::path to = parking / (std::to_string(parked.size()) + "_" + pathToUtf8(what.filename()));
-        fs::rename(what, to, e);
-        if (e) return false;
-        parked.emplace_back(what, to);
-        return true;
-    };
-    const auto putBack = [&] {
-        std::error_code e;
-        for (const fs::path& file : placed) fs::remove_all(file, e);
-        for (auto it = parked.rbegin(); it != parked.rend(); ++it) fs::rename(it->second, it->first, e);
-        fs::remove_all(parking, e);
-    };
+    const auto park = [&](const fs::path& what) { return replaced.take(what); };
     bool parkedAll = true;
+    // A file that came out byte for byte as the last export's stays where it is.
+    std::set<fs::path> unchanged;
+    for (ExportFileOutput& out : state.files) {
+        const fs::path name = pathFromUtf8(out.file);
+        if (!reusing || !sameBytes(staging / name, exportDir / name)) continue;
+        out.reused = true;
+        ++report.reusedFiles;
+        unchanged.insert(exportDir / name);
+        fs::remove(staging / name, ec);
+    }
     if (!link) {
         const ExportReportRead previous = readExportReport(request.projectFolder);
         if (previous.status.ok() && request.outputFolder.empty()) {
-            for (const fs::path& old : previous.report.files) parkedAll = parkedAll && park(old);
+            for (const fs::path& old : previous.report.files) {
+                if (unchanged.count(old) == 0) parkedAll = parkedAll && park(old);
+            }
             parkedAll = parkedAll && park(previous.report.materialsFile);
             parkedAll = parkedAll && park(previous.report.exteriorFile);
             parkedAll = parkedAll && park(previous.report.exteriorData);
@@ -963,9 +1028,10 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
             if (pathToUtf8(it->path().filename()).ends_with(kInteriorsFileSuffix)) older.push_back(it->path());
         }
         for (const fs::path& file : older) parkedAll = parkedAll && park(file);
+        for (const fs::path& file : state.facts.stale) parkedAll = parkedAll && park(file);
     }
     if (!parkedAll) {
-        putBack();
+        replaced.restore();
         keepLastExport();
         report.status = fail(ErrorCode::CannotWrite, "The files of the last export in " + pathToUtf8(exportDir) +
                                                          " could not be replaced. Another program may have one open.");
@@ -975,23 +1041,26 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     std::vector<fs::path> entries;
     for (fs::directory_iterator it(staging, ec), end; !ec && it != end; it.increment(ec)) entries.push_back(it->path());
     for (const fs::path& entry : entries) {
-        if (!moveInto(entry, exportDir / entry.filename())) {
-            putBack();
+        if (!replaced.place(entry, exportDir / entry.filename())) {
+            replaced.restore();
             keepLastExport();
             report.status = fail(ErrorCode::CannotWrite, "The file " + pathToUtf8(exportDir / entry.filename()) + " could not be moved into place.");
             finish(true);
             return report;
         }
-        placed.push_back(exportDir / entry.filename());
-    }
-    {
-        std::error_code e;
-        fs::remove_all(parking, e);
     }
     for (ExportFileOutput& out : state.files) {
+        if (const auto held = state.facts.fileInstances.find(out.file); held != state.facts.fileInstances.end()) {
+            out.meshes = exportedMeshes(scene, held->second);
+            for (const ExportMeshOutput& mesh : out.meshes) {
+                out.slotCount += mesh.slotCount;
+                report.lightmapMeshes += state.facts.lightmapped.count(mesh.name) != 0 ? 1 : 0;
+            }
+        }
         report.files.push_back(exportDir / pathFromUtf8(out.file));
         report.fileOutputs.push_back(out);
     }
+    if (link) report.lightmapMeshes = placedMeshCount(scene, state.facts.lightmapped);
     // The gameplay data (a link only) and the license report, written from the plan the build used.
     {
         const ExportOptionsRead optionsRead = readExportOptions(request.projectFolder);
@@ -1004,6 +1073,10 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
             const LightBudgetPlan& lightPlan = lights->plan;
             const std::string text = gameplayToJson(data, lightPlan.enabled ? &lightPlan : nullptr).dump(2, ' ', false, Json::error_handler_t::replace) + "\n";
             if (const Status written = fileio::writeAtomic(gameplayFile, text); !written.ok()) {
+                replaced.restore();
+                report.files.clear();
+                report.fileOutputs.clear();
+                keepLastExport();
                 report.status = written;
                 finish(true);
                 return report;
@@ -1051,7 +1124,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     }
     report.emptyGroups = state.emptyGroups;
     if (state.plainFar) report.budget.farOutput = state.plainFar;
-    report.formatNotes = state.notes;
+    report.formatNotes.insert(report.formatNotes.end(), state.notes.begin(), state.notes.end());
     report.embedded = state.embedTextures && !state.picturesBeside;
     report.materialsFile = exportDir / pathFromUtf8(materialsName);
     if (state.textureCount > 0 || state.plainFar || (state.interiors && state.interiors->rooms > 0)) report.texturesFolder = exportDir / "Textures";
@@ -1061,6 +1134,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     if (!state.partsFileName.empty()) {
         report.partsData = exportDir / pathFromUtf8(state.partsFileName);
         report.partsPlacements = state.partsPlacements;
+        report.partsAssets = placedAssets(scene, lights ? &lights->geometry : nullptr);
     }
     if (state.kitWritten) {
         report.kit.written = true;
@@ -1103,7 +1177,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     }
     report.exported = true;
     finish(true);
-    if (!stamp.empty() && report.status.ok()) fileio::writeAtomic(stampFile, stamp + "\n");
+    if (!stamp.empty() && report.status.ok()) fileio::writeAtomic(stampFile, stamp + "\n" + (link ? std::string() : exportedFilesMark(report)) + "\n");
     progress(ExportStage::Done);
     return report;
 }

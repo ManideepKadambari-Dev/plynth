@@ -44,7 +44,7 @@ public:
             state->triangles += meshTriangles(scene.meshes[inst.mesh]);
         }
 
-        // Mesh files of meshes that are gone are removed; the bundle lists the ones in use.
+        // Mesh files of meshes that are gone go once the export is in place; the bundle lists the ones in use.
         std::set<std::string> keep;
         for (const LinkBundleMesh& m : made.bundle.meshes) {
             if (!m.library) keep.insert(pathToUtf8(m.file.filename()));
@@ -53,8 +53,7 @@ public:
         const fs::path meshes = state->outputRoot / pathFromUtf8(kLinkMeshesFolder);
         for (fs::directory_iterator it(meshes, ec), end; !ec && it != end; it.increment(ec)) {
             if (it->path().extension() == ".glb" && keep.count(pathToUtf8(it->path().filename())) == 0) {
-                std::error_code removed;
-                fs::remove(it->path(), removed);
+                state->facts.stale.push_back(it->path());
             }
         }
 

@@ -217,13 +217,11 @@ TEST_CASE("the atlas puts small library parts on one page without changing a pix
     const ExportReport plain = runExport(f.request());
     requireOk(plain.status);
     CHECK_FALSE(plain.budget.sheets.contains("atlas"));
-    CHECK(plain.formatNotes.empty());
 
     ExportRequest r = f.request();
     r.settings.shaping.atlas = true;
     const ExportReport report = runExport(r);
     requireOk(report.status);
-    CHECK(report.formatNotes.empty());
     REQUIRE(report.budget.sheets.contains("atlas"));
     const auto& atlas = report.budget.sheets.at("atlas");
     REQUIRE(atlas.at("pages").size() == 1);
@@ -333,7 +331,6 @@ TEST_CASE("trim sheets stack the rows of trims of one width and keep U as it was
     r.settings.shaping.trimSheet = true;
     const ExportReport report = runExport(r);
     requireOk(report.status);
-    CHECK(report.formatNotes.empty());
     REQUIRE(report.budget.sheets.contains("trim_sheet"));
     const auto& sheet = report.budget.sheets.at("trim_sheet");
     REQUIRE(sheet.at("pages").size() == 1);

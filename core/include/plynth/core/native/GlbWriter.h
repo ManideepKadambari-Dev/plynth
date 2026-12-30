@@ -33,6 +33,7 @@ namespace plynth {
 //   material.extras       {"plynth_key", "plynth_slot", "plynth_library", "plynth_tile_size", "plynth_hash",
 //                          "plynth_textures": [library texture entries, as in the library manifest]}
 // A plain export may leave the extras out (GlbWriteOptions::extras); the build file and the link always keep them.
+// Without them a prop with a cull distance still has it, as {"plynth_cull_distance": metres} in its node's extras.
 
 inline constexpr std::string_view kPlynthGlbFormat = "plynth-glb";
 inline constexpr int kPlynthGlbVersion = 1;

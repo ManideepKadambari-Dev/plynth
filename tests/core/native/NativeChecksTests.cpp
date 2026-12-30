@@ -21,6 +21,10 @@ NativeScene cleanScene() {
     NativeScene scene = twoFloorScene();
     for (auto& mesh : scene.meshes)
         mesh.collision = AssemblyCollision::Box;
+    // Each of the prop's six faces has its own place in the UV square, as furniture should.
+    auto& uvs = scene.meshes[1].uvs[0];
+    for (std::size_t i = 0; i < uvs.size(); ++i)
+        uvs[i] = {(uvs[i].x * 0.9f + static_cast<float>(i / 4 % 3)) / 3.0f, (uvs[i].y * 0.9f + static_cast<float>(i / 12)) / 2.0f};
     return scene;
 }
 

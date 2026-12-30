@@ -1,5 +1,10 @@
 #include "plynth/core/native/NativeChecks.h"
 
+#include "CheckShapes.h"
+#include "ExportGroupOf.h"
+
+#include "plynth/core/catalog/MaterialClass.h"
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -20,6 +25,7 @@ constexpr double kMinFaceArea = 1e-8;
 constexpr int kConstantSize = 4;
 constexpr double kSliverRatio = 50.0;
 constexpr double kSliverArea = 1e-4;
+constexpr std::size_t kNamedObjects = 10; // the most objects one finding names
 
 struct Collector {
     std::vector<QualityFinding> findings;
@@ -145,6 +151,26 @@ bool isWallKitPiece(const NativeInstance& instance) {
             return true;
     }
     return false;
+}
+
+// The first names of a list for a sentence, and how many more there are.
+std::string listed(const std::set<std::string>& names) {
+    std::string out;
+    std::size_t count = 0;
+    for (const std::string& name : names) {
+        if (count == kNamedObjects) {
+            out += " and " + std::to_string(names.size() - count) + " more";
+            break;
+        }
+        out += (count++ == 0 ? "" : ", ") + name;
+    }
+    return out;
+}
+
+// Says whether a material is the neutral look of a surface that waits for a material. A light strip or a bulb glows on
+// purpose and waits for none.
+bool isNeutralLook(const NativeMaterial& material) {
+    return material.library.empty() && !material.surface.empty() && neutralSurfaceClass(material.surface) != MaterialClass::Light;
 }
 
 bool needsCollision(const std::string& kind) {
@@ -285,6 +311,9 @@ std::vector<QualityCheckResult> runNativeQualityChecks(const NativeScene& scene,
             if (empty)
                 warnings.add(name + " has " + std::to_string(empty) + " face" + (empty == 1 ? "" : "s") + " whose UVs have no area.", name,
                              instance.id);
+            // Building surfaces tile on purpose, so only furniture is looked at.
+            if (instance.kind == "item" && uvsOverlap(mesh))
+                warnings.add(name + " has UVs that overlap, so a baked map would share space.", name, instance.id);
         }
         Collector all;
         all.findings = failures.findings;
@@ -296,7 +325,7 @@ std::vector<QualityCheckResult> runNativeQualityChecks(const NativeScene& scene,
             results.push_back(makeResult("uvs", "UVs", QualityStatus::Fail,
                                          std::to_string(failures.total) + " mesh" + (failures.total == 1 ? " has" : "es have") + " no usable UVs.", &all));
         else if (warnings.total)
-            results.push_back(makeResult("uvs", "UVs", QualityStatus::Warning, "Some UVs are empty.", &all));
+            results.push_back(makeResult("uvs", "UVs", QualityStatus::Warning, "Some UVs are empty or overlap.", &all));
         else
             results.push_back(makeResult("uvs", "UVs", QualityStatus::Pass, "Every mesh has usable UVs."));
     }
@@ -406,20 +435,63 @@ std::vector<QualityCheckResult> runNativeQualityChecks(const NativeScene& scene,
                 if (!std::filesystem::exists(texture.file, ec) && reported.insert(texture.file.generic_string()).second)
                     c.add("The texture file " + texture.file.generic_string() + " of " + material.key + " is missing.", material.key);
             }
-        if (c.total)
+        // The slots that still show the neutral look are only a warning: the export is right, no material was chosen.
+        std::map<std::string, std::set<std::string>> neutral;
+        for (const auto& instance : scene.instances) {
+            if (instance.mesh >= scene.meshes.size())
+                continue;
+            const NativeMesh& mesh = scene.meshes[instance.mesh];
+            for (std::size_t i = 0; i < mesh.submeshes.size(); ++i) {
+                const std::string key = materialKey(instance, i, mesh.submeshes[i].slot, slotKey);
+                const auto material = materialByKey.find(key);
+                if (material != materialByKey.end() && isNeutralLook(*material->second))
+                    neutral[key].insert(label(scene, instance));
+            }
+        }
+        const bool failed = c.total > 0;
+        for (const auto& [key, users] : neutral) {
+            const NativeMaterial& material = *materialByKey.at(key);
+            const std::string& slot = material.slot.empty() ? material.key : material.slot;
+            c.add("The slot " + slot + " has no material, so it shows the neutral " + material.surface + " look on " + listed(users) +
+                      ". Pick a material for " + slot + ".",
+                  slot);
+        }
+        if (failed)
             results.push_back(makeResult("materials", "Materials", QualityStatus::Fail, "Some materials or textures are missing.", &c));
+        else if (c.total)
+            results.push_back(makeResult("materials", "Materials", QualityStatus::Warning,
+                                         "Some slots show the neutral look. Pick a material for them.", &c));
         else
             results.push_back(makeResult("materials", "Materials", QualityStatus::Pass, "Every face has a material and every texture file is there."));
     }
 
     {
         static const std::set<std::string> known = {"shell", "shell_inside", "shell_outside", "openings", "props", "exterior", "far"};
-        Collector c;
-        for (const auto& instance : scene.instances)
-            if (!known.count(instance.group))
-                c.add(label(scene, instance) + " is in no group, so no file would hold it.", label(scene, instance), instance.id);
+        Collector c, empty;
+        if (params.groups) {
+            // The files of a plain export, told by the rules the files were written by.
+            std::vector<long long> taken(params.groups->size(), 0);
+            for (const auto& instance : scene.instances) {
+                if (instance.kind == "kit")
+                    continue;
+                const int group = exportGroupOf(*params.groups, instance);
+                if (group < 0)
+                    c.add(label(scene, instance) + " is in no group, so no file would hold it.", label(scene, instance), instance.id);
+                else
+                    ++taken[static_cast<std::size_t>(group)];
+            }
+            for (std::size_t g = 0; g < taken.size(); ++g)
+                if (taken[g] == 0)
+                    empty.add("The group " + (*params.groups)[g].id + " gets no object, so its file is not written.");
+        } else {
+            for (const auto& instance : scene.instances)
+                if (!known.count(instance.group))
+                    c.add(label(scene, instance) + " is in no group, so no file would hold it.", label(scene, instance), instance.id);
+        }
         if (c.total)
             results.push_back(makeResult("groups", "Groups", QualityStatus::Fail, "Some objects belong to no group.", &c));
+        else if (empty.total)
+            results.push_back(makeResult("groups", "Groups", QualityStatus::Warning, "Some groups have no objects.", &empty));
         else
             results.push_back(makeResult("groups", "Groups", QualityStatus::Pass, "Every object is in a group and every group has objects."));
     }
@@ -481,9 +553,11 @@ std::vector<QualityCheckResult> runNativeQualityChecks(const NativeScene& scene,
                 c.add(name + " has no collision mesh.", name, instance.id);
                 continue;
             }
-            if (mesh.collision == AssemblyCollision::Ucx || mesh.collision == AssemblyCollision::Convex)
+            // A piece is the corner points the engine closes into a convex shape, so it only fails when they hold no
+            // volume. A library asset's collision is made and checked with the asset.
+            if (!instance.library && (mesh.collision == AssemblyCollision::Ucx || mesh.collision == AssemblyCollision::Convex))
                 for (const auto& hull : mesh.hulls)
-                    if (hull.size() < 4)
+                    if (hullIsFlat(hull))
                         c.add(name + " has a collision piece that is not closed.", name, instance.id);
         }
         if (c.total)
