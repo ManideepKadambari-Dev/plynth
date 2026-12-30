@@ -25,6 +25,10 @@ struct FLinkBatch
 	bool bReleased = false; // finished meshes were saved and unloaded after it, because memory was low
 };
 
+// Frees the saved assets of some packages that nothing uses, and leaves the others as they are. Asking the engine to unload
+// a package that is in use makes it load the full source of its meshes and textures first, which can fill the memory.
+void FreeUnusedAssets(const TArray<UPackage*>& Packages);
+
 // Returns the package path a bundle mesh is built at.
 FString LinkMeshPackagePath(const FLinkBundle& Bundle, const FLinkMesh& Mesh);
 

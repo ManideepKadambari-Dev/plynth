@@ -107,16 +107,33 @@ std::string folderText(const fs::path& folder)
     return text;
 }
 
-// The kit's piece mesh names from its layout file. Empty when the file cannot be read.
-std::vector<std::string> kitPieces(const fs::path& layoutFile)
+// The asset names of the meshes a link bundle holds. Empty when the file cannot be read.
+std::set<std::string> bundledMeshes(const fs::path& bundleFile)
+{
+    std::set<std::string> out;
+    std::ifstream in(bundleFile, std::ios::binary);
+    if (!in) return out;
+    const Json bundle = Json::parse(in, nullptr, false);
+    if (bundle.is_discarded() || !bundle.is_object() || !bundle.contains("meshes") || !bundle["meshes"].is_array()) return out;
+    for (const Json& mesh : bundle["meshes"]) {
+        if (mesh.is_object() && mesh.contains("asset") && mesh["asset"].is_string()) out.insert(mesh["asset"].get<std::string>());
+    }
+    return out;
+}
+
+// The mesh names of the kit pieces the send places, from the kit's layout file. The layout also lists the pieces whose
+// copies joined the building's own meshes; those are no meshes of the bundle and the engine must not ask for them.
+std::vector<std::string> kitPieces(const fs::path& layoutFile, const fs::path& bundleFile)
 {
     std::vector<std::string> out;
+    const std::set<std::string> bundled = bundledMeshes(bundleFile);
     std::ifstream in(layoutFile, std::ios::binary);
     if (!in) return out;
     const Json layout = Json::parse(in, nullptr, false);
     if (layout.is_discarded() || !layout.is_object() || !layout.contains("pieces") || !layout["pieces"].is_array()) return out;
     for (const Json& piece : layout["pieces"]) {
-        if (piece.is_object() && piece.contains("mesh") && piece["mesh"].is_string() && isAssetName(piece["mesh"].get<std::string>())) {
+        if (piece.is_object() && piece.contains("mesh") && piece["mesh"].is_string() && isAssetName(piece["mesh"].get<std::string>()) &&
+            bundled.count(piece["mesh"].get<std::string>()) != 0) {
             out.push_back(piece["mesh"].get<std::string>());
         }
     }
@@ -226,7 +243,7 @@ Json meshList(const ExportReport& exported, const fs::path&, bool parts, std::se
         // are not the building's own meshes.
         std::set<std::string> apart;
         if (exported.kit.written && exported.kit.bundle) {
-            for (const std::string& piece : kitPieces(exported.kit.layoutFile)) apart.insert(lowered(piece));
+            for (const std::string& piece : kitPieces(exported.kit.layoutFile, exported.linkBundleFile)) apart.insert(lowered(piece));
         }
         // The far version is no part of the building either: the far step takes it from the bundle by its own entry of the job.
         if (exported.budget.farOutput) apart.insert(lowered(farMeshName(*exported.budget.farOutput)));
@@ -331,7 +348,7 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
     if (exported.kit.written) {
         kit = Json{{"content_path", std::string(kUnrealKitContentPath)}};
         // The pieces are meshes of the link bundle.
-        kit["pieces"] = kitPieces(exported.kit.layoutFile);
+        kit["pieces"] = kitPieces(exported.kit.layoutFile, exported.linkBundleFile);
         kit["bundle"] = true;
     }
     job["kit"] = std::move(kit);

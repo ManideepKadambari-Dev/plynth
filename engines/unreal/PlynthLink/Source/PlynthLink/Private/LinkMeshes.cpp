@@ -594,6 +594,34 @@ FString LinkMeshPackagePath(const FLinkBundle& Bundle, const FLinkMesh& Mesh)
 	return Folder.IsEmpty() ? Root + TEXT("/") + Mesh.Asset : Root + TEXT("/") + Folder + TEXT("/") + Mesh.Asset;
 }
 
+void FreeUnusedAssets(const TArray<UPackage*>& Packages)
+{
+	// A saved asset is kept alive by its standalone flag; without it, collecting garbage frees what nothing uses.
+	TArray<TWeakObjectPtr<UObject>> Assets;
+	for (UPackage* Package : Packages)
+	{
+		TArray<UObject*> Inside;
+		GetObjectsWithOuter(Package, Inside, false);
+		for (UObject* Object : Inside)
+		{
+			if (Object->HasAnyFlags(RF_Standalone))
+			{
+				Object->ClearFlags(RF_Standalone);
+				Assets.Add(Object);
+			}
+		}
+	}
+	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+	// An asset something still uses gets its flag back, or its next save would lose it.
+	for (const TWeakObjectPtr<UObject>& Weak : Assets)
+	{
+		if (UObject* Object = Weak.Get())
+		{
+			Object->SetFlags(RF_Standalone);
+		}
+	}
+}
+
 void BuildLinkMeshes(const FLinkBundle& Bundle, const TSet<FString>& Wanted, TArray<FLinkMeshResult>& Results, FLinkSteps& Steps,
 					 TArray<FLinkBatch>& Batches)
 {
@@ -620,37 +648,13 @@ void BuildLinkMeshes(const FLinkBundle& Bundle, const TSet<FString>& Wanted, TAr
 		if (!Packages.IsEmpty())
 		{
 			UEditorLoadingAndSavingUtils::SavePackages(Packages, true);
-			// A saved asset is kept alive by its standalone flag; without it, collecting garbage frees its data.
-			for (UPackage* Package : Packages)
-			{
-				TArray<UObject*> Inside;
-				GetObjectsWithOuter(Package, Inside, false);
-				for (UObject* Object : Inside)
-				{
-					Object->ClearFlags(RF_Standalone);
-				}
-			}
-			FText Problem;
-			UPackageTools::UnloadPackages(Packages, Problem);
-			// An asset something still uses stays loaded. It gets its flag back, or its next save would lose it.
-			for (const FString& Name : Unsaved)
-			{
-				if (UPackage* Package = FindPackage(nullptr, *Name))
-				{
-					TArray<UObject*> Inside;
-					GetObjectsWithOuter(Package, Inside, false);
-					for (UObject* Object : Inside)
-					{
-						if (Object->IsAsset())
-						{
-							Object->SetFlags(RF_Standalone);
-						}
-					}
-				}
-			}
+			FreeUnusedAssets(Packages);
+		}
+		else
+		{
+			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 		}
 		Unsaved.Reset();
-		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 	};
 
 	// Builds what is waiting, notes its memory, then saves and unloads it, so the editor stays as small as one batch.

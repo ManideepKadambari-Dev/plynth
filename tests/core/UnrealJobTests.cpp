@@ -37,9 +37,10 @@ struct JobFixture {
         projectFolder = tmp.path() / "My Flat";
         work = linkFolder(projectFolder, kUnrealLinkId);
         out = work / "out";
-        writeFile(out / "My_Flat_link.json", R"({"building": "My_Flat", "meshes": [{"asset": "SM_My_Flat"}]})");
+        writeFile(out / "My_Flat_link.json", R"({"building": "My_Flat", "meshes": [{"asset": "SM_My_Flat"}, {"asset": "SM_Kit_Wall_50x300x20_3f9a07"}]})");
         writeFile(out / "My_Flat_Kit_layout.json",
-                  R"({"pieces": [{"id": "Wall_50x300x20_3f9a07", "mesh": "SM_Kit_Wall_50x300x20_3f9a07"}]})");
+                  R"({"pieces": [{"id": "Wall_50x300x20_3f9a07", "mesh": "SM_Kit_Wall_50x300x20_3f9a07"},
+                                 {"id": "Floor_50x2x50_77aa01", "mesh": "SM_Kit_Floor_50x2x50_77aa01"}]})"); // joined the floors
         writeFile(out / "My_Flat_gameplay.json", "{}");
         writeFile(out / "My_Flat_licenses.json", "{}");
         writeFile(out / "Textures" / "T_OakPlanks_BaseColor.png", "PNG");
@@ -294,6 +295,7 @@ TEST_CASE("a native job leaves the kit pieces of the bundle to the kit step", "[
     REQUIRE(job["meshes"].size() == 1);
     CHECK(job["meshes"][0]["assets"] == nlohmann::json::parse(R"([{"asset": "SM_My_Flat_f1_Slab", "translucent": false}])"));
     CHECK(job["kit"]["bundle"] == true);
+    // The floor piece of the layout is no mesh of the bundle: its copies joined the building's own floors.
     CHECK(job["kit"]["pieces"] == nlohmann::json::array({"SM_Kit_Wall_50x300x20_3f9a07"}));
 }
 

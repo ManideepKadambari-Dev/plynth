@@ -124,6 +124,17 @@ class BundleKitTests(unittest.TestCase):
             self.assertEqual(ctx.mesh_assets[piece["mesh"]], path)
         self.assertNotIn("/Game/Plynth/House/Kit/Wall/" + WALL["mesh"], self.store.assets)
 
+    # The layout keeps every piece of the kit, the ones that joined the building's own walls too. The job names the ones the
+    # send holds, and only those are asked for, also in a project that has none yet.
+    def test_a_piece_that_joined_the_building_is_not_asked_for(self):
+        ctx = self.building(WALL)
+        write_json(self.folder, "House_Kit_layout.json", layout(WALL, CORNER))
+        kit.run(ctx)
+        self.assertEqual(FakeLibrary.calls[0][0], [entry(WALL)["id"]])
+        self.assertIn(kit_shared.piece_path(KIT, WALL), self.store.assets)
+        self.assertNotIn(kit_shared.piece_path(KIT, CORNER), self.store.assets)
+        self.assertEqual(ctx.kit_piece_paths(), [kit_shared.piece_path(KIT, WALL)])
+
     def test_a_piece_that_is_already_shared_is_not_built_again(self):
         kit.run(self.building(WALL))
         FakeLibrary.calls.clear()

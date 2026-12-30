@@ -196,13 +196,7 @@ FString UPlynthLinkLibrary::ReleaseMemory(const FString& ContentFolder)
 	{
 		Names.Add(Package->GetName());
 	}
-	if (Loaded > 0)
-	{
-		// The engine gives the assets something still uses their flags back and keeps them.
-		FText Problem;
-		UPackageTools::UnloadPackages(Packages, Problem);
-	}
-	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+	FreeUnusedAssets(Packages);
 	int32 Left = 0;
 	for (const FString& Name : Names)
 	{
