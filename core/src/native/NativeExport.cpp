@@ -216,6 +216,9 @@ std::string exportStamp(const ExportRequest& request, const fs::path& glbFile, c
     for (const std::string& e : h.extras) text(e);
     for (const std::string& m : h.libraryMaterials) text(m);
     text(farProxyBudgetToJson(request.project.settings.budget.farProxy).dump());
+    number(request.project.settings.budget.textureSize.value_or(0));
+    number(request.project.settings.budget.smallItemTextureSize.value_or(0));
+    text(partTextureBudgetToJson(request.project.settings.budget.partTextures).dump());
     text(request.project.settings.qualityTarget);
     text(request.project.settings.name);
     number(request.kit);
@@ -473,6 +476,8 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     report.exporter = exporterId;
     nativeexport::State state;
     state.link = link;
+    state.write = request.settings.write;
+    state.budget = request.project.settings.budget;
     if (!link) {
         ExportGroupReview review = reviewExportGroups(request.projectFolder, request.project);
         if (!review.status.ok()) {
@@ -738,6 +743,8 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     measure.target = request.project.settings.qualityTarget;
     measure.textureFile = state.textureFile;
     measure.ormSourcePixels = state.ormSourcePixels;
+    measure.textureSources = state.textureSources;
+    measure.partKindOfMaterial = state.partKindOfMaterial;
     measure.floors = performanceFloorNames(builtPlan ? builtPlan->plan : request.project.plan);
     measure.packedOrm = state.packedOrm;
     measure.ormSavedBytes = state.ormSavedBytes;
@@ -956,6 +963,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         }
     }
     report.emptyGroups = state.emptyGroups;
+    report.formatNotes = state.notes;
     report.materialsFile = exportDir / pathFromUtf8(materialsName);
     if (state.textureCount > 0 || (state.interiors && state.interiors->rooms > 0)) report.texturesFolder = exportDir / "Textures";
     report.textureCount = state.textureCount;

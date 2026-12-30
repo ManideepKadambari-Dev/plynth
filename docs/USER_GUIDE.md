@@ -2403,7 +2403,7 @@ Change a number and it is saved with the project, and you can undo it. **Use def
 
 **What the export does to textures.** Both the plain export and the Unreal Engine link:
 
-- Make a picture smaller when a side is above its limit (with Full size nothing is made smaller), to the nearest power of two that keeps its shape. A 4096 pixel picture becomes 2048, and one that is 1000 by 600 becomes 1024 by 512. Pictures that are already small are left alone.
+- Make a picture smaller when a side is above its limit (with Full size nothing is made smaller, and every picture is copied byte for byte). The longer side becomes the limit and the other side the nearest power of two that keeps its shape: with a limit of 2048 a 4096 pixel picture becomes 2048, and one that is 4096 by 2500 becomes 2048 by 1024. A picture within the limit is copied as it is. Colours are mixed as light and normal maps stay true directions, each picture is made smaller once from your file, and the result is a PNG, so nothing is lost beyond the size.
 - Write a picture once when two materials or assets use the same one.
 
 The picture files you gave Plynth are never changed. Only the copies in `Textures` are.

@@ -5,6 +5,7 @@
 #include "plynth/core/ExportJob.h"
 #include "plynth/core/Kit.h"
 #include "plynth/core/Library.h"
+#include "plynth/core/native/NativeBudget.h"
 #include "plynth/core/native/NativeKit.h"
 #include "plynth/core/native/NativeMesh.h"
 #include "plynth/core/native/LinkBundle.h"
@@ -22,6 +23,8 @@ namespace plynth::nativeexport {
 
 struct State {
     bool link = false;                      // an engine link's output folder, not a plain export
+    bool write = true;                      // false for a run that only checks: no picture is made
+    ExportBudget budget;                    // the project's budget, for the texture size limits
     bool embedTextures = false;
     bool lods = false;
     bool packOrm = false;                   // occlusion, roughness and metallic maps of a material in one image
@@ -47,6 +50,9 @@ struct State {
     std::string projectName;
 
     // Results.
+    std::vector<std::string> notes;         // plain sentences for the report, such as a picture that could not be read
+    std::map<std::string, NativeTextureSource> textureSources; // texture hash to what a size limit found, only with a limit set
+    std::map<std::string, std::string> partKindOfMaterial; // material key to the kind of part its pictures stream as
     long long hiddenFaces = 0;              // faces nobody can see that went, for every placement
     long long hiddenTriangles = 0;          // their triangles
     std::vector<std::array<Float3, 3>> hiddenWalls; // the ones that went from walls, in the world
