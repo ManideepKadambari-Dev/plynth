@@ -7645,11 +7645,12 @@ Refusals: an ending no importer reads is `invalid_value` and names the endings. 
 
 ### assets orient
 
-Turns an asset that is already in the library, for a model that lies on its back or its side. Blender runs the cleanup again on the asset's own `asset.blend` with these quarter turns, and the new `asset.blend`, `asset.fbx`, textures and thumbnail replace the old ones. The name, categories, tags, license and source stay. The size is measured again.
+Sets which side of an asset in the library is its front and which is its top, or turns it in quarter turns, for a model that lies on its back or its side or that faces the wrong way. Nothing is specific to one asset or one project: the sides are the six sides of the model as it is stored now. Blender runs the cleanup again on the asset's own `asset.blend` with these quarter turns, and the new `asset.blend`, `asset.fbx`, textures and thumbnail replace the old ones. The name, categories, tags, license and source stay. The size is measured again.
 
 ```
 plynth assets orient chair --x 90
 plynth assets orient sofa --x 90 --z 180 --update-items --project D:\Demo\Flat
+plynth assets orient lamp --front left --top top
 ```
 
 Options:
@@ -7658,15 +7659,16 @@ Options:
 - `--x <0|90|180|270>`: turn about the X axis first. Default: 0.
 - `--y <0|90|180|270>`: turn about the Y axis second. Default: 0.
 - `--z <0|90|180|270>`: turn about the vertical axis third. Default: 0.
+- `--front <side>`, `--top <side>`: the side of the model, as it is now, that must become its front, and the side that must become its top. A side is `top`, `bottom`, `front`, `back`, `left` or `right`. The top must be at a right angle to the front, so the same side and the opposite side are refused. Plynth works out the fewest quarter turns that do it. Give both, and no `--x`, `--y` or `--z`. When the model already faces that way, nothing is changed and the answer says `"turned":false`.
 - `--update-items`: give every item of this asset in the project its new size, as one undo step. Without it, placed items keep their old size until you run `item swap <id> <asset>` for each. The project is the one `--project` names (the same rule as every project command).
 
-Give at least one turn. The answer holds the asset entry, the turns that were made, `thumbnail_failed` and `items_updated`, the number of items that got a new size (0 without `--update-items`).
+Give `--front` and `--top`, or at least one turn. The model is saved again once (`asset.blend`, `asset.glb`, `asset.fbx`, thumbnail), and every project that uses the asset shows it the new way on its next build. A placed item keeps its own turn, tilt and size in its project, so one lamp can be mounted on another plane in each project. The answer holds the asset entry, the turns that were made, `turned`, `thumbnail_failed` and `items_updated`, the number of items that got a new size (0 without `--update-items`).
 
 ```json
 {"ok":true,"command":"assets orient","result":{"asset":{"id":"sofa","name":"Sofa","categories":["sofa"],"tags":[],"license":"unknown","source":{"kind":"local_file","reference":"sofa.fbx","imported_at":"2026-11-21T16:40:56Z"},"size":{"width":2.0,"depth":0.9,"height":0.85},"triangles":800,"state":"ready","problem":null,"thumbnail":{"state":"ok","file":"D:/Demo/Library/assets/items/sofa/thumb.png","error":null},"folder":"D:/Demo/Library/assets/items/sofa"},"turns":{"x":90,"y":0,"z":180},"thumbnail_failed":false,"items_updated":2}}
 ```
 
-Refusals: a turn that is not 0, 90, 180 or 270, or one that is missing, is `invalid_value` or `bad_arguments`. An unknown asset is `not_found`. No Blender is `blender_not_found`. A failed run is `blender_failed` and the asset is left as it was.
+Refusals: a turn that is not 0, 90, 180 or 270 is `invalid_value`, and so is a side that is not one of the six or a top that is not at a right angle to the front. A missing turn, a `--front` without `--top` and `--front` with a turn are `bad_arguments`. An unknown asset is `not_found`. No Blender is `blender_not_found`. A failed run is `blender_failed` and the asset is left as it was.
 
 An asset with a light (`assets set --light`) keeps it in step: the light's offset and facing turn with the model, so the bulb stays at the same place on it. A mount the import found (see `assets mount`) turns with it too.
 

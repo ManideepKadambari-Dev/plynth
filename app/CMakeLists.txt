@@ -292,6 +292,8 @@ add_executable(plynth WIN32
     src/theme/Icons.h
     src/theme/Icons.cpp
     src/widgets/Card.h
+    src/widgets/SideCube.h
+    src/widgets/SideCube.cpp
     src/widgets/Card.cpp
     src/widgets/DialogFrame.h
     src/widgets/DialogFrame.cpp

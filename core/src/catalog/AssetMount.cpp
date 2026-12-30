@@ -248,6 +248,34 @@ QuarterTurns mountTurns(MountFace face, MountKind kind)
     return best;
 }
 
+// The fewest quarter turns that make one side the front and another the top.
+std::optional<QuarterTurns> turnsForFrontAndTop(MountFace front, MountFace top)
+{
+    const Direction f = faceDirection(front);
+    const Direction t = faceDirection(top);
+    const int dot = f[0] * t[0] + f[1] * t[1] + f[2] * t[2];
+    if (dot != 0) return std::nullopt;
+    const Direction wantFront = faceDirection(MountFace::Front);
+    const Direction wantTop = faceDirection(MountFace::Top);
+    std::optional<QuarterTurns> best;
+    std::tuple<int, int> bestCost{1 << 30, 0};
+    for (int x : {0, 90, 180, 270}) {
+        for (int y : {0, 90, 180, 270}) {
+            for (int z : {0, 90, 180, 270}) {
+                const QuarterTurns turns{x, y, z};
+                const Matrix m = turnMatrix(turns);
+                if (turnBy(m, f) != wantFront || turnBy(m, t) != wantTop) continue;
+                const std::tuple<int, int> cost{int(x != 0) + int(y != 0) + int(z != 0), x + y + z};
+                if (cost < bestCost) {
+                    bestCost = cost;
+                    best = turns;
+                }
+            }
+        }
+    }
+    return best;
+}
+
 // Says whether the mount was found somewhere other than where its kind needs it.
 bool mountProposesTurn(const AssetMount& mount)
 {

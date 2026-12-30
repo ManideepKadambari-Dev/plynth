@@ -483,7 +483,7 @@ void IntegrationsPanel::showAdded(const QString& integrationId, const QString& t
     if (standUp) {
         auto* stand = new QPushButton(tr("Stand it up"), row);
         Theme::setRole(stand, Role::Secondary);
-        stand->setToolTip(tr("Turn the model a quarter about X, as Turn upright with Turn X 90 does"));
+        stand->setToolTip(tr("Turn the model a quarter about X, as the Front and top window does"));
         connect(stand, &QPushButton::clicked, this, [standUp, stand]() {
             stand->setEnabled(false);
             standUp();

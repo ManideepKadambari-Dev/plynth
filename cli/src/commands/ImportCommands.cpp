@@ -49,6 +49,8 @@ struct OrientOptions {
     int x = 0;
     int y = 0;
     int z = 0;
+    std::string front;
+    std::string top;
     bool updateItems = false;
 };
 
@@ -475,11 +477,38 @@ Answer assetsOrient(const RunContext& context, const OrientOptions& options) {
     if (refuseEmptyBlender(command, options.blender, failed)) {
         return failed;
     }
-    if (!isQuarterTurn(options.x) || !isQuarterTurn(options.y) || !isQuarterTurn(options.z)) {
-        return failure(command, fail(ErrorCode::InvalidValue, "Each turn must be 0, 90, 180 or 270 degrees."));
-    }
-    if (options.x == 0 && options.y == 0 && options.z == 0) {
-        return badArguments(command, "bad_arguments", "Give at least one of --x, --y and --z.");
+    const bool bySides = !options.front.empty() || !options.top.empty();
+    int turnX = options.x;
+    int turnY = options.y;
+    int turnZ = options.z;
+    if (bySides) {
+        if (options.front.empty() || options.top.empty()) {
+            return badArguments(command, "bad_arguments", "--front and --top go together. Give both.");
+        }
+        if (options.x != 0 || options.y != 0 || options.z != 0) {
+            return badArguments(command, "bad_arguments", "Use --front and --top, or --x, --y and --z, not both.");
+        }
+        const std::optional<MountFace> front = mountFaceFromName(options.front);
+        const std::optional<MountFace> top = mountFaceFromName(options.top);
+        if (!front || !top) {
+            return failure(command, fail(ErrorCode::InvalidValue,
+                                         "A side is top, bottom, front, back, left or right, as the model is now."));
+        }
+        const std::optional<QuarterTurns> found = turnsForFrontAndTop(*front, *top);
+        if (!found) {
+            return failure(command, fail(ErrorCode::InvalidValue,
+                                         "The top must be at a right angle to the front. Pick two different sides that are not opposite."));
+        }
+        turnX = (*found)[0];
+        turnY = (*found)[1];
+        turnZ = (*found)[2];
+    } else {
+        if (!isQuarterTurn(options.x) || !isQuarterTurn(options.y) || !isQuarterTurn(options.z)) {
+            return failure(command, fail(ErrorCode::InvalidValue, "Each turn must be 0, 90, 180 or 270 degrees."));
+        }
+        if (options.x == 0 && options.y == 0 && options.z == 0) {
+            return badArguments(command, "bad_arguments", "Give --front and --top, or at least one of --x, --y and --z.");
+        }
     }
     OpenedCatalog opened;
     if (!openCatalog(command, context, options.library, opened, failed)) {
@@ -488,12 +517,20 @@ Answer assetsOrient(const RunContext& context, const OrientOptions& options) {
     if (!opened.catalog->asset(options.id)) {
         return failure(command, fail(ErrorCode::NotFound, "There is no asset " + options.id + "."));
     }
+    if (turnX == 0 && turnY == 0 && turnZ == 0) {
+        Json same = Json::object();
+        const auto current = opened.catalog->asset(options.id);
+        same["asset"] = current ? assetEntry(*current) : Json(nullptr);
+        same["turned"] = false;
+        same["items_updated"] = 0;
+        return success(command, std::move(same));
+    }
     ImportContext importContext;
     if (!makeImportContext(command, context, opened, options.blender, importContext, failed)) {
         return failed;
     }
-    const ImportOutcome outcome = reorientAsset(*opened.catalog, importContext, options.id, options.x, options.y,
-                                                options.z, {}, stopToken(context));
+    const ImportOutcome outcome = reorientAsset(*opened.catalog, importContext, options.id, turnX, turnY,
+                                                turnZ, {}, stopToken(context));
     if (!outcome.status.ok()) {
         return failure(command, outcome.status);
     }
@@ -501,10 +538,11 @@ Answer assetsOrient(const RunContext& context, const OrientOptions& options) {
     Json result = Json::object();
     result["asset"] = record ? assetEntry(*record) : Json(nullptr);
     Json turns = Json::object();
-    turns["x"] = options.x;
-    turns["y"] = options.y;
-    turns["z"] = options.z;
+    turns["x"] = turnX;
+    turns["y"] = turnY;
+    turns["z"] = turnZ;
     result["turns"] = std::move(turns);
+    result["turned"] = true;
     result["thumbnail_failed"] = outcome.thumbnailFailed;
     std::size_t updated = 0;
     if (options.updateItems && record) {
@@ -740,7 +778,7 @@ std::vector<CommandSpec> importCommands() {
 
     CommandSpec orient;
     orient.words = {"assets", "orient"};
-    orient.description = "Turn an asset upright with quarter turns, and optionally update its placed items.";
+    orient.description = "Set which side of an asset is its front and top, or turn it in quarter turns, and optionally update its placed items.";
     orient.setup = [](CLI::App& sub) -> Handler {
         auto options = std::make_shared<OrientOptions>();
         addLibraryOption(sub, options->library);
@@ -751,6 +789,12 @@ std::vector<CommandSpec> importCommands() {
         sub.add_option("--y", options->y, "Turn about the Y axis second. Default: 0.")->type_name("0|90|180|270");
         sub.add_option("--z", options->z, "Turn about the vertical axis third. Default: 0.")
             ->type_name("0|90|180|270");
+        sub.add_option("--front", options->front,
+                       "The side of the model, as it is now, that must become its front.")
+            ->type_name("top|bottom|front|back|left|right");
+        sub.add_option("--top", options->top,
+                       "The side of the model, as it is now, that must become its top. At a right angle to --front.")
+            ->type_name("top|bottom|front|back|left|right");
         sub.add_flag("--update-items", options->updateItems,
                      "Give the items of this asset in the project their new size, as one undo step.");
         addProjectOption(sub, options->project);
