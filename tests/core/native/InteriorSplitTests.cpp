@@ -1,4 +1,5 @@
 #include "NativeTestScene.h"
+#include "../SchemaSupport.h"
 
 #include "native/steps/MeshCut.h"
 #include "native/steps/Zones.h"
@@ -277,8 +278,8 @@ TEST_CASE("the outside only version is one mesh of the outside faces with a back
     CHECK(std::find(slots.begin(), slots.end(), "Window_Back") != slots.end());
     CHECK(std::find(slots.begin(), slots.end(), "Wall_Inside") == slots.end());
     CHECK(std::find(slots.begin(), slots.end(), "Chair") == slots.end());
-    std::ifstream in(report.exteriorData, std::ios::binary);
-    const nlohmann::json data = nlohmann::json::parse(in);
+    // Read and closed at once: a file still open here could not be replaced by the next export.
+    const nlohmann::json data = nlohmann::json::parse(readTextFile(report.exteriorData));
     CHECK(data.at("format") == "plynth-export-exterior");
     CHECK(data.at("back_planes") == 1);
     CHECK(data.at("file") == "Room_Exterior.glb");
