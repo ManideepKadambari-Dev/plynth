@@ -386,6 +386,8 @@ Answer sendOrSync(const EngineLink& link, const RunContext& context, const LinkA
         if (check.status == "fail") {
             answer.warnings.push_back({"check_failed", "The check '" + check.id + "' failed in " +
                                                            std::string(link.name()) + ": " + check.message});
+        } else if (check.id == "materials_compile" && check.status == "warning") {
+            answer.warnings.push_back({"materials_broken", check.message});
         }
     }
     // The send exported the building first; its report holds the budget measure.

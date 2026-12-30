@@ -8,7 +8,7 @@ sys.path.insert(0, HERE)
 
 import fake_engine  # noqa: E402
 from fake_engine import StaticMesh, Store, context, engine, temp_folder, write_json  # noqa: E402
-from plynth_unreal import assembly, jobfile, library_manifest, link_bundle  # noqa: E402
+from plynth_unreal import assembly, jobfile, library_manifest, link, link_bundle, result  # noqa: E402
 from plynth_unreal import openings_near as near  # noqa: E402
 from plynth_unreal.errors import LinkError  # noqa: E402
 from plynth_unreal.steps import library_meshes  # noqa: E402
@@ -19,6 +19,35 @@ from plynth_unreal.steps import meshes  # noqa: E402
 UNREAL = fake_engine.UNREAL
 MESHES = "/Game/Plynth/House/Meshes"
 LIBRARY = "/Game/Plynth/Library/Assets/Oak"
+
+
+# The end of a send: what Unreal cannot compile is named, since the send itself worked and nothing else would say it.
+class BrokenMaterialTests(unittest.TestCase):
+    def report(self, *lines):
+        library = type("Library", (), {"broken_materials": staticmethod(lambda folder: list(lines))})
+        old = link_bundle.plugin_library
+        link_bundle.plugin_library = lambda: library
+        try:
+            found = result.Result("link-1")
+            link.check_materials(None, found)
+        finally:
+            link_bundle.plugin_library = old
+        return found.checks
+
+    def test_nothing_is_said_when_every_material_compiles(self):
+        self.assertEqual(self.report(), [])
+
+    def test_broken_materials_are_named_with_the_first_error(self):
+        checks = self.report("MI_Floor\tNot enough components", "MI_Wall\tNot enough components")
+        self.assertEqual([(c["id"], c["status"]) for c in checks], [("materials_compile", "warning")])
+        self.assertEqual(checks[0]["message"], "2 materials do not compile in Unreal and show as a grey checkerboard: MI_Floor, "
+                         "MI_Wall. Unreal says: Not enough components")
+
+    def test_one_broken_material_and_a_long_list(self):
+        self.assertTrue(self.report("MI_Wall\tBad node")[0]["message"].startswith(
+            "1 material does not compile in Unreal and shows as a grey checkerboard: MI_Wall. "))
+        many = self.report(*["MI_%d\tBad node" % number for number in range(8)])
+        self.assertIn("MI_4 and 3 more. Unreal says: Bad node", many[0]["message"])
 
 
 # Returns a mesh entry of a bundle.

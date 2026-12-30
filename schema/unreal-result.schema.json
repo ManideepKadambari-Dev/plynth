@@ -106,14 +106,14 @@
       }
     },
     "checks": {
-      "description": "Empty unless the job asked for checks.",
+      "description": "Empty unless the job asked for checks or Unreal cannot compile some of the materials (materials_compile).",
       "type": "array",
       "items": {
         "type": "object",
         "required": ["id", "status", "message"],
         "additionalProperties": false,
         "properties": {
-          "id": { "enum": ["scale", "normals", "collision", "textures", "material_slots", "actors", "user_slots", "parents", "nanite", "placements", "openings", "lighting", "master", "library", "material_textures", "parts", "spot_lights", "strip_lights", "shader_budget", "blueprint", "looks", "exterior", "interior", "pieces", "night", "hlod", "far_ranges", "packed", "slot_materials"] },
+          "id": { "enum": ["scale", "normals", "collision", "textures", "material_slots", "actors", "user_slots", "parents", "nanite", "placements", "openings", "lighting", "master", "library", "material_textures", "parts", "spot_lights", "strip_lights", "shader_budget", "blueprint", "looks", "exterior", "interior", "pieces", "night", "hlod", "far_ranges", "packed", "slot_materials", "materials_compile"] },
           "status": { "enum": ["pass", "warning", "fail"] },
           "message": { "type": "string" }
         }

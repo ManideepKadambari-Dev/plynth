@@ -3,6 +3,7 @@
 #include "DataValidationSettings.h"
 #include "MaterialEditingLibrary.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "MaterialShared.h"
 #include "Dom/JsonObject.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture.h"
@@ -235,6 +236,27 @@ bool UPlynthLinkLibrary::SaveAndFree(const TArray<FString>& PackagePaths)
 		FreeUnusedAssets(Packages);
 	}
 	return bSaved;
+}
+
+TArray<FString> UPlynthLinkLibrary::BrokenMaterials(const FString& ContentFolder)
+{
+	const FString Root = ContentFolder.EndsWith(TEXT("/")) ? ContentFolder : ContentFolder + TEXT("/");
+	TArray<FString> Broken;
+	for (TObjectIterator<UMaterialInterface> It; It; ++It)
+	{
+		UMaterialInterface* Material = *It;
+		if (!Material->IsAsset() || !Material->GetPathName().StartsWith(Root))
+		{
+			continue;
+		}
+		const FMaterialResource* Resource = Material->GetMaterialResource(GMaxRHIShaderPlatform);
+		if (Resource && !Resource->GetCompileErrors().IsEmpty())
+		{
+			Broken.Add(Material->GetName() + TEXT("\t") + Resource->GetCompileErrors()[0].Replace(TEXT("\n"), TEXT(" ")));
+		}
+	}
+	Broken.Sort();
+	return Broken;
 }
 
 FString UPlynthLinkLibrary::ReleaseMemory(const FString& ContentFolder)

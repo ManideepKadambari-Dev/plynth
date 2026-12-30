@@ -1205,6 +1205,9 @@ void UnrealLinkSection::addLastSend()
             if (check.status == "pass")
                 ++pass;
         addRow(grid, tr("Unreal checks"), tr("%1 of %2 passed").arg(pass).arg(r.checks.size()), false);
+        for (const plynth::EngineCheckResult& check : r.checks)
+            if (check.status != "pass" && check.status != "skipped" && !check.message.empty())
+                addRow(grid, tr("Unreal warns"), fromCore(check.message), false);
     }
     if (!r.notes.empty()) {
         QStringList notes;
