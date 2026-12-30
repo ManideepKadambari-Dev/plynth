@@ -183,9 +183,12 @@ TEST_CASE("a stop ends a request, also while it waits for data", "[update][http]
         fromThread.request_stop();
     });
     std::string body;
+    const auto asked = std::chrono::steady_clock::now();
     const HttpResult second = get(server, "/stall", body, 1000000, fromThread.get_token());
+    const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - asked).count();
     letGo();
     stopper.join();
+    INFO(second.status.message << " After " << seconds << " s and " << body.size() << " bytes, stop asked: " << fromThread.stop_requested());
     CHECK(second.status.code == ErrorCode::Cancelled);
 
     std::stop_source before;
