@@ -610,8 +610,8 @@ def added_texture(path, role, asset_folder, output, used):
 # (issue 342). The exporter folds the opacity into the base colour picture, calls every such material blended and
 # cannot carry the maps of the extra channels as the library keeps them, so an engine got leaves that were faded
 # instead of cut out, glass without its opacity and no specular, transmission, sheen or coat at all. Each material
-# the library has a look for gets its alpha mode by alpha_of, both sides for glass, a cut-out and a material whose
-# model file says so, and plynth_textures: the pictures of its glTF slots, then the opacity map and the extra maps as
+# the library has a look for gets its alpha mode by alpha_of (glass without an opacity map is faded too, by its
+# transmission), both sides for glass, a cut-out and a material whose model file says so, and plynth_textures: the pictures of its glTF slots, then the opacity map and the extra maps as
 # the library keeps them, by role. Plynth reads plynth_textures in place of the slots. Returns the entries added.
 def stamp_materials(document, looks, by_image, asset_folder, output):
     used = set(image["uri"].lower() for image in document.get("images", []) if "uri" in image)
@@ -634,6 +634,10 @@ def stamp_materials(document, looks, by_image, asset_folder, output):
                 material["alphaCutoff"] = cutoff
             if mode == "MASK" or (look["glass"] and mode == "BLEND"):
                 material["doubleSided"] = True
+        elif look["glass"]:
+            material["alphaMode"] = "BLEND"
+            material.pop("alphaCutoff", None)
+            material["doubleSided"] = True
         if look["two_sided"]:
             material["doubleSided"] = True
         for role in ADDED_ROLES:
