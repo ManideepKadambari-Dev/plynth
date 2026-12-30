@@ -410,6 +410,8 @@ Json materialOutput(const Json& params, const std::string& mode)
     return out;
 }
 
+}
+
 // The command line arguments as UTF-8, read from the wide command line so non ASCII paths survive.
 std::vector<std::string> commandLineArguments()
 {

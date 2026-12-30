@@ -1441,6 +1441,8 @@ TEST_CASE("link unreal plugin shows the open project's plugin and install puts i
     const auto none = flat.link({"plugin"});
     CHECK(none.exitCode == kExitFailed);
     CHECK(errorCode(none) == "not_found");
+}
+
 TEST_CASE("the link sends the gameplay data file with gameplay on", "[cli][link][gameplay]") {
     LinkSample flat("link-gameplay-native", 7051);
     flat.openEditor("Game");

@@ -496,7 +496,7 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
         return finish();
     }
     report.target = chosen->target;
-    if (!removing && request.engine == BuildEngine::Native) {
+    if (!removing) {
         if (const Status ready = link->checkEditor(*chosen, stop); !ready.ok()) {
             report.status = ready;
             return finish();
