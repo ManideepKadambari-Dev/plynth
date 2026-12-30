@@ -4243,7 +4243,7 @@ void PropertiesPanel::buildItemPage()
 
     InspectorSection* genSection = nullptr;
     QGridLayout* genRows = openSection(grid, tr("Generator"), false, &genSection);
-    genSection->setToolTip(tr("The parameters of the generator this item runs"));
+    genSection->setToolTip(tr("The parameters of this item's generator. A build leaves generator items out"));
     genGroup_ = new QWidget(genRows->parentWidget());
     genGroup_->setToolTip(genSection->toolTip());
     auto* genColumn = new QVBoxLayout(genGroup_);

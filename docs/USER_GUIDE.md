@@ -1,6 +1,6 @@
 # User guide
 
-This covers what Plynth does today: the home screen, opening a project, showing its plan image, setting the scale, drawing walls (straight and curved, with rounded corners), placing doors, windows and other openings, setting heights, adding floors, stairs and roofs, finding walls and openings in the image automatically, making rooms, placing furniture from the library, undo and redo, saving, building the building in Blender and looking at it in 3D, the setup check, the library, the assets catalog and the materials catalog, putting materials on walls, rooms and the whole project, working next to the command line, the built-in terminal, generators, and the help pages.
+This covers what Plynth does today: the home screen, opening a project, showing its plan image, setting the scale, drawing walls (straight and curved, with rounded corners), placing doors, windows and other openings, setting heights, adding floors, stairs and roofs, finding walls and openings in the image automatically, making rooms, placing furniture from the library, undo and redo, saving, building the building and looking at it in 3D, the setup check, the library, the assets catalog and the materials catalog, putting materials on walls, rooms and the whole project, working next to the command line, the built-in terminal, generators, and the help pages.
 
 New here? Start with [Getting started](GETTING_STARTED.md). For keys see [Keyboard shortcuts](SHORTCUTS.md). For scripts see the [Command line guide](CLI_GUIDE.md). For Blender, the library folder and the first run see [Setting up Plynth](SETUP.md).
 
@@ -182,7 +182,7 @@ Wherever this guide says "the inspector", it means this panel. The old Propertie
 The **bottom panel** sits under the plan and has two tabs:
 
 - **Problems**: **Check build** (off until a build exists), the problems of the last build or check, and the last build's summary, files and steps. See "Build problems".
-- **Build log**: what Blender wrote during the last build, with **Copy** and **Open file**.
+- **Build log**: the steps and messages of the last build, with **Copy** and **Open file**.
 
 Open it with Ctrl+Shift+B (Problems), **Build > Build log**, or the **Problems** button in the status bar. Press the same key again to hide it. Drag its top edge to make it taller. Plynth remembers whether it was open, its height and its tab. The **Problems** button in the status bar shows the number of problems.
 
@@ -540,11 +540,11 @@ If a ceiling item no longer touches its ceiling, for example after you edited th
 
 ### Resizing an item
 
-Select an item and set its **Length**, **Breadth** and **Height** in the inspector, in metres. Length runs along the item's own left to right axis (its width) and breadth from its back to its front (its depth). The asset is scaled to that size in the 3D view, the build, the FBX and glTF exports and the Unreal link, so one imported asset can have another height in each project. Click the **lock** button beside the boxes to lock the proportions: changing one side then scales the other two with it. **Reset size** puts back the size the library gives the asset, and while an item has a size of its own the inspector shows that library size below. Select several items and the same boxes and lock change all of them at once (a box shows Mixed when they differ), one Undo brings every size back. Footprints, overlap and clearance warnings, wall mounting, stacking, furnishing and the lights at a lamp's bulbs all use the size the item has. A wall item keeps its centre height and stays flush on its wall, and what stands on a resized item moves up or down with its top. The warning "Size in library differs" compares the library with the asset's own size, so a size you chose never triggers it, and **Update size** keeps your size and only takes the library's new size as what it is scaled from. From the command line use `plynth item set`.
+Select an item and set its **Length**, **Breadth** and **Height** in the inspector, in metres. Length runs along the item's own left to right axis (its width) and breadth from its back to its front (its depth). The asset is scaled to that size in the 3D view, the build, the GLB export and the Unreal link, so one imported asset can have another height in each project. Click the **lock** button beside the boxes to lock the proportions: changing one side then scales the other two with it. **Reset size** puts back the size the library gives the asset, and while an item has a size of its own the inspector shows that library size below. Select several items and the same boxes and lock change all of them at once (a box shows Mixed when they differ), one Undo brings every size back. Footprints, overlap and clearance warnings, wall mounting, stacking, furnishing and the lights at a lamp's bulbs all use the size the item has. A wall item keeps its centre height and stays flush on its wall, and what stands on a resized item moves up or down with its top. The warning "Size in library differs" compares the library with the asset's own size, so a size you chose never triggers it, and **Update size** keeps your size and only takes the library's new size as what it is scaled from. From the command line use `plynth item set`.
 
 ### Tilting an item
 
-Besides the turn on the plan, any item can lean about its own axes. **Tilt forward** tips the top toward the item's front, **Tilt right** tips it toward its right. The boxes step by 5 degrees. A spot light can aim down at a painting, or a pendant can hang at an angle. Select an item on the plan and two small square handles appear: one behind it (tilts it forward) and one at its right side (tilts it to the right). Drag a handle and the item leans in 5 degree steps (hold Shift for any angle); the handle moves with the top of the item. A tilted item is drawn as the outline of its box seen from above, with its upright footprint dashed behind it. A tilted item turns about its middle (a ceiling item about the middle of its top). The 3D view, renders, FBX and glTF exports and the Unreal link all show the tilt, and a lamp's light turns with it. The wall view still sets the height by selecting the wall.
+Besides the turn on the plan, any item can lean about its own axes. **Tilt forward** tips the top toward the item's front, **Tilt right** tips it toward its right. The boxes step by 5 degrees. A spot light can aim down at a painting, or a pendant can hang at an angle. Select an item on the plan and two small square handles appear: one behind it (tilts it forward) and one at its right side (tilts it to the right). Drag a handle and the item leans in 5 degree steps (hold Shift for any angle); the handle moves with the top of the item. A tilted item is drawn as the outline of its box seen from above, with its upright footprint dashed behind it. A tilted item turns about its middle (a ceiling item about the middle of its top). The 3D view, renders, the GLB export and the Unreal link all show the tilt, and a lamp's light turns with it. The wall view still sets the height by selecting the wall.
 
 ### Lamp assets and glowing bulbs
 
@@ -837,7 +837,7 @@ Select a canopy to see the **Canopy** group in the inspector:
 
 ### Posts
 
-Items from a generator, such as columns, that stand within 0.3 m of the outline hold the canopy up. So do walls and decks there. Place posts as you place any other item.
+Columns that stand within 0.3 m of the outline hold the canopy up. So do walls and decks there. Place them with the **Column** tool (key **U**), see "Columns and open sides". A generator item holds nothing up, because generators are not built.
 
 ### Canopy problems
 
@@ -847,7 +847,7 @@ The Canopy group and the Build problems window list these:
 |---|---|
 | Outline not valid | The outline crosses itself, or nothing of it lies outside the building and under the roof. The canopy is left out. Redraw it. |
 | Roof type fell back | The roof type is unknown or does not fit the outline. The build used another type and says which. |
-| No support | No post, wall or deck lies within 0.3 m of the outline. The canopy is built anyway, hanging free. Add posts if it should not. |
+| No support | No column, wall or deck lies within 0.3 m of the outline. The canopy is built anyway, hanging free. Add columns if it should not. |
 
 ### Overhanging upper floors
 
@@ -919,7 +919,7 @@ Two pickers in the Railing group put catalog assets into the railing. Each lists
 
 Pick None to go back to the style's own parts. Each pick is one undo step. If an asset is later removed from the library, the picker still shows its name and says it is not in the catalog.
 
-Columns are not railings. They are generators. The sample generators include round, square and tapered columns. Place one like furniture, then change its height and size in the inspector.
+Columns are not railings. Place them with the **Column** tool (key **U**), see "Columns and open sides".
 
 ## Pergolas
 
@@ -1115,7 +1115,7 @@ A flat is a named group of rooms on one floor behind one front door, for an apar
 
 The front door should open onto a corridor, a room of type **Hall** that is not part of the flat, and the corridor should reach a stair (it, or a hall joined to it by an opening, comes within half a metre of a stair). When it does not, the flat shows an amber note under its name, and the floor's **Check** line says the same. The notes are warnings and never stop a build.
 
-Deleting a room or a door takes it out of its flat, and the flat stays. With a grouped export, each flat is its own FBX named **Flat** and its name: the floors and ceilings of its rooms, the furniture in them and the front door. Walls stay in the walls group.
+Deleting a room or a door takes it out of its flat, and the flat stays. With a grouped export, each flat is its own GLB named **Flat** and its name: the floors and ceilings of its rooms, the furniture in them and the front door. Walls stay in the walls group.
 
 ## Dormers
 
@@ -1217,7 +1217,7 @@ Select a shell to see the **Shell** group in the inspector:
 
 The foot can be any shape you can see all of from its middle: a circle, an oval or a square. The group lists what is wrong in plain words. A door that reaches above the surface where it is cut, two openings that overlap, or a shell thicker than half its height are the usual ones; the opening in question is left out of the build until it fits.
 
-A shell is a unique piece: it is not cut into the modular kit, it goes to the 3D view, the FBX and glTF exports and the Unreal assembly as its own mesh, with collision that leaves the doorways open. On the command line it is `plynth shell add`, `set`, `remove`, `list` and `types`.
+A shell is a unique piece: it is not cut into the modular kit, it goes to the 3D view, the GLB export and Unreal as its own mesh, with collision that leaves the doorways open. On the command line it is `plynth shell add`, `set`, `remove`, `list` and `types`.
 
 ## Floors below ground and ramps
 
@@ -1240,7 +1240,7 @@ A cladding zone covers part of one face of a wall with its own material: wood ba
 
 Select a wall and press **Right side** or **Left side** in its **Cladding** group. Plynth adds a zone over the widest free stretch of that face. Select the zone to change its **Start** and **End** along the wall, its **Bottom** and **Top** heights, its **Depth** (from 5 mm to 0.2 m) and its **Material**. A zone that lies wholly off the wall face is left out of the build, and a zone that reaches past the ends or the top of the wall is cut to fit. Removing a wall removes its zones, and splitting a wall splits them.
 
-Louvers and fins are not cladding. They are generators: place louvers in front of a wall like furniture, then change the fins in the inspector.
+Louvers and fins are not cladding. Stand a slat screen in front of the wall with the **Slat screen** tool (key **J**), then set the slats in the inspector. See "Slat screens".
 
 ### Opening fills
 
@@ -1268,7 +1268,7 @@ A decal is a stain, crack, leak or patch of dirt laid flat on a wall, a floor or
 
 Select a wall and open **Decals**. Choose a decal and press **Add on the right face** or **Add on the left face** to lay it at the middle of the wall. Select a room to lay one on its floor or ceiling instead. Choose a laid decal under **Edit** to move it along the wall, change its height, width, length and turn, or remove it. Decals show on the plan as small strips on the wall face and in the wall view as dashed boxes.
 
-**Place by rule on this floor** lays decals where they belong with the decal chosen above: under each outside window (`under_sills`), along the foot of the outside walls (`near_ground`) or here and there on the outside walls (`random_stains`). It is one undo step, and the same plan gives the same result. A decal is built as a flat picture 3 mm off its surface and travels through the FBX, the glTF and the Unreal materials with its opacity. A decal whose wall is gone is left out with a warning, and so is one whose picture is not in the library. Decal pictures stay sharp up close: the sample decals are drawn at 2048 pixels on the longer side, the texture size settings of the game budget never shrink a decal picture, and in Unreal decal textures are imported with no LOD bias and no size limit. A decal you import yourself should be 2048 pixels or more on its longer side to stay sharp at one metre. A decal can be swapped for a 3D asset like any part. In `plynth`, the commands are `decal catalog`, `decal rules`, `decal place` and `decal add`.
+**Place by rule on this floor** lays decals where they belong with the decal chosen above: under each outside window (`under_sills`), along the foot of the outside walls (`near_ground`) or here and there on the outside walls (`random_stains`). It is one undo step, and the same plan gives the same result. A decal is built as a flat picture 3 mm off its surface and travels through the GLB and the Unreal materials with its opacity. A decal whose wall is gone is left out with a warning, and so is one whose picture is not in the library. Decal pictures stay sharp up close: the sample decals are drawn at 2048 pixels on the longer side, the texture size settings of the game budget never shrink a decal picture, and in Unreal decal textures are imported with no LOD bias and no size limit. A decal you import yourself should be 2048 pixels or more on its longer side to stay sharp at one metre. A decal can be swapped for a 3D asset like any part. In `plynth`, the commands are `decal catalog`, `decal rules`, `decal place` and `decal add`.
 
 ## Leaning and battered walls
 
@@ -1408,7 +1408,7 @@ If Plynth was closed unexpectedly, the next time you open that project it asks: 
 
 ## Building
 
-Building turns the plan into a real 3D building. Plynth raises the walls, cuts every opening, fits the doors and windows, lays floors and ceilings and places your furniture. You never see Blender's window.
+Building turns the plan into a real 3D building. Plynth raises the walls, cuts every opening, fits the doors and windows, lays floors and ceilings and places your furniture. It all happens inside the program, with no Blender.
 
 **To build**, press the **Build** button at the right of the top bar, press Ctrl+B, or use **Build > Build**. The project has to be saved first. If it never was, Plynth asks "The project has to be saved before it can be built. Save it now?" The build uses what is in the window, saved or not, so you do not need to save after every edit.
 
@@ -1477,7 +1477,7 @@ Press **2**, click **3D** in the top bar, or use **View > 3D view** to look at t
 
 The background is the theme's ground color, the same as behind the plan, and the scene has a soft light from above so walls and furniture have shading and shadows.
 
-**Roofs and floors.** Two items in the View menu change what the 3D view shows. They need the files in the `preview` folder, so build again once if the project was built before roofs and stairs existed.
+**Roofs and floors.** Two items in the View menu change what the 3D view shows. They work on the last build.
 
 - **View > Show roofs in 3D** (on by default). Turn it off to see the rooms under the roofs.
 - **View > Cut 3D at the shown floor** (off by default). Turn it on to see the floors up to the shown one, without the shown floor's roof and without the floors above. Show the ground floor and turn it on to look at that floor from above, stair included. It works together with the eye buttons on the floor tabs: a floor hidden with its eye stays hidden.
@@ -1488,7 +1488,7 @@ Before the first build the 3D view says "Build the plan to see it in 3D. (Ctrl+B
 
 ### Large buildings in the 3D view
 
-A native build (see "Build engine") is drawn from `build\building.glb`. A big building such as a tower or a street of copies stays light, and nothing in the exported files is made smaller by it:
+The 3D view draws the last build from `build\building.glb`. A big building such as a tower or a street of copies stays light, and nothing in the exported files is made smaller by it:
 
 - **Shared meshes are drawn once.** Ten identical chairs, or every window of one kind, are one mesh drawn ten times.
 - **Interiors load when you need them.** You see the outside of the building first. The inside of a floor loads when the camera goes into that floor, or when you cut the view to it with **View > Cut 3D at the shown floor**.
@@ -1509,7 +1509,7 @@ The 3D view, the build and the renders share one sun and one sky light, saved wi
 
 The model uses the day of the equinox, so the same settings always give the same light. In Time of day mode, a time when the sun is below the horizon is refused, and the group says so. In Direction mode the elevation is at least 2 degrees.
 
-The 3D view follows the settings at once. The build puts the same sun and sky into `building.blend`, and renders use them. The same settings are available from the command line with `plynth lighting`.
+The 3D view follows the settings at once. The build puts the same sun and sky into `building.glb`, and renders use them. The same settings are available from the command line with `plynth lighting`.
 
 ## Check build
 
@@ -1845,7 +1845,7 @@ Every material in the library has the same images, whatever it came from:
 | Opacity | only when see-through | How solid. Plain data, grey. |
 | Occlusion | only when the source had one | Soft shadow in creases. Plain data, grey. |
 
-Color data is shown as your eyes expect it. Plain data is numbers that only mean something to the lighting, so Plynth never changes the brightness of those images. A material that had only a number for roughness or metal, such as roughness 0.6, gets a tiny 4 pixel image with that value. Metal and see-through are always images. That is on purpose: the FBX file cannot carry them as numbers into the 3D view, and game engines are more dependable with images.
+Color data is shown as your eyes expect it. Plain data is numbers that only mean something to the lighting, so Plynth never changes the brightness of those images. A material that had only a number for roughness or metal, such as roughness 0.6, gets a tiny 4 pixel image with that value. Metal and see-through are always images. That is on purpose: the preview file cannot carry them as numbers, and game engines are more dependable with images.
 
 ### Tile size
 
@@ -2197,7 +2197,7 @@ Some people like to keep the export on a second screen. Choose **View > Export i
 
 ## Exporting
 
-Exporting turns the last build into plain GLB files that any 3D tool can open, with their materials and textures. Nothing in them is tied to one program. A single project writes one file. A grouped project writes one file for each group (see "Grouped export"). It does not build. It takes `build\building.blend` as it is, hand edits included, so build first.
+Exporting turns the last build into plain GLB files that any 3D tool can open, with their materials and textures. Nothing in them is tied to one program. A single project writes one file. A grouped project writes one file for each group (see "Grouped export"). It does not build. It takes `build\building.glb` as it is, so build first.
 
 **To export**, open the Export page with **Export** in the top bar or **View > Export page** (Ctrl+Shift+X) and press **Export**, or press Ctrl+E, or use **Build > Export**. First the quality checks run (see "The quality gate"). If none failed, the files are written. If the project has not been built, the page says "Build the project first." and has a **Build** button.
 
@@ -2228,9 +2228,9 @@ The **File format** menu on the Export page picks the file the plain export writ
 
 FBX export was removed in 0.7.0. GLB is the one file format for the plain export, and it keeps roughness and metallic as they are. An old project that had FBX saved shows GLB. A script that asks for `--format fbx` is told that FBX export was removed. Unreal gets its building through the Plynth Link plugin, not through a file you import by hand. See "The Plynth Link plugin".
 
-Both formats get the same shaping, names and quality checks. The file's name takes the format's ending, for example `My_Flat_2.glb`.
+The file is named after the project, for example `My_Flat_2.glb`.
 
-**Distance versions (LODs).** The **Distance versions** box on the same page is ticked by default. With it, each mesh that is worth it also carries a version with about half and one with about a quarter of its triangles, in the same file as an LOD group. Engines that do not draw with Nanite read the group and switch between the versions by distance. The full mesh is never changed, so the export without the box holds exactly the same full meshes. Small meshes (under 200 triangles), decals and glass panes get none, and the rim of every door and window opening, the seams and the sharp edges are held in place as far as Blender's decimate allows. In an FBX each group is an empty of the mesh's name of the type `LodGroup` with `<name>_LOD0`, `_LOD1` and `_LOD2` under it. Blender cannot write the switching distances, so the engine uses its own. A GLB holds the same objects as plain named nodes (Blender's glTF writer has no LOD extension). The export report shows how many meshes got versions and their triangles at each level. The command line reads the same choice (`plynth export --lods off`). A game engine link, such as the Unreal Engine link, does not use it.
+**Distance versions (LODs).** The **Distance versions** box on the same page is ticked by default. With it, each mesh that is worth it also carries a version with about half and one with about a quarter of its triangles, in the same file as an LOD group. Engines that do not draw with Nanite read the group and switch between the versions by distance. The full mesh is never changed, so the export without the box holds exactly the same full meshes. Small meshes (under 200 triangles), decals and glass panes get none, and the rim of every door and window opening is held in place. The file lists the simpler versions with the glTF extension `MSFT_lod`, named `<name>_lod1` and `<name>_lod2`. A viewer that does not know the extension shows the full mesh. The file has no switching distances, so the engine uses its own. The export report shows how many meshes got versions and their triangles at each level. The command line reads the same choice (`plynth export --lods off`). A game engine link, such as the Unreal Engine link, does not use it.
 
 ### The weight of an export
 
@@ -2247,7 +2247,7 @@ After an export, the **Weight** section shows what the export costs a game engin
 | Texture memory | Their size in an engine before compression. |
 | Export size | The size of every file of the export, pictures included. |
 
-The cuts change nothing you can see. Repeated placements, such as nine of the same bedside table, share one mesh, and each object keeps its own place. Slots with equal materials are joined. A picture that is one colour becomes a value in the materials file and in a GLB, and a 4 by 4 picture in an FBX. A grey picture is written with one channel, and a picture with a fully opaque alpha loses that alpha. Pictures with the same content are written once. Faces that lie exactly on top of each other, and UV or colour layers that no material reads, are removed. Glass looks the same as in the Blender build, in FBX, GLB and Unreal. Nothing here is a setting. Anything that would lose detail stays your choice, in the game budget and the quality target.
+The cuts change nothing you can see. Repeated placements, such as nine of the same bedside table, share one mesh, and each object keeps its own place. Slots with equal materials are joined. A picture that is one colour becomes a value in the materials file and in the GLB. A grey picture is written with one channel, and a picture with a fully opaque alpha loses that alpha. Pictures with the same content are written once. Faces that lie exactly on top of each other, and UV or colour layers that no material reads, are removed. Nothing here is a setting. Anything that would lose detail stays your choice, in the game budget and the quality target.
 
 The same numbers are in `export_report.json` under `weight`, and the last cuts are counted under `weight.cuts`.
 
@@ -2267,8 +2267,8 @@ When a check fails, the tab says "Export blocked: 2 checks failed." and shows **
 
 A project exports in one of two modes:
 
-- **Single FBX**: one file for the whole building. Import it once and everything is in place.
-- **Grouped FBX**: one file for each group of things, such as the walls, the floors, and the furniture of each room. See "Grouped export".
+- **Single**: one GLB for the whole building. Import it once and everything is in place.
+- **Grouped**: one GLB for each group of things, such as the walls, the floors, and the furniture of each room. See "Grouped export".
 
 You choose the mode when you make the project, and you can change it at any time. On the Export page, set **Export mode** in the **Export options** block. It is one undo step, like the grid size. Changing it does not make the build out of date, so you do not have to build again. Your group edits stay in the project when you switch back to single, and are used again when you switch to grouped.
 
@@ -2278,16 +2278,16 @@ A single project shows one line on the Export page: "Single: one file for the wh
 
 ### Grouped export
 
-A grouped export writes several FBX files instead of one. Every file uses the building's own origin, so when you bring them all into the same spot in your tool they line up with no manual placing.
+A grouped export writes several GLB files instead of one. Every file uses the building's own origin, so when you bring them all into the same spot in your tool they line up with no manual placing.
 
 **The automatic groups.** Plynth makes these for you:
 
 | Group | File ends with | What is in it |
 |---|---|---|
 | Walls | `_Walls.glb` | The walls of every floor, and the door and window parts. It also takes anything Plynth cannot place, such as an object Plynth made that no other group takes. |
-| Floors | `_Floors.fbx` | Every room's floor and ceiling, the door thresholds, and every slab, stair and roof. |
-| Furniture, one for each room | `_Furniture_Living.fbx` | The furniture of one room, named by the room type. Two rooms of one type get the room id added to the name, so their files stay apart. |
-| Furniture | `_Furniture.fbx` | Furniture that is not in any room. Only made when there is some. |
+| Floors | `_Floors.glb` | Every room's floor and ceiling, the door thresholds, and every slab, stair and roof. |
+| Furniture, one for each room | `_Furniture_Living.glb` | The furniture of one room, named by the room type. Two rooms of one type get the room id added to the name, so their files stay apart. |
+| Furniture | `_Furniture.glb` | Furniture that is not in any room. Only made when there is some. |
 
 A group with nothing in it is not written.
 
@@ -2313,13 +2313,13 @@ A refused edit shows its reason in amber under the list. Group edits are export 
 
 **What happens to edits when the plan changes.** Plynth keeps an edit as what you did (move this item to that group, merge these two groups), not as a finished list. After a new build it makes the automatic groups again and applies your edits in this order: new groups, merges, moves, renames. An edit that no longer fits, for example a move of a sofa you have since deleted, is skipped. A line in amber above the list says which one and why, for example "Group furniture_r9 is gone, so its new name was not used." Nothing else breaks.
 
-**File names.** A file is called `<Project>_<Group name>.fbx`, with anything other than letters, digits, `_` and `-` turned into `_`. A project "My Flat" with a group "Lounge props" gives `My_Flat_Lounge_props.fbx`. If two names would give the same file, the second gets `_2`.
+**File names.** A file is called `<Project>_<Group name>.glb`, with anything other than letters, digits, `_` and `-` turned into `_`. A project "My Flat" with a group "Lounge props" gives `My_Flat_Lounge_props.glb`. If two names would give the same file, the second gets `_2`.
 
 **The checks run over all the files together.** The new **Groups** check fails when an object of the building belongs to no group, so nothing is left out in silence, and warns about a group that gets no object. The FBX scale check reads every file back and compares the walls' size over all of them.
 
 ### Modular kit
 
-The modular kit is not part of the plain export. It belongs to the Unreal Engine link (see "Unreal Engine link"), which sends the kit with the building. The switch is **Send as modular kit** in the Unreal Engine section of the Export page. It is on for every project unless you turn it off. From the command line the switch is `plynth export kit on` or `off`, and it is saved under `links.unreal` in `export-options.json`. Plain export (FBX and glTF) never writes the kit files and always writes the full building. The rest of this section describes what the kit is.
+The modular kit is not part of the plain export. It belongs to the Unreal Engine link (see "Unreal Engine link"), which sends the kit with the building. The switch is **Send as modular kit** in the Unreal Engine section of the Export page. It is on for every project unless you turn it off. From the command line the switch is `plynth export kit on` or `off`, and it is saved under `links.unreal` in `export-options.json`. Plain export never writes the kit files and always writes the full building. The rest of this section describes what the kit is.
 
 Instead of one large mesh of walls, the kit gives you the few unique wall pieces the building is made of, each once, and a layout file that says where each copy goes. The kit needs the library, because the placements use the same material slot names as the building. A plan with no walls gives no kit.
 
@@ -2344,16 +2344,14 @@ Thresholds, slabs, roofs, railings and furniture are not in the kit yet.
 
 **Cut faces are not rounded.** The building's wall edges are slightly rounded (bevelled). The faces where one piece is cut from the next are left sharp, so two pieces placed side by side meet with no groove.
 
-**Each piece has its own origin.** In the kit FBX every piece sits at its own origin, so they overlap in the file. Import it with **Combine Meshes** off, and each piece becomes its own static mesh. A wall, opening or curved piece has its origin at floor level at one end of the piece, with X along it. Which end depends on the piece's shape and not on the way the wall was drawn, so always place pieces by the layout's `location` and `rotation_z_degrees`. A corner has its origin at the plan point where its walls meet. Its X runs along one of those walls.
+**Each piece has its own origin.** Every piece is a mesh of its own around its own origin, and the layout says where each copy goes. In Unreal each piece is its own static mesh. A wall, opening or curved piece has its origin at floor level at one end of the piece, with X along it. Which end depends on the piece's shape and not on the way the wall was drawn, so always place pieces by the layout's `location` and `rotation_z_degrees`. A corner has its origin at the plan point where its walls meet. Its X runs along one of those walls.
 
-**The layout file.** `<Name>_Kit_layout.json` lists the floors with their grid, every piece (`id`, `mesh`, `kind`, `length`, `height`, `thickness`, `count`, `hash`, `slots`) and every placement. A placement has the piece, its mesh, the floor, the wall or plan point it comes from, a `location`, a `rotation_z_degrees`, and its `slots` and `materials`. The coordinates are Blender's world: metres, X as the plan's x, Y as minus the plan's y, Z up from the first floor. That is the frame every exported FBX is written in. A rotation is in degrees about Z, turning anticlockwise seen from above, from 0 up to but not including 360. The shape of the file is in `schema/kit-layout.schema.json`.
+**The layout file.** `<Name>_Kit_layout.json` lists the floors with their grid, every piece (`id`, `mesh`, `kind`, `length`, `height`, `thickness`, `count`, `hash`, `slots`) and every placement. A placement has the piece, its mesh, the floor, the wall or plan point it comes from, a `location`, a `rotation_z_degrees`, and its `slots` and `materials`. The coordinates are in metres: X as the plan's x, Y as minus the plan's y, Z up from the first floor. A rotation is in degrees about Z, turning anticlockwise seen from above, from 0 up to but not including 360. The shape of the file is in `schema/kit-layout.schema.json`.
 
-**Placing the pieces in an engine.** This is advice for placing the pieces by hand in Unreal. Two things differ:
+**Placing the pieces in an engine.** The send places every piece for you. To place more by hand in Unreal, two things differ from the layout:
 
 - Unreal counts in centimetres, so multiply every `location` by 100.
-- Unreal's axes are not Blender's. The FBX import turns the model to suit Unreal, and the layout numbers have to be turned the same way. Expect the Y sign to flip, so a placement at (x, y, z) would go to (x*100, -y*100, z*100) and the turn would go the other way, -rotation_z_degrees. Treat this as a first guess.
-
-To check the signs, import the walls file (or the single file) and the kit file with the same import settings, place one corner piece and one wall piece from the layout, and see whether they sit on the walls. If they are mirrored or turned, change the signs once. The same signs then hold for every placement, because every file shares one origin.
+- Unreal's Y axis points the other way, so a placement at (x, y, z) goes to (x*100, -y*100, z*100) and the turn goes the other way, -rotation_z_degrees. To check it, compare with a piece the send placed.
 
 ### One kit for every building
 
@@ -2517,13 +2515,13 @@ The library takes space. **File > Clean library cache...** (or `plynth library c
 
 ### Reusing what did not change
 
-A build, an export and a send reuse the work that did not change, and give the same result as doing it all again. An export of an unchanged building takes seconds. After you change the plan, an export writes again only the files and pictures that hold the change and copies the rest from the last export, so moving one wall rewrites one file. The export report says how many were copied, and the FBX files are the same bytes every time for the same building. The first export after updating Plynth writes everything once. To make and send everything again, use **Build > Build everything from scratch** or add `--no-reuse` to `build`, `export`, `link unreal send` or `link unreal sync`.
+A build, an export and a send reuse the work that did not change, and give the same result as doing it all again. An export of an unchanged building takes seconds. After you change the plan, an export writes again only the files and pictures that hold the change and copies the rest from the last export, so moving one wall rewrites one file. The export report says how many were copied. The first export after updating Plynth writes everything once. To export or send everything again, add `--no-reuse` to `export`, `link unreal send` or `link unreal sync` on the command line. A build always makes the whole building, which takes seconds.
 
 ### Sync: only what changed
 
-The first time, the button is **Send to Unreal**. It puts the building into the open Unreal project and links it. After that the button is **Sync**. Plynth keeps a fingerprint of every mesh, material and texture it sent. A sync works out what is different now and tells Unreal, which imports only those, over the same assets, so their paths and everything in your level that uses them stay as they are. Move a wall and only the shell mesh of that floor is imported again. Change a colour and only that material is. If Plynth is unsure of anything (a different Unreal project, no earlier send, **Build > Build everything from scratch**) it sends everything, which gives the same result, only slower.
+The first time, the button is **Send to Unreal**. It puts the building into the open Unreal project and links it. After that the button is **Sync**. Plynth keeps a fingerprint of every mesh, material and texture it sent. A sync works out what is different now and tells Unreal, which imports only those, over the same assets, so their paths and everything in your level that uses them stay as they are. Move a wall and only the shell mesh of that floor is imported again. Change a colour and only that material is. If Plynth is unsure of anything (a different Unreal project, no earlier send) it sends everything, which gives the same result, only slower.
 
-The last send in the card says what changed and where the time went: the export, the Blender part of it, and the import in Unreal. The command line is `plynth link unreal sync`, and the same two things are in its answer as `sync` and `timing`.
+The last send in the card says what changed and where the time went: the export, the steps inside it, and the import in Unreal. The command line is `plynth link unreal sync`, and the same two things are in its answer as `sync` and `timing`.
 
 **Auto sync** is the switch above the buttons. On: every good build syncs by itself (see "Updates after a build"). Off: you press **Sync**.
 
@@ -2532,7 +2530,7 @@ The last send in the card says what changed and where the time went: the export,
 - **Pack with materials.** On by default. The materials and textures go to Unreal as ready material assets, already set on the meshes. Off: only the meshes go, with their named material slots and Unreal's default material, so you can assign your own. Switching it off removes the texture and material assets of an earlier send.
 - **Auto sync.** On by default. See "Sync: only what changed".
 
-The **Grouped** switch is gone for Unreal: the building arrives as one Blueprint that holds its groups as parts, so there is nothing to choose. Plain FBX export keeps its Grouped mode.
+The **Grouped** switch is gone for Unreal: the building arrives as one Blueprint that holds its groups as parts, so there is nothing to choose. The plain GLB export keeps its Grouped mode.
 
 A third choice, **Send as modular kit**, is on by default (see "Modular kit"). The kit needs a library. With none, the send carries on without the kit and says why. Turn it off to send the building only. The kit pieces go to the shared `Content/Plynth/Kit/` folder, one for every building (see "One kit for every building"). The **Gameplay data** files are a switch in the folded **Send options**, off until you turn it on. The gameplay data and license report files are copied as plain files into `Plynth/<Building>/Data/` in the Unreal project folder, beside `Content` and not in it, so Unreal never asks to import them. Copies an older Plynth put in `Content` are removed on the next send.
 
@@ -2667,7 +2665,7 @@ The section shows the report of the last send: when it ran, how long it took, th
 
 ## The quality gate
 
-The checks look at the real objects that go into the FBX. A plain export runs the eleven checks below. The checks for collision and the modular kit belong to the Unreal Engine link. The Export page lists them in a column. Each row has the check's name, a sentence and a mark: blue for pass, an amber outline for a warning, filled amber for a fail, grey for skipped, and a separate mark for error. Click a row to see what it found. Click a finding that names something on the plan, and Plynth switches to the plan and selects it.
+The checks look at the real objects that go into the file. A plain export runs the eleven checks below. The checks for collision and the modular kit belong to the Unreal Engine link. The Export page lists them in a column. Each row has the check's name, a sentence and a mark: blue for pass, an amber outline for a warning, filled amber for a fail, grey for skipped, and a separate mark for error. Click a row to see what it found. Click a finding that names something on the plan, and Plynth switches to the plan and selects it.
 
 "Build is up to date" is judged against the plan of the last successful build, saved in `build\built-plan.json`. A build that failed does not change what counts as built.
 
@@ -2700,7 +2698,7 @@ Plynth 0.5.0 stopped blocking exports for things that do not make the files wron
 
 ### Check error
 
-If a check itself breaks, for example because of a fault in Plynth or in a file it reads, it does not count as a fail of your building. The row gets the status **error**. It names the check, says that the fault is in the check and not in the building, and points to `blender.log` in the export work folder. An error is shown but it never blocks an export or a send. It never counts as a pass either, and its answer is never kept for the next export, so the next export runs the check again.
+If a check itself breaks, for example because of a fault in Plynth or in a file it reads, it does not count as a fail of your building. The row gets the status **error**. It names the check, says that the fault is in the check and not in the building, and says why. An error is shown but it never blocks an export or a send. It never counts as a pass either, and its answer is never kept for the next export, so the next export runs the check again.
 
 ## Light plan
 
@@ -2722,7 +2720,7 @@ Each planned light has a level in three scenes. By **day** only the main lights 
 
 ### IES light profiles
 
-An IES profile is the shape of a real lamp's beam. In Unreal Engine a light with a profile throws the shaped pool of light a real downlight or wall washer does, instead of a plain cone. Plynth makes five profiles of its own (a narrow and a wide downlight, a wall washer, an up and down sconce and a pendant), and the light plan gives each fixture the one that fits. To use a lamp maker's profile, press **Import IES file...** in a light's Fixture and beam group, or run `plynth ies import <file>`: the file is checked and copied into your library's `ies` folder. A lamp asset can carry a profile too (`plynth assets light <asset> --ies <profile>`). The light's brightness stays its lumens unless you tick **Brightness from the profile**. Blender renders show the light without the profile; Unreal Engine shows it.
+An IES profile is the shape of a real lamp's beam. In Unreal Engine a light with a profile throws the shaped pool of light a real downlight or wall washer does, instead of a plain cone. Plynth makes five profiles of its own (a narrow and a wide downlight, a wall washer, an up and down sconce and a pendant), and the light plan gives each fixture the one that fits. To use a lamp maker's profile, press **Import IES file...** in a light's Fixture and beam group, or run `plynth ies import <file>`: the file is checked and copied into your library's `ies` folder. A lamp asset can carry a profile too (`plynth assets light <asset> --ies <profile>`). The light's brightness stays its lumens unless you tick **Brightness from the profile**. The 3D view and renders show the light without the profile; Unreal Engine shows it.
 
 ## Light strips
 
@@ -2758,11 +2756,11 @@ If something is wrong, an amber line says what. Step lights whose stair is gone,
 
 ### In the build and the game
 
-The build makes a slim housing along the line and lights it with area lights, with the power spread along its length. Strips are in the exported FBX. With gameplay data on, every straight piece of a strip is listed in it for the Unreal Engine link, so a game can switch the lights.
+The build makes a slim housing along the line and lights it with area lights, with the power spread along its length. The housings are in the exported GLB. With gameplay data on, every straight piece of a strip is listed in it for the Unreal Engine link, so a game can switch the lights.
 
 ### How bright lights are
 
-Plynth gives every light a real brightness in lumens, by the same rules in Blender, the FBX and Unreal Engine. **Power** counts as LED watts, about 100 lumens a watt, and each kind of light has a ceiling:
+Plynth gives every light a real brightness in lumens, by the same rules in the 3D view, renders and Unreal Engine. **Power** counts as LED watts, about 100 lumens a watt, and each kind of light has a ceiling:
 
 - A ceiling light marker gives 50 lumens for each square metre of its room, from 800 (a household bulb) up to 1600. A wall light gives 400 and a standing lamp 800.
 - A light strip gives at most 300 lumens a metre as a cove, soffit or edge, and 100 as step lights. A power above 3 W a metre (1 W for step lights) makes it no brighter.
@@ -2777,7 +2775,7 @@ Real lumens only look right beside a real sun of about 100,000 lux. Unreal Engin
 - A level whose directional light is below 3 lux is a night level, and that light is the moon. At night the lamps light the street, so each light gets moon/2.5 of its lumens: 16 percent with a 0.4 lux moon, so a lit room gets about 40 times the moon's light. Rooms, soffits and wall washes read lit and warm, while unlit rooms, lit only by moonlight through the glass, stay dim and blue. Real rooms get 1000 times the moon or more, which no exposure shows without burning them out or losing the street. Use a night exposure about 1 stop above the day's (a fixed exposure, or an automatic one whose range allows it); a much higher one makes moonlit rooms read as bright as lit ones. A moon of 0 counts as 0.4 lux. A level with no directional light is scaled like a 10 lux day.
 - Plynth's warm white light colour comes out of Unreal's tone curve almost white, so it is sent as a warm lamp of about 2800 K, the colour of the lit windows far away. Other colours are kept.
 
-The sun is the brightest directional light that lights the sky (Atmosphere Sun Light), else the brightest directional light. The send notes say the factor, and your own light class gets the scaled value in `Intensity`. Lights are set at the send: send again after you change the level's sun or turn it from day to night. Blender, the FBX and the gameplay file keep the real lumens.
+The sun is the brightest directional light that lights the sky (Atmosphere Sun Light), else the brightest directional light. The send notes say the factor, and your own light class gets the scaled value in `Intensity`. Lights are set at the send: send again after you change the level's sun or turn it from day to night. The gameplay file keeps the real lumens.
 
 To choose the brightness yourself, set **Light brightness** in the folded **Game settings** of the Unreal Engine card. **Auto, from the level's sun** is the default and follows the rules above. A number multiplies the real lumens of every light instead, by day and by night, and the level's sun is not read: 0.005 gives an 800 lumen bulb 4 lumens, as auto does beside a 10 lux sun, and 1 keeps real lumens. Use it for a level whose sun changes during play or when the lights look too bright or too dim. Set it back to 0 for Auto. The command line is `plynth link unreal set --light-scale 0.005` and `--light-scale auto`.
 
@@ -2798,7 +2796,7 @@ The 3D view does not show the collision meshes. They are sent to Unreal Engine w
 
 ## Material slot names
 
-Every surface in the FBX has a material named for what the surface is, so you can give each one your own material in your tool. These are the slot names:
+Every surface in the GLB has a material named for what the surface is, so you can give each one your own material in your tool. These are the slot names:
 
 | Surface | Slot |
 |---|---|
@@ -3011,15 +3009,15 @@ The terminal shows program output in its own set of colors, so colored text from
 
 ## Generators
 
-A generator is a small Blender script that makes a piece of the building from a few values, such as a column of a given height or a railing of a given length. You place it like furniture, and the build runs it in Blender.
+A generator is a small script that made a piece of the building in Blender from a few values, such as a railing of a given length. **Since 0.7.0 generators are not built.** The build runs without Blender, so it leaves a generator item out with the warning `generator_unavailable`. You can still place generator items and change their values, and a plan keeps them. For a part that is built, use the **Column**, **Railing** and **Slat screen** tools or an asset from the library.
 
 **Placing one.** Open the furniture picker with the Furniture tool (P) and click on the plan. The first list has a **Generators** row. Pick it to list the generators, and point at one to see its size and its parameters. Click it to place it at the cross. A generator item is drawn and moved like any other item, and its footprint follows its size.
 
-**Its values.** Select the item. The inspector shows **Generator parameters**, one box for each value the generator declares: numbers in metres or degrees, whole numbers, on and off switches, choices and materials. A change is one undo step and the next build uses it. **Reset to defaults** gives every value its default. When the generator file changed since you placed the item, **Update** keeps the values that still fit and gives the rest their default, and the panel says what changed.
+**Its values.** Select the item. The inspector shows **Generator parameters**, one box for each value the generator declares: numbers in metres or degrees, whole numbers, on and off switches, choices and materials. A change is one undo step. **Reset to defaults** gives every value its default. When the generator file changed since you placed the item, **Update** keeps the values that still fit and gives the rest their default, and the panel says what changed.
 
 **The generators folder.** Generators are the `.py` files in the `generators` folder of your library. A new library gets the sample generators. For a library made earlier, use **Catalog > Add the sample generators**. Files already there are kept. **Catalog > Open the generators folder** opens it in Explorer, and **Catalog > Reload generators** reads it again after you add or change a file. A file that cannot be read is left out and the others still work. `plynth generator list` names each file it left out and why.
 
-**When the build runs one.** A generator that fails is a build problem named `generator_failed`, with the last line of its error. When what it made reaches more than 1 cm past its declared size, the build warns with `generator_size`. Only add generators from people you trust: a generator is Python code that Blender runs. To write your own, see [Writing generators](GENERATORS.md).
+The file format is described in [Writing generators](GENERATORS.md).
 
 ## Help
 
@@ -3065,7 +3063,7 @@ To try it, add the sample items, give each lamp its bulb with `plynth assets lig
 
 The assets and materials catalogs have an **Author** field under License. Type who made the item and press Enter. It is empty when unknown. Items imported from BlenderKit get their author from the store.
 
-**Also write the license report** on the Export page makes every export write two more files beside the FBX: `<Name>_licenses.json` and `<Name>_licenses.txt`. They list every asset and material the last build used, with its name, where it came from (the file name or the web address, never your folders), its author and its license. An asset whose own files named a title, author or license has those words in the report as well, so the credit a license such as CC BY asks for can be copied from it. The switch is saved with the project and is off for a new one.
+**Also write the license report** on the Export page makes every export write two more files beside the GLB: `<Name>_licenses.json` and `<Name>_licenses.txt`. They list every asset and material the last build used, with its name, where it came from (the file name or the web address, never your folders), its author and its license. An asset whose own files named a title, author or license has those words in the report as well, so the credit a license such as CC BY asks for can be copied from it. The switch is saved with the project and is off for a new one.
 
 - The report describes the last build, so build again after you change the plan. Without a build the export goes on and the tab says why no report was written.
 - Notes in amber point at items with an unknown license, a CC BY item with no author, an item that is no longer in the library, or a personal use license. They never block an export.

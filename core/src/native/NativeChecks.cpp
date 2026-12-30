@@ -490,7 +490,7 @@ std::vector<QualityCheckResult> runNativeQualityChecks(const NativeScene& scene,
             results.push_back(makeResult("collision", "Collision", QualityStatus::Fail, "Some collision is missing or not usable.", &c));
         else
             results.push_back(makeResult("collision", "Collision", QualityStatus::Pass,
-                                         "Every wall, floor, slab, stair, roof, item, kit piece, generator, railing and guard mesh has closed, convex collision."));
+                                         "Every wall, floor, slab, stair, roof, item, kit piece, railing and guard mesh has closed, convex collision."));
     }
     return results;
 }

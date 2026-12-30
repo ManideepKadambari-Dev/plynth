@@ -168,7 +168,7 @@ BuildPanel::BuildPanel(QWidget* parent) : QWidget(parent)
     t.setText(status_, TextRole::Label);
     checkButton_ = new QPushButton(tr("Check build"), bar);
     Theme::setRole(checkButton_, Role::Secondary);
-    checkButton_->setToolTip(tr("List the problems a build would have without running Blender, the same list as "
+    checkButton_->setToolTip(tr("List the problems a build would have without building, the same list as "
                                 "plynth build --check gives"));
     barRow->addWidget(statusIcon_);
     barRow->addWidget(status_, 1);
@@ -256,7 +256,7 @@ void BuildPanel::rebuild()
 
     const bool built = report_.has_value();
     checkButton_->setEnabled(built);
-    checkButton_->setToolTip(built ? tr("List the problems a build would have without running Blender, the same list as "
+    checkButton_->setToolTip(built ? tr("List the problems a build would have without building, the same list as "
                                         "plynth build --check gives")
                                    : tr("Needs a build first. Build the building (Ctrl+B), then check it here"));
     if (!report_ && !check_) {
@@ -432,7 +432,9 @@ void BuildPanel::addDetails(const plynth::BuildReport& report)
         fact(summary, tr("Doors and windows"), QString::number(report.counts.fills));
         fact(summary, tr("Rooms"), QString::number(report.counts.rooms));
         fact(summary, tr("Items"), QString::number(report.counts.items));
-        fact(summary, tr("Generators"), QString::number(report.counts.generators));
+        // Generator items are not built any more, so only a report from an older version counts them.
+        if (report.counts.generators > 0)
+            fact(summary, tr("Generators"), QString::number(report.counts.generators));
         fact(summary, tr("Materials"), QString::number(report.counts.materials));
     }
     card->body()->addWidget(summary);

@@ -13,8 +13,8 @@ namespace plynth::app {
 namespace {
 
 constexpr int kPreparingPercent = 3;
-constexpr int kBlenderStartPercent = 5;
-constexpr int kBlenderSpanPercent = 90;
+constexpr int kStepsStartPercent = 5;
+constexpr int kStepsSpanPercent = 90;
 constexpr int kFinishingPercent = 97;
 
 // The sentence of a stage that has no worker step of its own.
@@ -24,7 +24,7 @@ QString stageMessage(plynth::ExportStage stage)
     case plynth::ExportStage::Preparing:
         return QCoreApplication::translate("ExportController", "Preparing the export");
     case plynth::ExportStage::Building:
-        return QCoreApplication::translate("ExportController", "Starting Blender");
+        return QCoreApplication::translate("ExportController", "Making the files");
     case plynth::ExportStage::Finishing:
         return QCoreApplication::translate("ExportController", "Writing the report");
     case plynth::ExportStage::Done:
@@ -41,8 +41,8 @@ int percentOf(const plynth::ExportProgress& step)
         return kPreparingPercent;
     case plynth::ExportStage::Building:
         if (step.blender.count < 1)
-            return kBlenderStartPercent;
-        return kBlenderStartPercent + kBlenderSpanPercent * std::max(0, step.blender.index - 1) / step.blender.count;
+            return kStepsStartPercent;
+        return kStepsStartPercent + kStepsSpanPercent * std::max(0, step.blender.index - 1) / step.blender.count;
     case plynth::ExportStage::Finishing:
         return kFinishingPercent;
     case plynth::ExportStage::Done:
