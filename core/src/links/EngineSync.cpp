@@ -101,6 +101,20 @@ std::vector<EngineFingerprint> exportFingerprints(const ExportReport& exported)
             out.push_back({std::string(kFingerprintMesh), asset, mesh.hash, needsOfFile(file)});
         }
     }
+    // A native link export has no group files: its building meshes are the entries of the link bundle.
+    if (!exported.linkBundleFile.empty()) {
+        std::ifstream in(exported.linkBundleFile, std::ios::binary);
+        const Json bundle = in ? Json::parse(in, nullptr, false) : Json(nullptr);
+        if (bundle.is_object() && bundle.contains("meshes") && bundle["meshes"].is_array()) {
+            for (const Json& mesh : bundle["meshes"]) {
+                if (!mesh.is_object() || mesh.contains("library") || !mesh.contains("asset") || !mesh["asset"].is_string()) continue;
+                const std::string asset = assetOf(mesh["asset"].get<std::string>());
+                const std::string hash = mesh.contains("hash") && mesh["hash"].is_string() ? mesh["hash"].get<std::string>() : std::string();
+                if (asset.empty() || !seen.insert(asset).second) continue;
+                out.push_back({std::string(kFingerprintMesh), asset, hash, EngineSendSet{true, false, false}});
+            }
+        }
+    }
     addMaterials(exported.materialsFile, out);
     for (const ExportTextureOutput& texture : exported.budget.textures) {
         if (texture.file.empty()) continue;

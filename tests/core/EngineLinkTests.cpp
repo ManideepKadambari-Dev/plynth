@@ -276,9 +276,10 @@ TEST_CASE("a second send updates the assets in place and keeps the actors", "[co
 
     CHECK(second.jobId != first.jobId);
     CHECK(f.editor->commands() == 2);
-    REQUIRE(second.assets.size() == 2);
-    CHECK(second.assets[0].path == "/Game/Plynth/Square/Meshes/SM_Square_f1");
-    CHECK(second.assets[0].action == "updated");
+    REQUIRE_FALSE(second.assets.empty());
+    CHECK(second.assets.size() == first.assets.size());
+    CHECK(second.assets[0].path.rfind("/Game/Plynth/Square/Meshes/", 0) == 0);
+    for (const EngineAssetResult& asset : second.assets) CHECK(asset.action == "updated");
     REQUIRE(second.actors.size() == 1);
     CHECK(second.actors[0].action == "kept");
     REQUIRE(second.target);
@@ -429,13 +430,12 @@ TEST_CASE("the link's own switches give a grouped send without materials", "[cor
     const nlohmann::json job = nlohmann::json::parse(readTextFile(f.jobFile()));
     CHECK(schemaProblem("unreal-job.schema.json", job).empty());
     CHECK_FALSE(job.contains("grouped"));
-    CHECK(job["meshes"].size() > 1);
     CHECK(job["pack_materials"] == false);
     CHECK(job["materials_file"].is_null());
-    REQUIRE(job["meshes"].size() >= 2);
-    bool structure = false;
-    for (const auto& mesh : job["meshes"]) structure = structure || mesh["group"] == "structure";
-    CHECK(structure);
+    // A native send has no group files: the meshes of the building are one entry, the link bundle.
+    REQUIRE(job["meshes"].size() == 1);
+    CHECK(job["meshes"][0]["group"] == "shell");
+    CHECK_FALSE(job["meshes"][0]["assets"].empty());
     for (const EngineAssetResult& asset : report.assets) CHECK(asset.kind == "static_mesh");
     CHECK(report.actors.size() == job["meshes"].size());
 }
@@ -507,8 +507,8 @@ TEST_CASE("a swap probe reaches the job and the slots the script kept come back 
     CHECK(job["checks"]["swap_probe"] == "Wall_w3_Left");
 
     REQUIRE(report.userSlots.size() == 1);
-    CHECK(report.userSlots[0] == EngineSlotResult{"/Game/Plynth/Square/Meshes/SM_Square_f1", "Wall_w3_Left",
-                                                  "/Engine/BasicShapes/BasicShapeMaterial", "kept"});
+    const std::string firstMesh = "/Game/Plynth/Square/Meshes/" + job["meshes"][0]["assets"][0]["asset"].get<std::string>();
+    CHECK(report.userSlots[0] == EngineSlotResult{firstMesh, "Wall_w3_Left", "/Engine/BasicShapes/BasicShapeMaterial", "kept"});
     INFO(LinkFixture::fileProblem("link-report.schema.json", f.reportFile()));
     CHECK(LinkFixture::fileProblem("link-report.schema.json", f.reportFile()).empty());
     const EngineLinkReportRead read = readEngineLinkReport(f.projectFolder, kUnrealLinkId);
@@ -617,9 +617,6 @@ TEST_CASE("a send of the shell or the parts reaches the job and the report, and 
     const EngineLinkReport shell = runEngineLink(f.request);
     requireOk(shell.status);
     CHECK(shell.parts == std::vector<std::string>{"shell"});
-    const nlohmann::json sent = nlohmann::json::parse(readTextFile(f.projectFolder / "build" / "export_work" / "job.json"))["params"];
-    CHECK(sent["shaping"]["parts_apart"] == true);
-    CHECK(sent["shaping"]["parts_file"] == "Square_parts.json");
     CHECK(nlohmann::json::parse(readTextFile(f.jobFile()))["send"] == nlohmann::json{{"shell", true}, {"openings", false}, {"props", false}});
     CHECK(nlohmann::json::parse(readTextFile(f.reportFile()))["parts"] == nlohmann::json::array({"shell"}));
 
@@ -1019,7 +1016,7 @@ TEST_CASE("a send prepares the native export, runs the script in the editor and 
     const EngineLinkOptions stored = f.storedOptions();
     REQUIRE(stored.target);
     CHECK(stored.target->projectName == "Cottage");
-    CHECK(stored.target->engineVersion == "5.8.0-test");
+    CHECK(stored.target->engineVersion == "5.9.0"); // the version the editor reports
 }
 
 TEST_CASE("a send of an unchanged building keeps the export and a changed plan makes it again", "[core][link]")

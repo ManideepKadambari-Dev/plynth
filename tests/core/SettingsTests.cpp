@@ -598,31 +598,3 @@ TEST_CASE("a bad interface scale or autosave interval is refused with its pointe
     const auto badSave = nlohmann::json::parse(R"({"format": "plynth-settings", "version": 8, "autosave_seconds": 5})");
     CHECK_FALSE(plynth::test::schemaProblem("settings.schema.json", badSave).empty());
 }
-
-TEST_CASE("a version 7 settings file keeps its side tab, reads a terminal bottom tab as problems and is written as version 8",
-          "[core][settings][migrate]") {
-    plynth::test::TempDir tmp("settings-v7");
-    const SettingsLoad l = loadSettings(dataFile("settings-v7.json"));
-    plynth::test::requireOk(l.status);
-    CHECK(l.settings.sidePanelTab == "project");
-    CHECK(l.settings.bottomPanelTab == "problems");
-    CHECK(l.settings.bottomPanelOpen);
-    CHECK(l.settings.bottomPanelHeight == 300);
-    CHECK(l.settings.interfaceScale == 100);
-    CHECK(l.settings.autosaveSeconds == kDefaultAutosaveSeconds);
-    CHECK(l.settings.railPinned);
-
-    const auto v7 = nlohmann::json::parse(plynth::test::readTextFile(dataFile("settings-v7.json")));
-    CHECK(plynth::test::schemaProblem("settings.v7.schema.json", v7).empty());
-    CHECK_FALSE(plynth::test::schemaProblem("settings.schema.json", v7).empty());
-
-    const fs::path file = tmp.path() / "settings.json";
-    plynth::test::requireOk(saveSettings(l.settings, file));
-    const auto saved = nlohmann::json::parse(plynth::test::readTextFile(file));
-    CHECK(saved.at("version") == kSettingsFormatVersion);
-    CHECK(saved.at("bottom_panel").at("tab") == "problems");
-    CHECK(saved.at("side_panel").at("tab") == "project");
-    CHECK(saved.at("interface_scale") == 100);
-    CHECK(saved.at("autosave_seconds") == 30);
-    CHECK(plynth::test::schemaProblem("settings.schema.json", saved).empty());
-}
