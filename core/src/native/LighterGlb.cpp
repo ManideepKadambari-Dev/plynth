@@ -565,7 +565,7 @@ std::string assemble(Document& doc, const std::vector<Job>& jobs)
     const auto target = [&](std::size_t old, std::size_t times) {
         uses[old] -= std::min(uses[old], times);
         Json entry = json["accessors"][old];
-        for (const char* key : {"bufferView", "byteOffset", "min", "max"}) entry.erase(key);
+        for (const char* key : {"bufferView", "byteOffset", "min", "max"}) entry.erase(std::string(key));
         if (uses[old] == 0) {
             json["accessors"][old] = std::move(entry);
             return old;
@@ -639,7 +639,7 @@ std::string assemble(Document& doc, const std::vector<Job>& jobs)
                 fresh.push_back(std::move(data));
             }
         }
-        if (mesh.contains("extras") && mesh["extras"].is_object()) mesh["extras"].erase("plynth_hash");
+        if (mesh.contains("extras") && mesh["extras"].is_object()) mesh["extras"].erase(std::string("plynth_hash"));
     }
 
     const Json oldViews = std::move(json["bufferViews"]);
