@@ -20,6 +20,7 @@ public class PlynthLink : ModuleRules
 			"MeshDescription",
 			"StaticMeshDescription",
 			"PhysicsCore",
+			"RenderCore",
 			"UnrealEd",
 			"AssetTools",
 			"AssetRegistry",

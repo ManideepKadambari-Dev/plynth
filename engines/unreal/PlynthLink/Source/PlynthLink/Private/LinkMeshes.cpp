@@ -5,6 +5,9 @@
 #include "Engine/StaticMesh.h"
 #include "FileHelpers.h"
 #include "HAL/PlatformMemory.h"
+#include "DynamicRHI.h"
+#include "RHICommandList.h"
+#include "RenderingThread.h"
 #include "PackageTools.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -640,6 +643,25 @@ FString LinkMeshPackagePath(const FLinkBundle& Bundle, const FLinkMesh& Mesh)
 	return Folder.IsEmpty() ? Root + TEXT("/") + Mesh.Asset : Root + TEXT("/") + Folder + TEXT("/") + Mesh.Asset;
 }
 
+void EndFramesNow()
+{
+	if (!GIsRHIInitialized)
+	{
+		return;
+	}
+	// The graphics layer keeps what was let go for a few frames, in case the card still draws it.
+	for (int32 Frame = 0; Frame < 4; ++Frame)
+	{
+		ENQUEUE_RENDER_COMMAND(PlynthEndFrame)([](FRHICommandListImmediate& RHICmdList)
+		{
+			RHICmdList.SubmitAndBlockUntilGPUIdle();
+			RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
+			RHICmdList.EndFrame();
+		});
+		FlushRenderingCommands();
+	}
+}
+
 void FreeUnusedAssets(const TArray<UPackage*>& Packages)
 {
 	// A saved asset is kept alive by its standalone flag; without it, collecting garbage frees what nothing uses.
@@ -666,6 +688,7 @@ void FreeUnusedAssets(const TArray<UPackage*>& Packages)
 			Object->SetFlags(RF_Standalone);
 		}
 	}
+	EndFramesNow();
 }
 
 void BuildLinkMeshes(const FLinkBundle& Bundle, const TSet<FString>& Wanted, TArray<FLinkMeshResult>& Results, FLinkSteps& Steps,

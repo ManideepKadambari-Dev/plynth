@@ -29,6 +29,10 @@ struct FLinkBatch
 // a package that is in use makes it load the full source of its meshes and textures first, which can fill the memory.
 void FreeUnusedAssets(const TArray<UPackage*>& Packages);
 
+// Ends a few frames by hand. Unreal frees the graphics memory of unloaded meshes and textures only when a frame ends, and a
+// send holds the editor in one frame from start to finish.
+void EndFramesNow();
+
 // Returns the package path a bundle mesh is built at.
 FString LinkMeshPackagePath(const FLinkBundle& Bundle, const FLinkMesh& Mesh);
 
