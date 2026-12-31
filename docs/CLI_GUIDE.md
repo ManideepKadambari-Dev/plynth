@@ -8028,6 +8028,68 @@ Problem codes: `not_checked` (the mount check has not run on the asset), `no_mou
 
 The lamp lab sample project (`plynth samples open lamp_lab`) has a lamp of every kind to check this on.
 
+### assets lighter list
+
+Lists the heavy assets, the ones with 500000 triangles or more, and every asset that has a lighter copy, the heaviest first. A lighter copy is `asset-light.glb` beside `asset.glb` in the asset's folder: the same model with fewer triangles, made with `assets lighter make`. The original is never changed.
+
+```
+plynth assets lighter list
+plynth assets lighter list --all
+```
+
+Options: `--all` (list every asset) and `--library <folder>`.
+
+The answer has `count`, `heavy` (how many of them are heavy), `heavy_from_triangles` and `assets`, one entry each as `assets lighter show` gives it.
+
+### assets lighter make
+
+Makes the lighter copy of one asset, or makes it again with other settings. Points are only left out, never moved, so every point that stays keeps its normal, tangent, colours and all its UV sets. Seams, hard edges, open edges and the borders between materials keep their line. Names, materials, textures and collision shapes stay the same. Nothing uses the copy until you accept it.
+
+```
+plynth assets lighter make sofa
+plynth assets lighter make sofa --distance 0.3 --normal 6 --uv-shift 1
+```
+
+| Option | Meaning |
+|---|---|
+| `<id>` | The asset. It must be converted (`library convert`). |
+| `--distance <mm>` | How far the surface may move, 0.05 to 2 millimetres. Default 0.15. |
+| `--normal <degrees>` | How far the shading may turn, more than 0 and up to 90. Default 4. |
+| `--uv-shift <mm>` | How far a texture may slide over the surface, more than 0 and up to 50 millimetres. Default 0.5. |
+| `--library <folder>` | The library. Default: the one in the settings. |
+| `--quiet` | Write no progress lines to standard error. |
+
+Larger numbers give fewer triangles. Without `--quiet` it writes progress lines to standard error, `done` out of 100: `{"progress":{"stage":"lighter","done":40,"total":100,"message":"Making the lighter copy, 40 percent"}}`. The answer is the entry `assets lighter show` gives.
+
+Refusals: an unknown asset, or one that is not converted yet, is `not_found`. A setting out of range is `invalid_value`, and so is an asset no part of which can be made lighter with these settings. A stopped run is `cancelled`. After any of them the asset is as it was, with the copy it had. An accepted copy that is made again has to be accepted again.
+
+### assets lighter show, lighter accept, lighter original
+
+`show` gives the numbers of the original and of its copy. `accept` uses the copy from now on, in builds, exports, sends to a game engine and the 3D view. `original` uses `asset.glb` again and keeps the copy, so it can be accepted later; with `--remove` the copy is deleted.
+
+```
+plynth assets lighter show sofa
+plynth assets lighter accept sofa
+plynth assets lighter original sofa
+plynth assets lighter original sofa --remove
+```
+
+All three take `<id>` and `--library <folder>`, and answer with the same entry:
+
+```json
+{"ok":true,"command":"assets lighter show","result":{"asset":"sofa","state":"made","heavy":true,"in_use":"asset.glb","original":{"triangles":1200000,"bytes":61000000},"copy":{"triangles":150000,"bytes":8200000,"distance_mm":0.15,"normal_degrees":4.0,"uv_shift_mm":0.5,"worst_distance_mm":0.149,"seconds":6.2}}}
+```
+
+| Field | Meaning |
+|---|---|
+| `state` | `none` (no copy), `made` (not accepted, nothing uses it), `accepted` (in use) or `stale` (the original changed after the copy was made, so the original is used). |
+| `heavy` | True when the original has 500000 triangles or more. |
+| `in_use` | The file builds, exports, sends and the 3D view read. |
+| `original` | The `triangles` and `bytes` of `asset.glb`. |
+| `copy` | The same for the copy, with its settings, `worst_distance_mm` (the farthest the two surfaces were measured apart, both ways) and `seconds` (how long it took). Null when there is none. |
+
+Accepting a copy or going back changes the asset, so build again before the next export or send. `accept` is `not_found` when there is no copy and `invalid_value` when the copy is stale: make it again. An asset stays in its library with both files, and `pack` always packs the original.
+
 ### assets rescan
 
 Rebuilds the asset index from the folders in `items\`, then measures again each asset whose `asset.blend` changed and renders its thumbnail. A folder with only an `asset.blend` gets a new `info.json` and is uncategorized. A folder with a damaged `info.json` is listed in `broken` and the others still load. Folders whose name starts with a dot are skipped.

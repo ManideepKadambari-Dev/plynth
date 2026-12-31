@@ -108,6 +108,7 @@ add_executable(plynth_cli_tests
     StyleCliTests.cpp
     ExportFormatCliTests.cpp
     NativeEngineCliTests.cpp
+    LighterCliTests.cpp
     ExportOptionsCliTests.cpp
     IdTestListener.cpp
     TestSetup.cpp
