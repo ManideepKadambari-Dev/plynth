@@ -80,6 +80,19 @@ Item {
         var fy = Math.max(Math.abs(c.y - lo.y), Math.abs(c.y - hi.y))
         var fz = Math.max(Math.abs(c.z - lo.z), Math.abs(c.z - hi.z))
         root.farReach = Math.sqrt(fx * fx + fy * fy + fz * fz)
+        scene.reportOrbit(root.yaw, root.pitch, root.distance, root.target, root.userMoved, root.flown)
+    }
+
+    // Takes the orbit of another view that moves together with this one.
+    function takeOrbit(yaw, pitch, distance, target, moved, flown) {
+        root.cameraActive = false
+        root.yaw = yaw
+        root.pitch = pitch
+        root.distance = distance
+        root.target = target
+        root.userMoved = moved
+        root.flown = flown
+        updateCamera()
     }
 
     // The direction the camera looks in, from the yaw and pitch.
@@ -682,6 +695,7 @@ Item {
             else
                 root.applyPreset()
         }
+        function onOrbitGiven(yaw, pitch, distance, target, moved, flown) { root.takeOrbit(yaw, pitch, distance, target, moved, flown) }
         function onShowOnlyChanged() { if (root.applied) root.applyShowOnly() }
         function onBoundsChanged() { root.fit() }
         function onPartsChanged() { root.takeParts() }
@@ -724,6 +738,7 @@ Item {
             aoBias: 0.03
             aoSampleRate: 3
             aoDither: true
+            debugSettings: DebugSettings { wireframeEnabled: scene.wireframe }
         }
 
         PerspectiveCamera {

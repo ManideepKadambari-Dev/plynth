@@ -375,6 +375,33 @@ void ModelView::clearCamera()
     emit cameraChanged();
 }
 
+// Hands the orbit to the scene, whose own report of it is then not sent on.
+void ModelView::followOrbit(const Orbit& orbit)
+{
+    following_ = true;
+    emit orbitGiven(orbit.yaw, orbit.pitch, orbit.distance, orbit.target, orbit.moved, orbit.flown);
+    following_ = false;
+}
+
+// Keeps where the camera is and tells the views that follow this one.
+void ModelView::reportOrbit(double yaw, double pitch, double distance, const QVector3D& target, bool moved, bool flown)
+{
+    orbit_ = Orbit{yaw, pitch, distance, target, moved, flown};
+    if (!following_)
+        emit orbitChanged();
+}
+
+// Switches between the materials and the bare edges.
+void ModelView::setWireframe(bool on)
+{
+    if (on == wireframe_)
+        return;
+    wireframe_ = on;
+    emit wireframeChanged();
+    if (state_ == State::Ready)
+        startFrameCount();
+}
+
 // Build world is X plan x, Y minus plan y, Z up. The scene is X right, Y up, Z toward the front of the plan.
 QVector3D ModelView::fromBuildWorld(double x, double y, double z)
 {
