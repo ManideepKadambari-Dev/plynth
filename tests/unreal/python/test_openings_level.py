@@ -334,6 +334,24 @@ class StarterLevelTests(Fixture):
         starter_level.save_made(again)
         self.assertEqual(len(self.world.levels_saved), 2)
 
+    # The building's own level is saved after another send when it was open with nothing unsaved, and never otherwise.
+    def test_own_level_is_saved_after_another_send_only_when_it_was_clean(self):
+        first = self.context(starter=True)
+        starter_level.run(first)
+        own = starter_level.level_path(first)
+        self.world.levels_saved.clear()
+        for dirty, opened, saved in (([], own, [own]), (["/Temp/Untitled_1"], own, [own]), ([own], own, []),
+                                     (["/Game/Mine"], own, []), ([], "/Game/Mine", [])):
+            self.world.levels_saved.clear()
+            self.world.level = opened
+            self.world.dirty_maps = dirty
+            again = self.context(starter=True)
+            starter_level.leave(again)
+            self.assertEqual(self.world.level, opened)
+            starter_level.run(again)
+            starter_level.save_made(again)
+            self.assertEqual(self.world.levels_saved, saved, (dirty, opened))
+
     # A send that stops before the new level is made opens the level it left again.
     def test_left_level_comes_back(self):
         ctx = self.context(starter=True)

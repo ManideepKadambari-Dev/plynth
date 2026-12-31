@@ -10,7 +10,7 @@ CLASSES_PATH = "/Game/Plynth/Classes"
 # master material, the shared kit, Plynth's classes and the materials and textures buildings share. Assets made or
 # updated there are otherwise only in memory, and a building whose library meshes or kit pieces were never saved
 # shows holes after the editor starts again.
-# Only assets with changes are written. The level is left unsaved, except one this send made.
+# Only assets with changes are written. The level is left unsaved, except the building's own when this send made it or found it with no unsaved changes.
 @step("save", 120, "import_failed")
 def run(ctx):
     folders = saved_folders(ctx)
