@@ -1682,6 +1682,8 @@ A tile can say something other than a picture:
 
 Plynth never shows a stand-in picture. A thumbnail is always a real picture of the model.
 
+A small mark in the corner of a tile tells how heavy the model is. **Heavy, 14.1 M** (amber) means 500 000 triangles or more, here 14.1 million. **Lighter, 970 k** (green) means the asset uses its lighter copy, with 970 thousand triangles. Lighter models have no mark. See "Lighter copies of heavy assets".
+
 ### Importing
 
 You can bring in models three ways.
@@ -1749,11 +1751,27 @@ A model that lies on its back or its side, such as one made with Y up, can be tu
 
 Problems with a model never stop an import. They show in amber under the asset's details and in the `warnings` list of the command line:
 
-- **Very high triangle count.** More than 500 000 triangles. Large models slow everything down. You can change the limit with `plynth settings set --triangle-warning`.
+- **Very high triangle count.** More than 500 000 triangles. Large models slow everything down. You can change the limit with `plynth settings set --triangle-warning`. A lighter copy helps, see "Lighter copies of heavy assets".
 - **Suspicious size.** The largest side is above 30 m or below 0.02 m, which usually means the file used other units. Import again with `--scale` (for example `--scale 0.01` for a model drawn in centimetres).
 - **Missing texture.** A picture the model asked for was not found, so that part has a plain color.
 - **Removed objects.** Cameras, lights or empties were left out.
 - **3D preview file failed.** `asset.fbx`, the file the live 3D preview of the asset uses, could not be written. The asset still works in plans and in builds, and its thumbnail is shown instead of the live model.
+
+### Lighter copies of heavy assets
+
+Some store models have millions of triangles, far more than their shape needs. Plynth can make a lighter copy of such an asset, and you decide by eye if it is good enough. **The original always stays in the library, and nothing changes until you accept the copy.**
+
+Select the asset in the Assets window and press **Optimize**. The window shows the original on the left and the lighter copy on the right, with the number of triangles and the file size of each. Orbit, pan or zoom one model and the other moves with it. **Wireframe** shows the edges of the triangles on both.
+
+1. **Set the detail.** The number beside the **Detail** slider is how far the surface may move: 0.15 mm to start with, 0.05 mm at the right end, 2 mm at the left end. The limits for the shading and for the textures move with it. More detail means more triangles.
+2. **Press Make.** A very heavy model can take some minutes. You can go on working, and **Cancel** stops it and leaves the asset as it was. When it ends, the window shows the copy and the largest difference measured between the two surfaces. Move the slider and press **Make again** as often as you like.
+3. **Choose.** **Use lighter copy** makes builds, exports, sends to a game engine and the 3D view use the copy. **Keep original** closes the window and changes nothing. The copy is kept, so you can come back to it.
+
+Materials and textures are the same in both. The choice belongs to the asset, so it counts in every project that uses it, from the next build on. When the open project has the asset, Plynth asks if it should build again now, because the 3D view shows the last build.
+
+**Going back.** Press **Optimize** again and then **Go back to original**. If you make the copy again while it is in use, the original is used until you accept the new copy. When the original itself changes, for example after **Front and top**, the old copy no longer fits it: the original is used again and the window asks you to make a new copy.
+
+**When the view is reduced.** A model with more than 1.5 million triangles is too heavy to turn smoothly, so the window shows a reduced display version of it and says so under the picture, with the number of triangles you see. Fine detail can then look rougher than it is. The triangle counts and file sizes above the pictures are always those of the real files.
 
 ### Thumbnails
 
