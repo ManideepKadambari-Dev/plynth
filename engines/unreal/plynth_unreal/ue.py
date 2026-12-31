@@ -1,3 +1,4 @@
+import contextlib
 import os
 
 import unreal
@@ -202,10 +203,40 @@ def save_folder(path):
             tool.save_loaded_asset(asset, True)
 
 
+# How try_set writes right now, see changing_template.
+_template_writes = {"skip_equal": False, "quiet": False}
+
+
+# Says whether a property already holds a value.
+def holds(obj, name, value):
+    try:
+        return bool(obj.get_editor_property(name) == value)
+    except Exception:
+        return False
+
+
+# While this is open, try_set leaves values alone that are already there, and with quiet it does not tell the engine
+# about each one. The engine answers every value set on a part of a placed Blueprint by building the whole placed
+# building again, which took minutes and gigabytes for a few hundred lights. The Blueprint must be compiled afterwards.
+@contextlib.contextmanager
+def changing_template(quiet=False):
+    before = dict(_template_writes)
+    _template_writes.update(skip_equal=True, quiet=quiet and hasattr(unreal, "PropertyAccessChangeNotifyMode"))
+    try:
+        yield
+    finally:
+        _template_writes.update(before)
+
+
 # Sets an editor property and returns True, or logs and returns False when this engine has no such property.
 def try_set(obj, name, value):
     try:
-        obj.set_editor_property(name, value)
+        if _template_writes["skip_equal"] and holds(obj, name, value):
+            return True
+        if _template_writes["quiet"]:
+            obj.set_editor_property(name, value, unreal.PropertyAccessChangeNotifyMode.NEVER)
+        else:
+            obj.set_editor_property(name, value)
         return True
     except Exception as error:
         warn("could not set %s on %s: %s" % (name, type(obj).__name__, error))
