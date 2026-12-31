@@ -47,6 +47,7 @@
 #include "materials/MaterialImportQueue.h"
 #include "materials/MaterialImportScreen.h"
 #include "materials/MaterialRefresher.h"
+#include "optimize/LighterCompare.h"
 #include "panels/AssetsPanel.h"
 #include "panels/ExportPanel.h"
 #include "panels/IntegrationsPanel.h"
@@ -726,6 +727,7 @@ MainWindow::MainWindow(QWidget* parent)
         [this](std::unique_ptr<plynth::Command> command) { return tools_->run(std::move(command)); }, this);
     connect(assets_, &AssetsPanel::turnUprightRequested, turnUpright, &TurnUpright::turn);
     connect(turnUpright, &TurnUpright::message, statusBar_, [this](const QString& text) { statusBar_->showMessage(text, false); });
+    connect(assets_, &AssetsPanel::assetModelChanged, this, &MainWindow::assetModelChanged);
     connect(importAction_, &QAction::triggered, this, &MainWindow::importDialog);
     connect(rescanAction_, &QAction::triggered, libraryWatcher_, &LibraryWatcher::rescanNow);
     const auto syncImportState = [this]() {
@@ -1776,6 +1778,49 @@ bool MainWindow::turnPictureReady() const
     return !turnAsked_ || QApplication::activeModalWidget() != nullptr;
 }
 
+// For checks only: opens the Lighter copy window, no larger than the picture.
+void MainWindow::lighterCheck(const QString& spec)
+{
+    const QStringList parts = spec.split(QLatin1Char(':'));
+    assets_->selectAsset(parts.value(0));
+    LighterCompare* window = assets_->showLighter();
+    if (window == nullptr)
+        return;
+    lighterAsked_ = true;
+    const int margin = 2 * Theme::instance().dialogMargin();
+    window->resize(window->size().boundedTo(size() - QSize(margin, margin)));
+    window->setWireframe(parts.value(1) == QStringLiteral("wireframe"));
+}
+
+// For checks only: true when no Lighter copy window was asked for, or its models are drawn.
+bool MainWindow::lighterPictureReady() const
+{
+    return !lighterAsked_ || assets_->lighterWindow() == nullptr || assets_->lighterWindow()->pictureReady();
+}
+
+// Another model of an asset is in use. The 3D view shows the last build, so when the project has the asset the user is
+// asked to build again.
+void MainWindow::assetModelChanged(const QString& assetId, bool lighter)
+{
+    const std::string id = assetId.toStdString();
+    const std::optional<plynth::AssetRecord> record = host_->catalog() ? host_->catalog()->asset(id) : std::nullopt;
+    const QString name = record ? fromCore(record->name) : assetId;
+    statusBar_->showMessage(lighter ? tr("%1 uses its lighter copy from the next build on.").arg(name)
+                                    : tr("%1 uses its original from the next build on.").arg(name),
+                            false);
+    int placed = 0;
+    for (const plynth::Floor& floor : doc_.project().plan.floors)
+        for (const plynth::Item& item : floor.items)
+            if (!plynth::isGeneratorItem(item) && item.asset == id)
+                ++placed;
+    if (placed == 0 || screenshotMode_ || !doc_.hasFolder() || !report_ || workRunning())
+        return;
+    if (parts::confirmAction(dialogParent(), tr("Build again"),
+                             tr("The 3D view shows the last build, which has the other model of %1. Build again to see the change?").arg(name),
+                             tr("Build"), tr("Build the building now, with the model you chose")))
+        startBuild();
+}
+
 // For checks only: hands one chosen file to an integration as its import button would.
 void MainWindow::importIntegrationFile(const QString& integrationId, const QString& file)
 {
@@ -1813,6 +1858,8 @@ QImage MainWindow::grabPicture()
     QWidget* shownDialog = nullptr;
     if (setupDialog_ && setupDialog_->isVisible())
         shownDialog = setupDialog_;
+    else if (lighterAsked_ && assets_->lighterWindow() != nullptr && assets_->lighterWindow()->isVisible())
+        shownDialog = assets_->lighterWindow();
     else if (checkPackDialog_ && checkPackDialog_->isVisible())
         shownDialog = checkPackDialog_;
     else if (variationsDialog_ && variationsDialog_->isVisible())

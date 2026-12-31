@@ -270,6 +270,10 @@ public:
     // the queue, so the Update sizes question follows. The picture waits for the window that opens.
     void turnCheck(const QString& spec);
     bool turnPictureReady() const;
+    // For checks only: opens the Lighter copy window for "<asset>", or for "<asset>:wireframe" with the edges shown.
+    void lighterCheck(const QString& spec);
+    // For checks only: true when no Lighter copy window was asked for, or its models are drawn.
+    bool lighterPictureReady() const;
     // For checks only: does what an integration's import button does once this file is chosen. Assets when
     // the integration imports assets, otherwise materials.
     void importIntegrationFile(const QString& integrationId, const QString& file);
@@ -514,6 +518,7 @@ private:
     void refreshProblemMarkers();
     void refreshBuilding3d();
     void buildFinished(const plynth::BuildReport& report);
+    void assetModelChanged(const QString& assetId, bool lighter);
     void updateBuildUi();
     void loadBuildReport();
     void showProblem(const QString& objectId);
@@ -714,6 +719,7 @@ private:
     bool integrationsAsked_ = false;
     bool importAsked_ = false;
     bool turnAsked_ = false;
+    bool lighterAsked_ = false;
     QString setupScrollTo_;
     QSplitter* splitter_ = nullptr;
     WallView* wallView_ = nullptr;

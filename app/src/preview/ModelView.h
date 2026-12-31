@@ -55,6 +55,7 @@ class ModelView : public QQuickWidget {
     Q_PROPERTY(bool nativeInside READ nativeInside NOTIFY nativeCloseChanged)
     Q_PROPERTY(QStringList nativeFullMaps READ nativeFullMaps NOTIFY nativeCloseChanged)
     Q_PROPERTY(QVariantList nativeLights READ nativeLights NOTIFY nativeLightsChanged)
+    Q_PROPERTY(bool wireframe READ wireframe NOTIFY wireframeChanged)
 public:
     enum class Preset { ThreeQuarter = 0, Top = 1 };
     enum class State { Empty, Loading, Ready, Failed };
@@ -175,6 +176,26 @@ public:
     // A point of the build's world (X plan x, Y minus plan y, Z up) as a scene point.
     static QVector3D fromBuildWorld(double x, double y, double z);
 
+    // Where the orbit camera is: the angles in degrees, the distance to the target in metres and the target in scene
+    // metres. moved is true once the user moved it and flown once it flew.
+    struct Orbit {
+        double yaw = 45.0;
+        double pitch = 25.0;
+        double distance = 10.0;
+        QVector3D target;
+        bool moved = false;
+        bool flown = false;
+    };
+    const Orbit& orbit() const { return orbit_; }
+    // Puts the camera where another view has it, so two views move as one. It does not send orbitChanged.
+    void followOrbit(const Orbit& orbit);
+    // Called by the QML scene each time its orbit camera moves.
+    Q_INVOKABLE void reportOrbit(double yaw, double pitch, double distance, const QVector3D& target, bool moved, bool flown);
+
+    // Draws only the edges of the triangles.
+    void setWireframe(bool on);
+    bool wireframe() const { return wireframe_; }
+
     // Shows only the objects of the building with these names, or the nodes of loaded FBX files with their children.
     // Every other one is hidden. An empty list shows everything. When nothing has any of the names nothing is hidden
     // and showOnlyMatched is 0.
@@ -214,6 +235,11 @@ signals:
     void materialsChanged();
     void lightingChanged();
     void cameraChanged();
+    // The user or a fit moved the orbit camera of this view.
+    void orbitChanged();
+    // Tells the scene to take this orbit.
+    void orbitGiven(double yaw, double pitch, double distance, const QVector3D& target, bool moved, bool flown);
+    void wireframeChanged();
     void showOnlyChanged();
     void nativeChanged();
     void nativeCloseChanged();
@@ -270,6 +296,9 @@ private:
     QVector3D cameraPosition_;
     QVector3D cameraTarget_;
     double cameraFov_ = 40.0;
+    Orbit orbit_;
+    bool following_ = false;
+    bool wireframe_ = false;
     QStringList showOnly_;
     int showOnlyMatched_ = -1;
     NativeViewModel* native_ = nullptr;
