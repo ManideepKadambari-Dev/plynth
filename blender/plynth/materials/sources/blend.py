@@ -169,7 +169,12 @@ def shader_principled(tree, socket, depth):
             return cut_out_principled(tree, node.inputs[0], first, False)
         return first or second
     if kind == "ShaderNodeAddShader":
-        return shader_principled(tree, node.inputs[0], depth + 1) or shader_principled(tree, node.inputs[1], depth + 1)
+        first = shader_principled(tree, node.inputs[0], depth + 1)
+        second = shader_principled(tree, node.inputs[1], depth + 1)
+        if first is not None and second is not None and first != second and all(
+                glass_behind(entry, depth + 1) is not None for entry in node.inputs):
+            return added_glass_principled(tree, first, second)
+        return first or second
     if kind == "ShaderNodeGroup" and node.node_tree is not None:
         return group_principled(tree, node, out, depth)
     if kind in OTHER_SHADERS:
@@ -322,6 +327,27 @@ def mixed_principled(tree, factor, first, second):
         copy_input(tree, a, by_identifier(mix.inputs, "A_" + kind))
         copy_input(tree, b, by_identifier(mix.inputs, "B_" + kind))
         tree.links.new(by_identifier(mix.outputs, "Result_" + kind), target)
+    return made
+
+
+# Makes a Principled BSDF for two glass shaders added together. Their colours add up, as crystal is often a red, a green
+# and a blue glass that are clear together; everything else is the first one's.
+def added_glass_principled(tree, first, second):
+    made = new_principled(tree)
+    for name in read_names(made):
+        if name != "Base Color":
+            copy_input(tree, first.inputs[name], made.inputs[name])
+    weight, source = transmission_input(made), transmission_input(first)
+    if weight is not None and source is not None:
+        copy_input(tree, source, weight)
+    total = tree.nodes.new("ShaderNodeMix")
+    total.data_type = "RGBA"
+    total.blend_type = "ADD"
+    total.clamp_result = True
+    by_identifier(total.inputs, "Factor_Float").default_value = 1.0
+    copy_input(tree, first.inputs["Base Color"], by_identifier(total.inputs, "A_Color"))
+    copy_input(tree, second.inputs["Base Color"], by_identifier(total.inputs, "B_Color"))
+    tree.links.new(by_identifier(total.outputs, "Result_Color"), made.inputs["Base Color"])
     return made
 
 

@@ -344,6 +344,28 @@ class ShaderLayoutTests(MaterialTest):
         self.assertTrue(result["ok"], result["error"])
         np.testing.assert_allclose(self.mean(result, "base_color"), [188, 0, 188], atol=3)
 
+    # Crystal made of a red, a green and a blue glass added together is clear, not the colour of the first one.
+    def test_added_glass_colours_add_up(self):
+        material, principled = bh.new_material("Crystal")
+        tree = material.node_tree
+        tree.nodes.remove(principled)
+        glasses = []
+        for colour in ((1.0, 0.0, 0.0, 1.0), (0.0, 1.0, 0.0, 1.0), (0.0, 0.0, 1.0, 1.0)):
+            glass = tree.nodes.new("ShaderNodeBsdfGlass")
+            glass.inputs["Color"].default_value = colour
+            glasses.append(glass)
+        two, three = tree.nodes.new("ShaderNodeAddShader"), tree.nodes.new("ShaderNodeAddShader")
+        tree.links.new(glasses[0].outputs[0], two.inputs[0])
+        tree.links.new(glasses[1].outputs[0], two.inputs[1])
+        tree.links.new(two.outputs[0], three.inputs[0])
+        tree.links.new(glasses[2].outputs[0], three.inputs[1])
+        output = next(n for n in tree.nodes if n.bl_idname == "ShaderNodeOutputMaterial")
+        tree.links.new(three.outputs[0], output.inputs["Surface"])
+        result = self.clean_material(material)
+        self.assertTrue(result["ok"], result["error"])
+        np.testing.assert_allclose(self.mean(result, "base_color"), [255, 255, 255], atol=2)
+        self.assertIn("transmission", result["output"]["maps"])
+
     # Makes a half and half mix of two Principled BSDFs with the given emission colours and strengths, and cleans it.
     def clean_glow_mix(self, first_glow, second_glow):
         material, first = bh.new_material("Mixed glow")
