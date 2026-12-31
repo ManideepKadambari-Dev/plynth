@@ -27,6 +27,14 @@ BACK_SLOT = "Window_Back"
 VERSION_SUFFIX = {looks.FAR: "_Far", looks.INTERIOR: "_Interior", looks.KIT: "_Kit"}
 
 
+# Says whether this Unreal measures draw distances to the edge of a component instead of its middle.
+def draws_to_edge():
+    try:
+        return bool(unreal.SystemLibrary.get_console_variable_bool_value("r.DistanceCullToSphereEdge"))
+    except Exception:
+        return False
+
+
 # Gives the building's components this send's looks before the Blueprint is written: the Blueprint's variation as
 # custom primitive data (issue 245), shared kit pieces their tiling (the kit's UVs are in metres), a far opaque twin
 # of every component with glass when far glass is on (issue 253), or the interior windows when fake interiors are on
@@ -56,7 +64,7 @@ def run(ctx):
     back = ctx.slot_key(BACK_SLOT) if ctx.pack else None
     ctx.components, needed = looks.apply(ctx.components, found, lambda item: mesh_keys(ctx, item), is_glass,
                                          needs_kit, lambda key: is_glass(key) or (back is not None and key == back),
-                                         assembly.glass_reach_m)
+                                         assembly.glass_reach_m, draws_to_edge())
     for key, kind in needed:
         make_version(ctx, entries, key, kind, interiors)
     shared = share_copy_values(ctx, entries)

@@ -91,14 +91,15 @@ def is_kit(item):
 # what the component shows, its own key when the component names its materials, else the mesh's own material, so a
 # library asset keeps the material of each of its slots. The far version of the building gets no twin. Fake interiors
 # swap the glass, and the keys is_interior names (the back plane of the exterior-only version), for the interior window
-# instead and need no twin. reach_of(item) says how far in metres the component goes from its own middle, where Unreal
-# measures draw distances from: the glass of a tower would otherwise turn opaque in front of someone at its door.
-def apply(specs, looks, keys_of, is_glass, needs_kit, is_interior=None, reach_of=None):
+# instead and need no twin. reach_of(item) says how far in metres the component goes from its own middle. Unreal
+# measures a farthest distance to the near edge of a component and a nearest distance to its far edge (to_edge), or
+# both to its middle, so the twin of a tower's glass starts later by its size, or it stands in the glass up close.
+def apply(specs, looks, keys_of, is_glass, needs_kit, is_interior=None, reach_of=None, to_edge=False):
     is_interior = is_interior or is_glass
     out = []
     needed = set()
     for item in specs:
-        distance = looks["far_glass"]
+        distance = starts = looks["far_glass"]
         if item["kind"] not in MESH_KINDS or item["values"].get("far"):
             out.append(item)
             continue
@@ -115,7 +116,8 @@ def apply(specs, looks, keys_of, is_glass, needs_kit, is_interior=None, reach_of
             keys = kit_keys
         glass = [key for key in keys if key and is_glass(split_key(key)[0])]
         if glass and distance is not None and reach_of is not None:
-            distance += reach_of(item)
+            reach = reach_of(item)
+            distance, starts = (distance, distance + 2.0 * reach) if to_edge else (distance + reach, distance + reach)
         rooms = [key for key in keys if key and is_interior(split_key(key)[0])]
         if rooms and looks["fake_interiors"]:
             keys = [variant_key(split_key(key)[0], INTERIOR) if key in rooms else key for key in keys]
@@ -126,7 +128,7 @@ def apply(specs, looks, keys_of, is_glass, needs_kit, is_interior=None, reach_of
             twin_keys = [variant_key(split_key(key)[0], FAR) if key in glass else (key if named else "")
                          for key in keys]
             set_materials(twin["values"], twin_keys, named)
-            twin["values"]["min_distance"] = round(distance * 100.0, 2)
+            twin["values"]["min_distance"] = round(starts * 100.0, 2)
             # The near component keeps the glass's collision; a second copy would only double it.
             twin["values"]["collision"] = False
             # See-through glass lets the sun in, so the twin does too. Its own shadow also drew stripes on it.

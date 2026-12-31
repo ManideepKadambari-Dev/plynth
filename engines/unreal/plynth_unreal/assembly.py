@@ -596,8 +596,7 @@ def window_glow_from_cm(ctx, specs=()):
     return min(found) if found else None
 
 
-# Returns how far a single mesh component goes from its own middle in metres, 0 when that is not known. Unreal measures
-# draw distances from there, so the glass of a whole tower needs this much more for the same distance from its front.
+# Returns how far a single mesh component goes from its own middle in metres, 0 when that is not known.
 def glass_reach_m(item):
     values = item["values"]
     mesh = ue.load(values.get("mesh")) if item["kind"] == "mesh" and values.get("mesh") else None
