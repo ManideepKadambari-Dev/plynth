@@ -35,7 +35,6 @@ namespace {
 
 constexpr long long kInstanceBytes = 16 * 4 + 4 * 4; // a matrix and a tint in the instance table
 constexpr std::size_t kMinLodTriangles = 200;
-constexpr unsigned kTextureThreads = 4;               // threads that scale display textures when no count is asked for
 constexpr double kFarFactor = 1.5;                    // the far version shows beyond this many building sizes
 constexpr long long kDefaultBudget = 2LL * 1024 * 1024 * 1024;
 constexpr long long kMostGroups = 5LL * 512 * 1024 * 1024;  // 2.5 GB: groups never fill more, however large the card is
@@ -70,6 +69,12 @@ long long graphicsBudget(long long card) {
 long long ramBudgetFor(long long held) {
     const long long ram = freeRam();
     return ram > 0 ? std::min((ram + held) / 4, kMostRam) : kDefaultBudget;
+}
+
+// Threads that scale display textures when no count is asked for: a third of the PC's, since each one holds a full
+// size picture in memory, and never fewer than 4 or more than 8.
+unsigned textureThreads() {
+    return std::clamp(std::thread::hardware_concurrency() / 3, 4u, 8u);
 }
 
 // Runs fn(i) for i below count on several threads. Stops handing out work when stop is asked for.
@@ -151,7 +156,7 @@ void shadePaintedMeshes(ViewScene& view, const std::unordered_map<std::string, s
         }
     }
     std::vector<std::array<float, 3>> means(materials.size(), std::array<float, 3>{0.5f, 0.5f, 0.5f});
-    parallelFor(materials.size(), threads != 0 ? threads : kTextureThreads, stop, [&](std::size_t i) {
+    parallelFor(materials.size(), threads != 0 ? threads : textureThreads(), stop, [&](std::size_t i) {
         if (materials[i] == nullptr)
             return;
         std::filesystem::path picture;
@@ -522,7 +527,7 @@ ViewScene makeViewScene(std::shared_ptr<const NativeScene> scene, const ViewScen
         }
     }
     // A big library map takes a quarter of a gigabyte to scale, so a few at a time keeps the peak low.
-    parallelFor(view.textures.size(), options.threads != 0 ? options.threads : kTextureThreads, stop, [&](std::size_t i) {
+    parallelFor(view.textures.size(), options.threads != 0 ? options.threads : textureThreads(), stop, [&](std::size_t i) {
         ViewTexture& texture = view.textures[i];
         if (texture.display == texture.full)
             return;
