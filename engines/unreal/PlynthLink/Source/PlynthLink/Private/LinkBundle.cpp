@@ -91,6 +91,11 @@ namespace
 		Number(Object, TEXT("vertices"), Mesh.Vertices);
 		Number(Object, TEXT("triangles"), Mesh.Triangles);
 		Mesh.bLibrary = Object->HasField(TEXT("library"));
+		const TSharedPtr<FJsonObject>* Library = nullptr;
+		if (Object->TryGetObjectField(TEXT("library"), Library))
+		{
+			(*Library)->TryGetStringField(TEXT("asset"), Mesh.LibraryAsset);
+		}
 
 		const TArray<TSharedPtr<FJsonValue>>* Streams = nullptr;
 		if (!Object->TryGetArrayField(TEXT("streams"), Streams))

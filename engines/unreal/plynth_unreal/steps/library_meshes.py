@@ -70,8 +70,10 @@ def take_built(ctx, items):
                 missing.append(path)
                 continue
             mesh = ue.load(path)
-            if state == "built":
-                ue.set_tag(mesh, library_manifest.TAG_LIBRARY, SOURCE_PREFIX + item["id"])
+            # The plugin tags what it builds. Writing the tag again would have every mesh saved a second time.
+            tag = SOURCE_PREFIX + item["id"]
+            if state == "built" and ue.get_tag(mesh, library_manifest.TAG_LIBRARY) != tag:
+                ue.set_tag(mesh, library_manifest.TAG_LIBRARY, tag)
             ctx.result.asset(path, ue.kind_of(mesh), "unchanged" if state == "cached" else "updated")
             mesh = None
             done = freed_at_times(done, path)

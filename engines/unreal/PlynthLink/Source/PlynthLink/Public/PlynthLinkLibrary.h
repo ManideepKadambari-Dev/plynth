@@ -80,6 +80,11 @@ public:
 								   const TArray<FString>& Roles, const TArray<FString>& LibraryTags, const TArray<FString>& SourceTags,
 								   TArray<FString>& FailedFiles);
 
+	// Starts decoding picture files in the background, so ImportTexturesFast finds them ready while the batch before is being
+	// saved. EstimateBytes is the memory they need. Returns false, starting nothing, when there is no room for them yet.
+	UFUNCTION(BlueprintCallable, Category = "Plynth Link")
+	static bool ReadTexturesAhead(const TArray<FString>& Files, int64 EstimateBytes);
+
 	// Sets everything of a material instance in one go: its parent, its static switches, textures, numbers and colours,
 	// with one update of the instance at the end. The editor's own setters update the instance after each value, which for
 	// a dozen values of each of hundreds of instances is most of the time of a send. The values it held before are cleared.

@@ -27,6 +27,7 @@ struct FLinkMesh
 	FString Collision;
 	int32 Lods = 0;
 	bool bLibrary = false;
+	FString LibraryAsset; // the id of the library asset the mesh belongs to, empty for a mesh of the building
 
 	const FLinkStream* FindStream(const TCHAR* Name) const;
 };

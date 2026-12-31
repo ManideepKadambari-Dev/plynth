@@ -28,3 +28,11 @@ struct FFastTexture
 // does not handle) is listed in Failed for the caller to import another way. Over an existing asset the source data is
 // replaced.
 void ImportTexturesFast(const FString& Folder, const TArray<FFastTexture>& Textures, TArray<FString>& Failed);
+
+// Starts decoding files in the background for a later ImportTexturesFast, which then only waits for what is not ready.
+// EstimateBytes is the memory the files need. Returns false, starting nothing, when they do not fit beside the files
+// already waiting: at most 3 GB, and always FreeFloor left free.
+bool ReadTexturesAhead(const TArray<FString>& Files, int64 EstimateBytes, uint64 FreeFloor);
+
+// Lets go of every file read ahead that was not used. Returns true when there was one.
+bool DropTexturesAhead();

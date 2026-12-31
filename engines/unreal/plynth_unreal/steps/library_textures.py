@@ -9,6 +9,8 @@ SOURCE_PREFIX = "texture:"
 # One batch of texture imports holds at most this many pictures and this much estimated memory.
 BATCH_TEXTURES = 32
 BATCH_BYTES = 1024 * 1024 * 1024
+# The plugin decodes this many batches in the background while one is saved, as far as the memory allows.
+BATCHES_AHEAD = 4
 
 
 # Reads the library manifest and imports every texture of the building and of the library exports once, by content
@@ -56,6 +58,7 @@ def finish(ctx, plan):
                             "programs and send again; textures already imported are kept." %
                             (len(batch), sum(entry["bytes"] for entry in batch) // (1024 * 1024)))
         textures = bring_in_batch(ctx, plugin, batch)
+        read_ahead(plugin, batches[number:number + BATCHES_AHEAD])
         # Python must let go of the textures first, or the engine cannot unload them and their source data stays.
         textures = asset = None
         gc.collect()
@@ -65,6 +68,16 @@ def finish(ctx, plan):
             ue.log("library texture batch %d of %d: %s" % (number, len(batches), summary))
     for entry in plan:
         ctx.result.asset(entry["path"], entry["kind"], entry["action"])
+
+
+# Has the plugin decode the next batches while this one is compiled and saved. Stops at the first that has no room yet.
+def read_ahead(plugin, batches):
+    reading = getattr(plugin, "read_textures_ahead", None) if plugin is not None else None
+    if reading is None:
+        return
+    for batch in batches:
+        if not reading([entry["file"] for entry in batch], sum(entry["bytes"] for entry in batch)):
+            return
 
 
 # Imports one batch. With the plugin the pictures are decoded side by side on every core and become textures with their

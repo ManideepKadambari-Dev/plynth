@@ -1,5 +1,6 @@
 #include "LinkMeshes.h"
 
+#include "Async/Async.h"
 #include "Async/ParallelFor.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/StaticMesh.h"
@@ -26,6 +27,7 @@ namespace
 	const TCHAR* const SourceTag = TEXT("PlynthSource");
 	const TCHAR* const SettingsTag = TEXT("PlynthLinkSettings");
 	const TCHAR* const LodsTag = TEXT("PlynthLinkLods");
+	const TCHAR* const LibraryTag = TEXT("PlynthLibrary");
 
 	// A mesh read and converted, waiting for its build.
 	struct FPending
@@ -611,6 +613,11 @@ namespace
 				FMetaData& Meta = Mesh->GetOutermost()->GetMetaData();
 				Meta.SetValue(Mesh, SourceTag, *Pending.Source->Hash);
 				Meta.SetValue(Mesh, SettingsTag, *Pending.SettingsKey);
+				// Tagged before the save, or the send would load and save every library mesh again only for this.
+				if (!Pending.Source->LibraryAsset.IsEmpty())
+				{
+					Meta.SetValue(Mesh, LibraryTag, *(TEXT("asset:") + Pending.Source->LibraryAsset));
+				}
 				Mesh->MarkPackageDirty();
 				if (!Pending.bExisted)
 				{
@@ -808,42 +815,65 @@ void BuildLinkMeshes(const FLinkBundle& Bundle, const TSet<FString>& Wanted, TAr
 		FString Error;
 		bool bOk = false;
 	};
-	int32 Next = 0;
-	while (Next < Todo.Num())
+	const auto WindowEnd = [&](int32 First, uint64& Window)
 	{
-		int32 End = Next;
-		uint64 Window = 0;
-		while (End < Todo.Num() && (End == Next || (Window + Todo[End].Estimate <= Budget && End - Next < 64)))
+		int32 End = First;
+		Window = 0;
+		while (End < Todo.Num() && (End == First || (Window + Todo[End].Estimate <= Budget && End - First < 64)))
 		{
 			Window += Todo[End].Estimate;
 			++End;
 		}
+		return End;
+	};
+	const auto ReadWindow = [&Todo, &Bundle](int32 First, int32 End)
+	{
 		TArray<FRead> Reads;
-		Reads.SetNum(End - Next);
+		Reads.SetNum(End - First);
+		ParallelFor(End - First, [&](int32 Index)
+		{
+			const FTodo& Item = Todo[First + Index];
+			FRead& Read = Reads[Index];
+			Read.Pending = MakeUnique<FPending>();
+			Read.Pending->Source = Item.Source;
+			Read.Pending->Start = Item.Start;
+			Read.Pending->SettingsKey = Item.SettingsKey;
+			TArray64<uint8> File;
+			if (!FFileHelper::LoadFileToArray(File, *Bundle.Resolve(Item.Source->File)))
+			{
+				Read.Error = FString::Printf(TEXT("The mesh file %s could not be read."), *Item.Source->File);
+			}
+			else if (MakeDescriptions(Bundle, *Item.Source, File, *Read.Pending, Read.bHasUv1, Read.bHasTangents, Read.bBigUv, Read.Error))
+			{
+				Read.bOk = true;
+			}
+			else if (Read.Error.IsEmpty())
+			{
+				Read.Error = TEXT("The mesh has no usable triangles.");
+			}
+		}, EParallelForFlags::Unbalanced);
+		return Reads;
+	};
+	// The window after the one being built is read in the background when both fit above the free floor.
+	TFuture<TArray<FRead>> Ahead;
+	int32 Next = 0;
+	while (Next < Todo.Num())
+	{
+		uint64 Window = 0;
+		const int32 End = WindowEnd(Next, Window);
+		TArray<FRead> Reads;
 		{
 			FLinkStepTimer Timer(Steps, TEXT("mesh_read"));
-			ParallelFor(End - Next, [&](int32 Index)
+			Reads = Ahead.IsValid() ? Ahead.Consume() : ReadWindow(Next, End);
+		}
+		if (End < Todo.Num())
+		{
+			uint64 Following = 0;
+			const int32 Last = WindowEnd(End, Following);
+			if (FPlatformMemory::GetStats().AvailablePhysical >= kLinkFreeFloorBytes + Window + Following)
 			{
-				const FTodo& Item = Todo[Next + Index];
-				FRead& Read = Reads[Index];
-				Read.Pending = MakeUnique<FPending>();
-				Read.Pending->Source = Item.Source;
-				Read.Pending->Start = Item.Start;
-				Read.Pending->SettingsKey = Item.SettingsKey;
-				TArray64<uint8> File;
-				if (!FFileHelper::LoadFileToArray(File, *Bundle.Resolve(Item.Source->File)))
-				{
-					Read.Error = FString::Printf(TEXT("The mesh file %s could not be read."), *Item.Source->File);
-				}
-				else if (MakeDescriptions(Bundle, *Item.Source, File, *Read.Pending, Read.bHasUv1, Read.bHasTangents, Read.bBigUv, Read.Error))
-				{
-					Read.bOk = true;
-				}
-				else if (Read.Error.IsEmpty())
-				{
-					Read.Error = TEXT("The mesh has no usable triangles.");
-				}
-			});
+				Ahead = Async(EAsyncExecution::Thread, [&ReadWindow, End, Last]() { return ReadWindow(End, Last); });
+			}
 		}
 		for (int32 Index = 0; Index < Reads.Num(); ++Index)
 		{

@@ -1,5 +1,6 @@
 #include "LinkTextures.h"
 
+#include "Async/Async.h"
 #include "Async/ParallelFor.h"
 #include "AssetImportTask.h"
 #include "IImageWrapper.h"
@@ -8,6 +9,7 @@
 #include "AssetToolsModule.h"
 #include "Engine/Texture.h"
 #include "Engine/Texture2D.h"
+#include "HAL/PlatformMemory.h"
 #include "Misc/FileHelper.h"
 #include "Factories/TextureFactory.h"
 #include "IAssetTools.h"
@@ -133,7 +135,7 @@ namespace
 	// A decoded picture waiting for its texture.
 	struct FDecoded
 	{
-		TArray64<uint8> Raw;
+		UE::Serialization::FEditorBulkData::FSharedBufferWithID Pixels;
 		int32 Width = 0;
 		int32 Height = 0;
 		int32 Bits = 8;
@@ -188,22 +190,103 @@ namespace
 		{
 			return false;
 		}
-		Out.Raw = MoveTemp(Raw);
+		// The engine names a texture's source by a hash of its pixels, which for a large picture takes a while, so it is made here.
+		Out.Pixels = UE::Serialization::FEditorBulkData::FSharedBufferWithID(MakeSharedBufferFromArray(MoveTemp(Raw)));
 		Out.bOk = true;
 		return true;
 	}
+
+	// The files being decoded for a later batch, by path. Only the editor's main thread touches the list.
+	struct FAhead
+	{
+		TFuture<TSharedPtr<FDecoded>> Picture;
+		int64 Bytes = 0;
+	};
+	TMap<FString, FAhead> Ahead;
+	int64 AheadBytes = 0;
+	const int64 AheadLimit = 3ll * 1024 * 1024 * 1024;
+
+	// Takes a file read ahead out of the list, waiting for it when it is still being decoded.
+	TSharedPtr<FDecoded> TakeAhead(const FString& File)
+	{
+		FAhead Found;
+		if (!Ahead.RemoveAndCopyValue(File, Found))
+		{
+			return nullptr;
+		}
+		AheadBytes -= Found.Bytes;
+		return Found.Picture.Get();
+	}
+}
+
+bool ReadTexturesAhead(const TArray<FString>& Files, int64 EstimateBytes, uint64 FreeFloor)
+{
+	TArray<FString> Todo;
+	for (const FString& File : Files)
+	{
+		if (!Ahead.Contains(File))
+		{
+			Todo.AddUnique(File);
+		}
+	}
+	if (Todo.IsEmpty())
+	{
+		return true;
+	}
+	const uint64 Need = FreeFloor + static_cast<uint64>(AheadBytes + FMath::Max<int64>(EstimateBytes, 0));
+	if (AheadBytes + EstimateBytes > AheadLimit || FPlatformMemory::GetStats().AvailablePhysical < Need)
+	{
+		return false;
+	}
+	IImageWrapperModule& Wrappers = FModuleManager::LoadModuleChecked<IImageWrapperModule>("ImageWrapper");
+	for (const FString& File : Todo)
+	{
+		FAhead Item;
+		Item.Bytes = EstimateBytes / Todo.Num();
+		Item.Picture = Async(EAsyncExecution::ThreadPool, [&Wrappers, File]()
+		{
+			TSharedPtr<FDecoded> Picture = MakeShared<FDecoded>();
+			Decode(Wrappers, File, *Picture);
+			return Picture;
+		});
+		AheadBytes += Item.Bytes;
+		Ahead.Add(File, MoveTemp(Item));
+	}
+	return true;
+}
+
+bool DropTexturesAhead()
+{
+	const bool bAny = !Ahead.IsEmpty();
+	for (TPair<FString, FAhead>& Pair : Ahead)
+	{
+		Pair.Value.Picture.Wait();
+	}
+	Ahead.Empty();
+	AheadBytes = 0;
+	return bAny;
 }
 
 void ImportTexturesFast(const FString& Folder, const TArray<FFastTexture>& Textures, TArray<FString>& Failed)
 {
 	IImageWrapperModule& Wrappers = FModuleManager::LoadModuleChecked<IImageWrapperModule>("ImageWrapper");
-	TArray<FDecoded> Decoded;
-	Decoded.SetNum(Textures.Num());
-	ParallelFor(Textures.Num(), [&](int32 Index) { Decode(Wrappers, Textures[Index].File, Decoded[Index]); });
+	TArray<TSharedPtr<FDecoded>> Decoded;
+	for (const FFastTexture& Texture : Textures)
+	{
+		Decoded.Add(TakeAhead(Texture.File));
+	}
+	ParallelFor(Textures.Num(), [&](int32 Index)
+	{
+		if (!Decoded[Index])
+		{
+			Decoded[Index] = MakeShared<FDecoded>();
+			Decode(Wrappers, Textures[Index].File, *Decoded[Index]);
+		}
+	}, EParallelForFlags::Unbalanced);
 	for (int32 Index = 0; Index < Textures.Num(); ++Index)
 	{
 		const FFastTexture& Item = Textures[Index];
-		FDecoded& Pixels = Decoded[Index];
+		FDecoded& Pixels = *Decoded[Index];
 		if (!Pixels.bOk)
 		{
 			Failed.Add(Item.File);
@@ -218,8 +301,7 @@ void ImportTexturesFast(const FString& Folder, const TArray<FFastTexture>& Textu
 			Texture = NewObject<UTexture2D>(Package, FName(*Item.Name), RF_Public | RF_Standalone | RF_Transactional);
 		}
 		Texture->PreEditChange(nullptr);
-		Texture->Source.Init(Pixels.Width, Pixels.Height, 1, 1, Pixels.Format, Pixels.Raw.GetData());
-		Pixels.Raw.Empty();
+		Texture->Source.Init(Pixels.Width, Pixels.Height, 1, 1, Pixels.Format, MoveTemp(Pixels.Pixels));
 		const bool bNormal = Item.Role == TEXT("normal") || Item.Role == TEXT("coat_normal");
 		Texture->CompressionSettings = CompressionOf(Item.Role, Pixels.Bits, true);
 		Texture->SRGB = Item.Role == TEXT("base_color") || Item.Role == TEXT("emission") || Item.Role == TEXT("specular_tint")

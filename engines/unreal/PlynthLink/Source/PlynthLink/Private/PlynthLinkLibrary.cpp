@@ -1,5 +1,6 @@
 #include "PlynthLinkLibrary.h"
 
+#include "Async/ParallelFor.h"
 #include "DataValidationSettings.h"
 #include "MaterialEditingLibrary.h"
 #include "Engine/Blueprint.h"
@@ -170,6 +171,7 @@ bool UPlynthLinkLibrary::WaitForMemory(int64 EstimateBytes)
 		{
 			return true;
 		}
+		DropTexturesAhead();
 		FinishCompiles();
 		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 	}
@@ -299,6 +301,7 @@ static bool BlueprintInUse(UBlueprint* Blueprint)
 FString UPlynthLinkLibrary::ReleaseMemory(const FString& ContentFolder)
 {
 	const uint64 Before = FPlatformMemory::GetStats().UsedPhysical;
+	DropTexturesAhead();
 	FinishCompiles();
 	const FString Root = ContentFolder.EndsWith(TEXT("/")) ? ContentFolder : ContentFolder + TEXT("/");
 	TArray<UPackage*> Packages;
@@ -432,6 +435,15 @@ FString UPlynthLinkLibrary::FinishTextureBatch(const TArray<FString>& PackagePat
 		}
 		Run();
 	}
+	// Saving packs each texture's source pixels one texture after another; packed here first, side by side, a save only writes.
+	ParallelFor(Watched.Num(), [&Watched](int32 Index)
+	{
+		if (UTexture* Texture = Watched[Index].Get())
+		{
+			Texture->Source.Compress();
+		}
+	}, EParallelForFlags::Unbalanced);
+	const double Packed = FPlatformTime::Seconds();
 	if (!Packages.IsEmpty())
 	{
 		const bool bSaved = UEditorLoadingAndSavingUtils::SavePackages(Packages, true);
@@ -501,9 +513,9 @@ FString UPlynthLinkLibrary::FinishTextureBatch(const TArray<FString>& PackagePat
 	const FPlatformMemoryStats After = FPlatformMemory::GetStats();
 	const uint64 Mb = 1024 * 1024;
 	UE_LOG(LogTemp, Display, TEXT("Plynth Link: compressed %d textures in this batch."), Compiled);
-	return FString::Printf(TEXT("%d textures (%d still loaded), memory used %llu MB before and %llu MB after, peak %llu MB, %d ms"),
+	return FString::Printf(TEXT("%d textures (%d still loaded), memory used %llu MB before and %llu MB after, peak %llu MB, %d ms, of it %d ms packing"),
 						   Packages.Num(), Still, Before / Mb, After.UsedPhysical / Mb, After.PeakUsedPhysical / Mb,
-						   static_cast<int32>((FPlatformTime::Seconds() - Start) * 1000.0));
+						   static_cast<int32>((FPlatformTime::Seconds() - Start) * 1000.0), static_cast<int32>((Packed - Start) * 1000.0));
 }
 
 bool UPlynthLinkLibrary::SetDataValidation(bool bEnabled)
@@ -537,6 +549,11 @@ bool UPlynthLinkLibrary::ImportTexturesFast(const FString& Folder, const TArray<
 	FailedFiles.Reset();
 	::ImportTexturesFast(Folder, Items, FailedFiles);
 	return FailedFiles.IsEmpty();
+}
+
+bool UPlynthLinkLibrary::ReadTexturesAhead(const TArray<FString>& Files, int64 EstimateBytes)
+{
+	return ::ReadTexturesAhead(Files, EstimateBytes, kLinkFreeFloorBytes);
 }
 
 bool UPlynthLinkLibrary::FillMaterialInstance(UMaterialInstanceConstant* Instance, UMaterialInterface* Parent, const TMap<FString, bool>& Switches,

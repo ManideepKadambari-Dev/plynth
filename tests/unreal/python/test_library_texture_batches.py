@@ -91,6 +91,16 @@ class LibraryTextureBatchTests(unittest.TestCase):
                 library_textures.finish(ctx, [entry("T1")])
         imported.assert_not_called()
 
+    def test_the_next_batches_are_read_ahead_until_one_has_no_room(self):
+        plugin = FakePlugin()
+        asked = []
+        plugin.read_textures_ahead = lambda files, size: asked.append((files, size)) or len(asked) < 2
+        batches = [[entry("A", 5)], [entry("B", 6), entry("C", 7)], [entry("D", 8)]]
+        library_textures.read_ahead(plugin, batches)
+        self.assertEqual(asked, [(["C:/lib/A.png"], 5), (["C:/lib/B.png", "C:/lib/C.png"], 13)])
+        library_textures.read_ahead(FakePlugin(), batches)
+        library_textures.read_ahead(None, batches)
+
 
 if __name__ == "__main__":
     unittest.main()
