@@ -8,10 +8,10 @@ This release is about speed. Building and exporting no longer start Blender. The
 
 ## Speed
 
-- **The native build.** Plynth builds the building in memory and writes one GLB, `build\building.glb`. The furnished Modmodern House built in 93 seconds with Blender and builds in 3 to 6 seconds now.
-- **A much faster export.** The same house exported in 863 seconds and now exports in about 8 seconds.
-- **A faster send to Unreal Engine.** The first send of that house takes about 160 seconds, and sending it again takes under 10 seconds.
-- **A 3D view for large buildings.** The 3D view draws repeated parts once for every copy, so large buildings stay smooth. It uses the fast graphics card of a PC that has two, and full size pictures near the camera only.
+- **The native build.** Plynth builds the building in memory and writes one GLB, `build\building.glb`. A furnished two floor house that took 93 seconds with Blender now builds in about 11 seconds, and a 24 floor office tower with all its furniture in 30 to 80 seconds.
+- **A much faster export.** The same house exported in 863 seconds and now exports in about 24 seconds.
+- **A faster send to Unreal Engine.** The first send of that house, export included, takes about three minutes. Most of that is Unreal saving full size textures and detailed furniture. The first send on a new PC can take longer.
+- **A 3D view for large buildings.** The 3D view draws repeated parts once for every copy, so large buildings stay smooth: the office tower turns at about 40 frames a second on an RTX 4070. The first view of a building takes longer, because its pictures are prepared once. It uses the fast graphics card of a PC that has two, and full size pictures near the camera only.
 - **Opening a project no longer freezes the window.** A project opens in the background with a progress line and a Cancel button, and the project you have open stays until the new one is read.
 - **Lighter copies of heavy assets.** Some store models have millions of triangles. Select one in the Assets window, press **Optimize**, compare the original and the lighter copy side by side, and use the copy only if you like it. The original always stays. `plynth assets lighter` does the same.
 
