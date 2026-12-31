@@ -647,15 +647,15 @@ private:
     void push(Index a)
     {
         if (locked_[a] || count_[a] == 0) return;
-        double least = std::numeric_limits<double>::max();
+        double cheapest = std::numeric_limits<double>::max();
         for (Index i = 0; i < count_[a]; ++i) {
             const Index t = pool_[first_[a] + i];
             for (std::size_t k = 0; k < 3; ++k) {
                 const Index b = pointAt(t, k);
-                if (b != a) least = std::min(least, cost(a, b));
+                if (b != a) cheapest = std::min(cheapest, cost(a, b));
             }
         }
-        if (least < mostCost()) heap_.push({least, a, stamp_[a]});
+        if (cheapest < mostCost()) heap_.push({cheapest, a, stamp_[a]});
     }
 
     double least(const Vec& face, const std::array<Index, 3>& w) const
