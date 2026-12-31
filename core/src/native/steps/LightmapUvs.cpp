@@ -1,4 +1,5 @@
 #include "LightmapUvs.h"
+#include "OwnUvLayout.h"
 
 #include "../../Sha1.h"
 #include "ExportState.h"
@@ -32,6 +33,7 @@ constexpr double kTexelsPerMetre = 16.0;
 constexpr double kSmallestMap = 32.0;
 constexpr double kLargestMap = 2048.0;
 constexpr int kPaddingTexels = 2;
+constexpr std::size_t kDenseTriangles = 50000;
 constexpr char kLayoutMark[8] = {'P', 'L', 'Y', 'L', 'M', 'A', 'P', '1'};
 
 // Frees an atlas when it goes out of use.
@@ -76,6 +78,12 @@ std::optional<LightmapLayout> makeLightmapLayout(const NativeMesh& mesh) {
         return std::nullopt;
     }
     const double texels = std::clamp(side * kTexelsPerMetre, kSmallestMap, kLargestMap) / side;
+    // Cutting up a store model of millions of triangles takes minutes, and it comes with good UV pieces of its own.
+    if (mesh.indices.size() / 3 >= kDenseTriangles) {
+        if (std::optional<LightmapLayout> own = makeOwnUvLayout(mesh, texels, kPaddingTexels)) {
+            return own;
+        }
+    }
     AtlasHolder holder;
     xatlas::MeshDecl decl;
     decl.vertexCount = static_cast<std::uint32_t>(mesh.positions.size());

@@ -306,6 +306,87 @@ TEST_CASE("a lightmap UV map lies in the square with no overlap and keeps the me
     CHECK_FALSE(uvsOverlap(baked));
 }
 
+TEST_CASE("a dense model keeps its own UV pieces for baked light and no two faces share a spot", "[core][native][lightmap]") {
+    // A sheet of 80,000 triangles rolled up twice, with the same UVs on both turns, the last strip without any UVs.
+    constexpr int kAcross = 400;
+    constexpr int kAlong = 100;
+    NativeMesh mesh;
+    mesh.uvs.emplace_back();
+    for (int i = 0; i <= kAcross; ++i) {
+        for (int j = 0; j <= kAlong; ++j) {
+            const double turn = 4.0 * 3.14159265 * i / kAcross;
+            const double r = 1.0 + 0.5 * i / kAcross;
+            mesh.positions.push_back({static_cast<float>(r * std::cos(turn)), static_cast<float>(r * std::sin(turn)), 2.0f * j / kAlong});
+            const float along = static_cast<float>(j) / kAlong;
+            // The UVs go forth and back in a circle, so the second turn lies on the first.
+            mesh.uvs[0].push_back(j >= kAlong - 1 ? Float2{0.5f, 0.5f}
+                                                  : Float2{static_cast<float>(0.5 + (0.2 + 0.3 * along) * std::cos(turn)), static_cast<float>(0.5 + (0.2 + 0.3 * along) * std::sin(turn))});
+        }
+    }
+    for (std::uint32_t i = 0; i < kAcross; ++i) {
+        for (std::uint32_t j = 0; j < kAlong; ++j) {
+            const std::uint32_t k = i * (kAlong + 1) + j;
+            for (const std::uint32_t v : {k, k + kAlong + 1, k + 1, k + 1, k + kAlong + 1, k + kAlong + 2}) mesh.indices.push_back(v);
+        }
+    }
+    REQUIRE(mesh.indices.size() / 3 >= 50000);
+    const std::vector<Float3> before = mesh.positions;
+    const std::vector<std::uint32_t> faces = mesh.indices;
+    const auto layout = nativekit::makeLightmapLayout(mesh);
+    REQUIRE(layout.has_value());
+    CHECK(*nativekit::makeLightmapLayout(mesh)->uv.data() == *layout->uv.data());
+    REQUIRE(nativekit::applyLightmapLayout(mesh, *layout));
+    std::size_t moved = 0;
+    for (std::size_t i = 0; i < faces.size(); ++i) moved += mesh.positions[mesh.indices[i]] == before[faces[i]] ? 0 : 1;
+    CHECK(moved == 0);
+    // Every texel of a fine picture has one face, and faces get a share of it that fits their size.
+    constexpr int kSide = 1024;
+    std::vector<unsigned char> used(static_cast<std::size_t>(kSide) * kSide, 0);
+    std::size_t covered = 0;
+    std::size_t shared = 0;
+    std::size_t outside = 0;
+    double least = 1e30;
+    double most = 0.0;
+    const std::vector<Float2>& uv = mesh.uvs[1];
+    for (std::size_t t = 0; t < faces.size(); t += 3) {
+        const Float2 a = uv[mesh.indices[t]];
+        const Float2 b = uv[mesh.indices[t + 1]];
+        const Float2 c = uv[mesh.indices[t + 2]];
+        for (const Float2& q : {a, b, c}) outside += q.x < 0 || q.x > 1 || q.y < 0 || q.y > 1 ? 1 : 0;
+        const double det = (double(b.y) - c.y) * (double(a.x) - c.x) + (double(c.x) - b.x) * (double(a.y) - c.y);
+        const Float3 pa = mesh.positions[mesh.indices[t]];
+        const Float3 pb = mesh.positions[mesh.indices[t + 1]];
+        const Float3 pc = mesh.positions[mesh.indices[t + 2]];
+        const double x1 = pb.x - pa.x, y1 = pb.y - pa.y, z1 = pb.z - pa.z, x2 = pc.x - pa.x, y2 = pc.y - pa.y, z2 = pc.z - pa.z;
+        const double surface = std::sqrt(std::pow(y1 * z2 - z1 * y2, 2) + std::pow(z1 * x2 - x1 * z2, 2) + std::pow(x1 * y2 - y1 * x2, 2));
+        least = std::min(least, std::abs(det) / surface);
+        most = std::max(most, std::abs(det) / surface);
+        if (std::abs(det) < 1e-14) continue;
+        const auto low = [](float p, float q, float r) { return std::max(0, static_cast<int>(std::floor(std::min({p, q, r}) * kSide - 0.5))); };
+        const auto high = [](float p, float q, float r) { return std::min(kSide - 1, static_cast<int>(std::ceil(std::max({p, q, r}) * kSide))); };
+        for (int y = low(a.y, b.y, c.y); y <= high(a.y, b.y, c.y); ++y) {
+            for (int x = low(a.x, b.x, c.x); x <= high(a.x, b.x, c.x); ++x) {
+                const double px = (x + 0.5) / kSide;
+                const double py = (y + 0.5) / kSide;
+                const double w1 = ((double(b.y) - c.y) * (px - c.x) + (double(c.x) - b.x) * (py - c.y)) / det;
+                const double w2 = ((double(c.y) - a.y) * (px - c.x) + (double(a.x) - c.x) * (py - c.y)) / det;
+                if (w1 <= 1e-6 || w2 <= 1e-6 || w1 + w2 >= 1.0 - 1e-6) continue;
+                unsigned char& texel = used[static_cast<std::size_t>(y) * kSide + static_cast<std::size_t>(x)];
+                ++covered;
+                shared += texel ? 1 : 0;
+                texel = 1;
+            }
+        }
+    }
+    CHECK(outside == 0);
+    INFO(covered << " covered, " << shared << " shared");
+    CHECK(shared == 0);
+    CHECK(covered > used.size() / 4);
+    INFO("the share of the picture for its size goes from " << least << " to " << most);
+    CHECK(least > 0.0);
+    CHECK(most < least * 40.0);
+}
+
 TEST_CASE("many lightmap unwraps at the same time all come to an end", "[core][native][lightmap]") {
     NativeMesh mesh;
     mesh.positions = {{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}, {0, 0, 1}, {1, 0, 1}, {1, 1, 1}, {0, 1, 1}};
