@@ -151,6 +151,8 @@ NativePartSlotsMade namePartSlots(NativeScene& scene, const Project& built, cons
         const SceneMaterials shown(scene);
         std::set<std::string> reported;
         const std::size_t meshes = scene.meshes.size();
+        std::set<std::string> taken;
+        for (const NativeMesh& mesh : scene.meshes) taken.insert(mesh.name);
         for (std::size_t m = 0; m < meshes; ++m) {
             const std::map<std::string, std::vector<std::size_t>>& users = usersOf[m];
             if (users.empty() || (users.size() > 1 && !options.ownMeshes)) continue;
@@ -225,6 +227,7 @@ NativePartSlotsMade namePartSlots(NativeScene& scene, const Project& built, cons
                 }
                 if (!first) {
                     mesh.name = prefix + lead.object;
+                    for (int n = 2; !taken.insert(mesh.name).second; ++n) mesh.name = prefix + lead.object + "_" + std::to_string(n);
                     made.copies.emplace_back(shared.name, mesh.name);
                 }
                 setMeshHash(mesh);

@@ -234,6 +234,15 @@ TEST_CASE("a shared mesh named after a later object is split without giving a na
     CHECK(scene.meshes[scene.instances[1].mesh].name == "House_" + scene.instances[1].object);
 }
 
+TEST_CASE("a mesh another place still needs as it is gives the split copy a free name", "[core][native][partslots]") {
+    NativeScene scene = twoFrames();
+    scene.materials.push_back(plainMaterial("asset:oak_leaf:Wood", "OakLeaf_Wood"));
+    scene.instances[1].materials = {"asset:oak_leaf:Wood"};
+    namePartSlots(scene, house(), {});
+    std::set<std::string> names;
+    for (const NativeMesh& mesh : scene.meshes) CHECK(names.insert(mesh.name).second);
+}
+
 TEST_CASE("a piece that shows an asset's material keeps the asset's slots", "[core][native][partslots]") {
     NativeScene scene = twoFrames();
     scene.materials.push_back(plainMaterial("asset:oak_leaf:Wood", "OakLeaf_Wood"));
