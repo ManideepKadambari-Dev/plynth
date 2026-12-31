@@ -7,6 +7,7 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -135,6 +136,33 @@ struct BakeResult {
 // normal gets away without meeting another triangle. The inside faces of walls and the tops of ceilings
 // under a roof are not.
 std::vector<char> visibleFromOutside(const std::vector<SourceTri>& tris);
+
+// The same question for a building whose parts repeat, such as one detailed door used on every floor. A mesh used many
+// times is held once, so a tower does not need the memory of every copy.
+class OpenView {
+public:
+    struct Place {
+        const NativeMesh* mesh = nullptr;
+        NativeMatrix transform{};
+    };
+    // Says which triangles count as gone and block nothing.
+    using Ignored = std::function<bool(const std::array<Float3, 3>&)>;
+
+    OpenView(const std::vector<Place>& places, const std::vector<std::array<Float3, 3>>& extra, Ignored ignored);
+    ~OpenView();
+    OpenView(const OpenView&) = delete;
+    OpenView& operator=(const OpenView&) = delete;
+
+    // Whether a triangle, given in the world and anticlockwise seen from its front, can be seen from outside.
+    bool sees(const std::array<Float3, 3>& triangle) const;
+
+    // A triangle of a mesh where its place puts it.
+    static std::array<Float3, 3> placed(const NativeMesh& mesh, const NativeMatrix& transform, std::size_t triangle);
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
 
 // Unwraps the far triangles into one picture and bakes the sources into it.
 BakeResult bakeFar(const BakeRequest& request);

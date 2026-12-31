@@ -29,6 +29,7 @@ constexpr int kLeafSize = 4;
 constexpr int kBins = 12;
 constexpr int kMaxLevels = 14;
 constexpr std::size_t kParallelBuild = 8192;
+constexpr std::size_t kSharedTriangles = 1000;
 
 double nowMs() {
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -206,13 +207,36 @@ public:
     // The nearest triangle along the ray from origin in dir within tmax. Both faces count.
     Hit closest(V3 origin, V3 dir, float tmax) const {
         Hit hit;
-        if (tris_.empty()) return hit;
+        hit.t = tmax;
+        walk(origin, dir, hit, [](const Hit&) { return false; });
+        return hit;
+    }
+
+    // Whether the ray meets a triangle that blocks, asked by its number.
+    template <typename Blocks>
+    bool meets(V3 origin, V3 dir, float tmax, const Blocks& blocks) const {
+        bool met = false;
+        Hit hit;
+        hit.t = tmax;
+        const float whole = tmax;
+        walk(origin, dir, hit, [&](Hit& found) {
+            met = blocks(found.tri);
+            if (!met) found.t = whole;
+            return met;
+        });
+        return met;
+    }
+
+private:
+    // Follows a ray through the tree, nearer and nearer, until done says to stop.
+    template <typename Done>
+    void walk(V3 origin, V3 dir, Hit& hit, const Done& done) const {
+        if (tris_.empty()) return;
         const V3 inv{1.0f / (std::abs(dir.x) > 1e-20f ? dir.x : 1e-20f), 1.0f / (std::abs(dir.y) > 1e-20f ? dir.y : 1e-20f),
                      1.0f / (std::abs(dir.z) > 1e-20f ? dir.z : 1e-20f)};
         std::uint32_t stack[128];
         int top = 0;
         stack[top++] = 0;
-        hit.t = tmax;
         while (top > 0) {
             const Node& node = nodes_[stack[--top]];
             float t0 = 0.0f;
@@ -255,13 +279,12 @@ public:
                     hit.u = u;
                     hit.v = v;
                     hit.tri = t.id;
+                    if (done(hit)) return;
                 }
             }
         }
-        return hit;
     }
 
-private:
     struct Ref {
         float lo[3];
         float hi[3];
@@ -477,34 +500,194 @@ std::uint8_t encodeSrgb(float linear) {
 
 float decodeSrgb(std::uint8_t value) { return tables().decode[value]; }
 
+namespace {
+
+// Four points spread over a triangle, each looking straight out along the normal. A slanted ray would get out of a narrow
+// reveal, which is no outside face.
+template <typename Blocked>
+bool looksOut(Float3 p0, Float3 p1, Float3 p2, const Blocked& blocked) {
+    const V3 a = fromFloat3(p0);
+    const V3 b = fromFloat3(p1);
+    const V3 c = fromFloat3(p2);
+    const V3 cr = cross3(sub(b, a), sub(c, a));
+    const float length = std::sqrt(dot3(cr, cr));
+    if (length < 1e-12f) return false;
+    const V3 n{cr.x / length, cr.y / length, cr.z / length};
+    const float weights[4][3] = {{1.0f / 3, 1.0f / 3, 1.0f / 3}, {0.6f, 0.2f, 0.2f}, {0.2f, 0.6f, 0.2f}, {0.2f, 0.2f, 0.6f}};
+    for (const auto& w : weights) {
+        const V3 origin{w[0] * a.x + w[1] * b.x + w[2] * c.x + n.x * 1e-3f, w[0] * a.y + w[1] * b.y + w[2] * c.y + n.y * 1e-3f,
+                        w[0] * a.z + w[1] * b.z + w[2] * c.z + n.z * 1e-3f};
+        if (!blocked(origin, n)) return true;
+    }
+    return false;
+}
+
+}
+
 std::vector<char> visibleFromOutside(const std::vector<SourceTri>& tris) {
     std::vector<char> visible(tris.size(), 0);
     if (tris.empty()) return visible;
     const Bvh bvh(tris);
+    const auto blocked = [&](V3 origin, V3 dir) { return bvh.meets(origin, dir, 1e5f, [](std::uint32_t) { return true; }); };
     tbb::parallel_for(tbb::blocked_range<std::size_t>(0, tris.size(), 256), [&](const tbb::blocked_range<std::size_t>& range) {
-        for (std::size_t i = range.begin(); i < range.end(); ++i) {
-            const SourceTri& t = tris[i];
-            const V3 a = fromFloat3(t.p[0]);
-            const V3 b = fromFloat3(t.p[1]);
-            const V3 c = fromFloat3(t.p[2]);
-            const V3 cr = cross3(sub(b, a), sub(c, a));
-            const float length = std::sqrt(dot3(cr, cr));
-            if (length < 1e-12f) continue;
-            const V3 n{cr.x / length, cr.y / length, cr.z / length};
-            // Four points spread over the triangle, each looking straight out along the normal. A slanted ray would
-            // get out of a narrow reveal, which is no outside face.
-            const float weights[4][3] = {{1.0f / 3, 1.0f / 3, 1.0f / 3}, {0.6f, 0.2f, 0.2f}, {0.2f, 0.6f, 0.2f}, {0.2f, 0.2f, 0.6f}};
-            for (const auto& w : weights) {
-                const V3 origin{w[0] * a.x + w[1] * b.x + w[2] * c.x + n.x * 1e-3f, w[0] * a.y + w[1] * b.y + w[2] * c.y + n.y * 1e-3f,
-                                w[0] * a.z + w[1] * b.z + w[2] * c.z + n.z * 1e-3f};
-                if (bvh.closest(origin, n, 1e5f).tri == 0xffffffffu) {
-                    visible[i] = 1;
-                    break;
-                }
-            }
-        }
+        for (std::size_t i = range.begin(); i < range.end(); ++i) visible[i] = looksOut(tris[i].p[0], tris[i].p[1], tris[i].p[2], blocked) ? 1 : 0;
     });
     return visible;
+}
+
+namespace {
+
+struct Box {
+    float lo[3] = {1e30f, 1e30f, 1e30f};
+    float hi[3] = {-1e30f, -1e30f, -1e30f};
+
+    void add(const Float3& p) {
+        const float v[3] = {p.x, p.y, p.z};
+        for (int a = 0; a < 3; ++a) {
+            lo[a] = std::min(lo[a], v[a]);
+            hi[a] = std::max(hi[a], v[a]);
+        }
+    }
+
+    bool meets(V3 o, V3 d) const {
+        const float from[3] = {o.x, o.y, o.z};
+        const float along[3] = {d.x, d.y, d.z};
+        float t0 = 0.0f;
+        float t1 = 1e5f;
+        for (int a = 0; a < 3; ++a) {
+            const float inv = 1.0f / (std::abs(along[a]) > 1e-20f ? along[a] : 1e-20f);
+            float near = (lo[a] - from[a]) * inv;
+            float far = (hi[a] - from[a]) * inv;
+            if (near > far) std::swap(near, far);
+            t0 = std::max(t0, near);
+            t1 = std::min(t1, far);
+            if (t0 > t1) return false;
+        }
+        return true;
+    }
+};
+
+V3 turned(const std::array<double, 12>& m, V3 v, bool point) {
+    const double w = point ? 1.0 : 0.0;
+    return {static_cast<float>(m[0] * v.x + m[1] * v.y + m[2] * v.z + m[3] * w), static_cast<float>(m[4] * v.x + m[5] * v.y + m[6] * v.z + m[7] * w),
+            static_cast<float>(m[8] * v.x + m[9] * v.y + m[10] * v.z + m[11] * w)};
+}
+
+// The way back from the world into a mesh, by rows. False when the place squashes the mesh flat.
+bool wayBack(const NativeMatrix& m, std::array<double, 12>& out) {
+    const double a = m[0], b = m[4], c = m[8], d = m[1], e = m[5], f = m[9], g = m[2], h = m[6], i = m[10];
+    const double det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+    if (std::abs(det) < 1e-9) return false;
+    const double r[9] = {(e * i - f * h) / det, (c * h - b * i) / det, (b * f - c * e) / det, (f * g - d * i) / det, (a * i - c * g) / det,
+                         (c * d - a * f) / det, (d * h - e * g) / det, (b * g - a * h) / det, (a * e - b * d) / det};
+    for (int row = 0; row < 3; ++row) {
+        const double* k = r + 3 * row;
+        for (int col = 0; col < 3; ++col) out[static_cast<std::size_t>(4 * row + col)] = k[col];
+        out[static_cast<std::size_t>(4 * row + 3)] = -(k[0] * m[12] + k[1] * m[13] + k[2] * m[14]);
+    }
+    return true;
+}
+
+}
+
+struct OpenView::Impl {
+    struct Shared {
+        const NativeMesh* mesh = nullptr;
+        std::unique_ptr<Bvh> tree;
+        Box box;
+    };
+    struct Copy {
+        std::size_t shared = 0;
+        NativeMatrix toWorld{};
+        std::array<double, 12> toMesh{};
+        Box box;
+    };
+    std::unique_ptr<Bvh> loose;
+    std::vector<Shared> shared;
+    std::vector<Copy> copies;
+    Ignored ignored;
+};
+
+std::array<Float3, 3> OpenView::placed(const NativeMesh& mesh, const NativeMatrix& m, std::size_t triangle) {
+    std::array<Float3, 3> out;
+    // A mirrored place turns the triangle inside out, so two of its corners change places.
+    const bool mirrored = m[0] * (m[5] * m[10] - m[9] * m[6]) - m[4] * (m[1] * m[10] - m[9] * m[2]) + m[8] * (m[1] * m[6] - m[5] * m[2]) < 0.0;
+    for (std::size_t c = 0; c < 3; ++c) {
+        const Float3& p = mesh.positions[mesh.indices[triangle * 3 + (mirrored && c != 0 ? 3 - c : c)]];
+        out[c] = {static_cast<float>(m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12]), static_cast<float>(m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13]),
+                  static_cast<float>(m[2] * p.x + m[6] * p.y + m[10] * p.z + m[14])};
+    }
+    return out;
+}
+
+OpenView::OpenView(const std::vector<Place>& places, const std::vector<std::array<Float3, 3>>& extra, Ignored ignored) : impl_(std::make_unique<Impl>()) {
+    impl_->ignored = std::move(ignored);
+    std::map<const NativeMesh*, std::size_t> uses;
+    for (const Place& place : places) ++uses[place.mesh];
+    std::map<const NativeMesh*, std::size_t> known;
+    std::vector<SourceTri> loose;
+    const auto add = [&](const std::array<Float3, 3>& p) {
+        SourceTri t;
+        for (std::size_t c = 0; c < 3; ++c) t.p[c] = p[c];
+        loose.push_back(t);
+    };
+    for (const Place& place : places) {
+        const std::size_t count = place.mesh->indices.size() / 3;
+        Impl::Copy copy;
+        if (uses[place.mesh] < 2 || count < kSharedTriangles || !wayBack(place.transform, copy.toMesh)) {
+            for (std::size_t t = 0; t < count; ++t) {
+                const std::array<Float3, 3> p = placed(*place.mesh, place.transform, t);
+                if (!impl_->ignored || !impl_->ignored(p)) add(p);
+            }
+            continue;
+        }
+        const auto [found, fresh] = known.emplace(place.mesh, impl_->shared.size());
+        if (fresh) {
+            std::vector<SourceTri> own(count);
+            Box box;
+            for (std::size_t t = 0; t < count; ++t) {
+                for (std::size_t c = 0; c < 3; ++c) {
+                    own[t].p[c] = place.mesh->positions[place.mesh->indices[t * 3 + c]];
+                    box.add(own[t].p[c]);
+                }
+            }
+            impl_->shared.push_back({place.mesh, std::make_unique<Bvh>(own), box});
+        }
+        copy.shared = found->second;
+        copy.toWorld = place.transform;
+        const Box& own = impl_->shared[copy.shared].box;
+        const NativeMatrix& m = place.transform;
+        for (int corner = 0; corner < 8; ++corner) {
+            const double x = (corner & 1) != 0 ? own.hi[0] : own.lo[0];
+            const double y = (corner & 2) != 0 ? own.hi[1] : own.lo[1];
+            const double z = (corner & 4) != 0 ? own.hi[2] : own.lo[2];
+            copy.box.add({static_cast<float>(m[0] * x + m[4] * y + m[8] * z + m[12]), static_cast<float>(m[1] * x + m[5] * y + m[9] * z + m[13]),
+                          static_cast<float>(m[2] * x + m[6] * y + m[10] * z + m[14])});
+        }
+        // A flat part still has a box a ray can meet.
+        for (int a = 0; a < 3; ++a) {
+            copy.box.lo[a] -= 1e-3f;
+            copy.box.hi[a] += 1e-3f;
+        }
+        impl_->copies.push_back(copy);
+    }
+    for (const std::array<Float3, 3>& p : extra) add(p);
+    impl_->loose = std::make_unique<Bvh>(loose);
+}
+
+OpenView::~OpenView() = default;
+
+bool OpenView::sees(const std::array<Float3, 3>& p) const {
+    return looksOut(p[0], p[1], p[2], [&](V3 origin, V3 dir) {
+        if (impl_->loose->meets(origin, dir, 1e5f, [](std::uint32_t) { return true; })) return true;
+        for (const Impl::Copy& copy : impl_->copies) {
+            if (!copy.box.meets(origin, dir)) continue;
+            const Impl::Shared& shared = impl_->shared[copy.shared];
+            const auto blocks = [&](std::uint32_t t) { return !impl_->ignored || !impl_->ignored(placed(*shared.mesh, copy.toWorld, t)); };
+            if (shared.tree->meets(turned(copy.toMesh, origin, true), turned(copy.toMesh, dir, false), 1e5f, blocks)) return true;
+        }
+        return false;
+    });
 }
 
 BakeResult bakeFar(const BakeRequest& request) {

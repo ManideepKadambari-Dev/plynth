@@ -254,6 +254,57 @@ TEST_CASE("only the faces that look out into the open are visible from outside")
     for (std::size_t i = 4; i < 8; ++i) CHECK_FALSE(visible[i]);
 }
 
+TEST_CASE("a mesh used many times is seen from outside just as its copies written out") {
+    // A bumpy ball of 1,800 triangles placed in a row, one of them mirrored, with a plate that hides some.
+    NativeMesh ball;
+    constexpr int kRound = 30;
+    for (int i = 0; i <= kRound; ++i) {
+        for (int j = 0; j <= kRound; ++j) {
+            const double a = 3.14159265 * i / kRound;
+            const double b = 6.28318531 * j / kRound;
+            const double r = 0.5 + 0.1 * std::sin(5 * a) * std::cos(4 * b);
+            ball.positions.push_back({static_cast<float>(r * std::sin(a) * std::cos(b)), static_cast<float>(r * std::sin(a) * std::sin(b)),
+                                      static_cast<float>(r * std::cos(a))});
+        }
+    }
+    for (std::uint32_t i = 0; i < kRound; ++i) {
+        for (std::uint32_t j = 0; j < kRound; ++j) {
+            const std::uint32_t k = i * (kRound + 1) + j;
+            for (const std::uint32_t v : {k, k + kRound + 1, k + 1, k + 1, k + kRound + 1, k + kRound + 2}) ball.indices.push_back(v);
+        }
+    }
+    NativeMesh plate;
+    plate.positions = {{-2, -2, 1.5f}, {2, -2, 1.5f}, {2, 2, 1.5f}, {-2, 2, 1.5f}};
+    plate.indices = {0, 1, 2, 0, 2, 3};
+    std::vector<nativefar::OpenView::Place> places;
+    for (int i = 0; i < 6; ++i) {
+        const double turn = 0.4 * i;
+        const double size = i == 3 ? -1.2 : 1.0 + 0.1 * i;
+        places.push_back({&ball, {size * std::cos(turn), size * std::sin(turn), 0, 0, -std::sin(turn), std::cos(turn), 0, 0, 0, 0, 1, 0, 1.1 * i, 0.2 * i, 0.1 * i, 1}});
+    }
+    places.push_back({&plate, {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}});
+    std::vector<nativefar::SourceTri> all;
+    for (const nativefar::OpenView::Place& place : places) {
+        for (std::size_t t = 0; t < place.mesh->indices.size() / 3; ++t) {
+            const std::array<Float3, 3> p = nativefar::OpenView::placed(*place.mesh, place.transform, t);
+            nativefar::SourceTri s;
+            for (std::size_t c = 0; c < 3; ++c) s.p[c] = p[c];
+            all.push_back(s);
+        }
+    }
+    const std::vector<char> expected = nativefar::visibleFromOutside(all);
+    const nativefar::OpenView view(places, {}, {});
+    std::size_t different = 0;
+    std::size_t hidden = 0;
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        different += view.sees({all[i].p[0], all[i].p[1], all[i].p[2]}) != (expected[i] != 0) ? 1 : 0;
+        hidden += expected[i] == 0 ? 1 : 0;
+    }
+    CHECK(different == 0);
+    CHECK(hidden > 100);
+    CHECK(hidden < all.size() - 100);
+}
+
 TEST_CASE("a building with no window glass has no glow picture") {
     NativeScene scene = boxWithWindow();
     scene.instances.pop_back();

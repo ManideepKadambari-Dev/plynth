@@ -15,6 +15,8 @@
 #include <meshoptimizer.h>
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
+#include <oneapi/tbb/blocked_range.h>
+#include <oneapi/tbb/parallel_for.h>
 #include <oneapi/tbb/parallel_invoke.h>
 
 #include <map>
@@ -293,6 +295,103 @@ double gatherSources(const FarMesh& far, const NativeScene& scene, const BakeMat
 
 }
 
+namespace {
+
+// Gathers only the triangles that can be seen from outside, without ever holding the others: a tower with one detailed
+// door on every floor would otherwise need tens of gigabytes for doors nobody sees from the street.
+long long gatherSeen(FarMesh& far, const NativeScene& scene, const BuildPlan* plan, const BakeMaterials& materials, std::size_t& total) {
+    std::vector<const NativeInstance*> used;
+    std::vector<nativefar::OpenView::Place> places;
+    long long sourceTriangles = 0;
+    for (const NativeInstance& instance : scene.instances) {
+        if (!isSourceKind(instance.kind) || instance.interior || instance.mesh >= scene.meshes.size()) continue;
+        used.push_back(&instance);
+        places.push_back({&scene.meshes[instance.mesh], instance.transform});
+        sourceTriangles += meshTriangles(scene.meshes[instance.mesh]);
+    }
+    std::vector<double> lows(places.size(), 1e300);
+    tbb::parallel_for(std::size_t(0), places.size(), [&](std::size_t i) {
+        const nativefar::OpenView::Place& place = places[i];
+        for (const std::uint32_t index : place.mesh->indices) {
+            lows[i] = std::min(lows[i], apply(place.transform, nativekit::toVec(place.mesh->positions[index])).z);
+        }
+    });
+    double lowest = 1e300;
+    for (const double low : lows) lowest = std::min(lowest, low);
+    // The underside, which nobody sees from far away, goes and hides nothing.
+    const auto underside = [lowest](const std::array<Float3, 3>& p) {
+        const Vec3 a = nativekit::toVec(p[0]);
+        const Vec3 b = nativekit::toVec(p[1]);
+        const Vec3 c = nativekit::toVec(p[2]);
+        if (a.z - lowest >= kUndersideHeight || b.z - lowest >= kUndersideHeight || c.z - lowest >= kUndersideHeight) return false;
+        return nativekit::triangleNormal(a, b, c).z < kUndersideNormal;
+    };
+    FarMesh planes;
+    planes.hasUv = far.hasUv;
+    if (plan != nullptr) addBackPlanes(planes, *plan, materials.back);
+    std::vector<std::array<Float3, 3>> extra;
+    for (const FarRun& run : planes.runs) {
+        for (std::size_t k = 0; k + 2 < run.positions.size(); k += 3) {
+            const std::array<Float3, 3> p{run.positions[k], run.positions[k + 1], run.positions[k + 2]};
+            if (!underside(p)) extra.push_back(p);
+        }
+    }
+    const nativefar::OpenView view(places, extra, underside);
+    const auto keep = [&](FarRun& run, const std::array<Float3, 3>& p, const std::array<Float3, 3>& n, const std::array<Float2, 3>& uv, std::int32_t material) {
+        for (std::size_t c = 0; c < 3; ++c) {
+            run.indices.push_back(static_cast<std::uint32_t>(run.positions.size()));
+            run.positions.push_back(p[c]);
+            run.normals.push_back(n[c]);
+            if (far.hasUv) run.uvs.push_back(uv[c]);
+        }
+        run.materials.push_back(material);
+        ++total;
+    };
+    std::vector<char> seen;
+    for (std::size_t i = 0; i < places.size(); ++i) {
+        const NativeMesh& mesh = *places[i].mesh;
+        const NativeMatrix& transform = places[i].transform;
+        const std::size_t mirrored = determinant(transform) < 0.0 ? 1 : 0;
+        const bool hasUv = !mesh.uvs.empty() && mesh.uvs[0].size() == mesh.positions.size();
+        seen.assign(mesh.indices.size() / 3, 0);
+        tbb::parallel_for(tbb::blocked_range<std::size_t>(0, seen.size(), 256), [&](const tbb::blocked_range<std::size_t>& range) {
+            for (std::size_t t = range.begin(); t < range.end(); ++t) {
+                const std::array<Float3, 3> p = nativefar::OpenView::placed(mesh, transform, t);
+                seen[t] = !underside(p) && view.sees(p) ? 1 : 0;
+            }
+        });
+        for (std::size_t submesh = 0; submesh < mesh.submeshes.size(); ++submesh) {
+            const NativeSubmesh& sub = mesh.submeshes[submesh];
+            FarRun& run = far.run(sub.slot);
+            const std::int32_t material = materials.of(*used[i], submesh, sub.slot);
+            for (std::uint32_t k = sub.firstIndex; k + 2 < sub.firstIndex + sub.indexCount; k += 3) {
+                if (!seen[k / 3]) continue;
+                const std::uint32_t order[3] = {k, k + 1 + static_cast<std::uint32_t>(mirrored), k + 2 - static_cast<std::uint32_t>(mirrored)};
+                Vec3 p[3];
+                std::array<Float2, 3> uv{};
+                for (std::size_t c = 0; c < 3; ++c) {
+                    const std::uint32_t source = mesh.indices[order[c]];
+                    p[c] = apply(transform, nativekit::toVec(mesh.positions[source]));
+                    if (hasUv) uv[c] = mesh.uvs[0][source];
+                }
+                const Float3 n = nativekit::toFloat(nativekit::triangleNormal(p[0], p[1], p[2]));
+                keep(run, {nativekit::toFloat(p[0]), nativekit::toFloat(p[1]), nativekit::toFloat(p[2])}, {n, n, n}, uv, material);
+            }
+        }
+    }
+    for (const FarRun& from : planes.runs) {
+        FarRun& run = far.run(from.slot);
+        for (std::size_t k = 0; k + 2 < from.positions.size(); k += 3) {
+            const std::array<Float3, 3> p{from.positions[k], from.positions[k + 1], from.positions[k + 2]};
+            if (underside(p) || !view.sees(p)) continue;
+            keep(run, p, {from.normals[k], from.normals[k + 1], from.normals[k + 2]}, {}, from.materials[k / 3]);
+        }
+    }
+    return sourceTriangles;
+}
+
+}
+
 std::string farColourFileName(const std::string& stem) { return stem + "_Far_BaseColor.png"; }
 
 std::string farGlowFileName(const std::string& stem) { return stem + "_Far_Glow.png"; }
@@ -315,88 +414,66 @@ long long makeNativeFarMesh(NativeScene& scene, const BuildPlan* plan, const Nat
             break;
         }
     }
-    double lowest = 1e300;
     long long sourceTriangles = 0;
-    for (const NativeInstance& instance : scene.instances) {
-        if (!isSourceKind(instance.kind) || instance.interior || instance.mesh >= scene.meshes.size()) {
-            continue;
-        }
-        const NativeMesh& mesh = scene.meshes[instance.mesh];
-        sourceTriangles += meshTriangles(mesh);
-        const bool flip = determinant(instance.transform) < 0.0;
-        const bool hasUv = !mesh.uvs.empty() && mesh.uvs[0].size() == mesh.positions.size();
-        for (std::size_t submesh = 0; submesh < mesh.submeshes.size(); ++submesh) {
-            const NativeSubmesh& sub = mesh.submeshes[submesh];
-            FarRun& run = far.run(sub.slot);
-            const std::int32_t material = bakeMaterials ? bakeMaterials->of(instance, submesh, sub.slot) : -1;
-            for (std::uint32_t k = sub.firstIndex; k + 2 < sub.firstIndex + sub.indexCount; k += 3) {
-                std::uint32_t order[3] = {k, k + 1, k + 2};
-                if (flip) {
-                    std::swap(order[1], order[2]);
-                }
-                Vec3 p[3];
-                for (int c = 0; c < 3; ++c) {
-                    p[c] = apply(instance.transform, nativekit::toVec(mesh.positions[mesh.indices[order[c]]]));
-                    lowest = std::min(lowest, p[c].z);
-                }
-                const Vec3 n = nativekit::triangleNormal(p[0], p[1], p[2]);
-                for (int c = 0; c < 3; ++c) {
-                    const std::uint32_t source = mesh.indices[order[c]];
-                    addCorner(run, p[c], n, hasUv ? mesh.uvs[0][source] : Float2{}, far.hasUv);
-                }
-                run.materials.push_back(material);
-            }
-        }
-    }
-    if (plan != nullptr) {
-        addBackPlanes(far, *plan, bakeMaterials ? bakeMaterials->back : -1);
-    }
-    // The underside, which nobody sees from far away, goes.
     std::size_t total = 0;
-    for (FarRun& run : far.runs) {
-        FarRun kept;
-        kept.slot = run.slot;
-        for (std::size_t k = 0; k + 2 < run.positions.size(); k += 3) {
-            const Vec3 a = nativekit::toVec(run.positions[k]);
-            const Vec3 b = nativekit::toVec(run.positions[k + 1]);
-            const Vec3 c = nativekit::toVec(run.positions[k + 2]);
-            const Vec3 n = nativekit::triangleNormal(a, b, c);
-            if (n.z < kUndersideNormal && a.z - lowest < kUndersideHeight && b.z - lowest < kUndersideHeight &&
-                c.z - lowest < kUndersideHeight) {
-                continue;
-            }
-            for (std::size_t c2 = 0; c2 < 3; ++c2) {
-                kept.indices.push_back(static_cast<std::uint32_t>(kept.positions.size()));
-                kept.positions.push_back(run.positions[k + c2]);
-                kept.normals.push_back(run.normals[k + c2]);
-                if (far.hasUv) {
-                    kept.uvs.push_back(run.uvs[k + c2]);
-                }
-            }
-            kept.materials.push_back(k / 3 < run.materials.size() ? run.materials[k / 3] : -1);
-        }
-        run = std::move(kept);
-        total += run.indices.size() / 3;
-    }
-    if (bake != nullptr && total > 0) {
+    if (bake != nullptr) {
         // Only what can be seen from outside goes into the far version and the bake: the inner faces of walls and the
         // tops of ceilings under a roof would only fill the picture with rooms.
-        std::vector<nativefar::SourceTri> all;
-        std::vector<nativefar::WindowMark> unusedMarks;
-        gatherSources(far, scene, *bakeMaterials, far.hasUv, all, unusedMarks);
-        const std::vector<char> visible = nativefar::visibleFromOutside(all);
-        std::size_t at = 0;
-        total = 0;
+        sourceTriangles = gatherSeen(far, scene, plan, *bakeMaterials, total);
+    } else {
+        double lowest = 1e300;
+        for (const NativeInstance& instance : scene.instances) {
+            if (!isSourceKind(instance.kind) || instance.interior || instance.mesh >= scene.meshes.size()) {
+                continue;
+            }
+            const NativeMesh& mesh = scene.meshes[instance.mesh];
+            const bool flip = determinant(instance.transform) < 0.0;
+            const bool hasUv = !mesh.uvs.empty() && mesh.uvs[0].size() == mesh.positions.size();
+            for (std::size_t submesh = 0; submesh < mesh.submeshes.size(); ++submesh) {
+                const NativeSubmesh& sub = mesh.submeshes[submesh];
+                FarRun& run = far.run(sub.slot);
+                for (std::uint32_t k = sub.firstIndex; k + 2 < sub.firstIndex + sub.indexCount; k += 3) {
+                    std::uint32_t order[3] = {k, k + 1, k + 2};
+                    if (flip) {
+                        std::swap(order[1], order[2]);
+                    }
+                    Vec3 p[3];
+                    for (int c = 0; c < 3; ++c) {
+                        p[c] = apply(instance.transform, nativekit::toVec(mesh.positions[mesh.indices[order[c]]]));
+                        lowest = std::min(lowest, p[c].z);
+                    }
+                    const Vec3 n = nativekit::triangleNormal(p[0], p[1], p[2]);
+                    for (int c = 0; c < 3; ++c) {
+                        const std::uint32_t source = mesh.indices[order[c]];
+                        addCorner(run, p[c], n, hasUv ? mesh.uvs[0][source] : Float2{}, far.hasUv);
+                    }
+                    run.materials.push_back(-1);
+                }
+            }
+        }
+        if (plan != nullptr) {
+            addBackPlanes(far, *plan, -1);
+        }
+        // The underside, which nobody sees from far away, goes.
         for (FarRun& run : far.runs) {
             FarRun kept;
             kept.slot = run.slot;
-            for (std::size_t k = 0; k + 2 < run.positions.size(); k += 3, ++at) {
-                if (!visible[at]) continue;
-                for (std::size_t c = 0; c < 3; ++c) {
+            for (std::size_t k = 0; k + 2 < run.positions.size(); k += 3) {
+                const Vec3 a = nativekit::toVec(run.positions[k]);
+                const Vec3 b = nativekit::toVec(run.positions[k + 1]);
+                const Vec3 c = nativekit::toVec(run.positions[k + 2]);
+                const Vec3 n = nativekit::triangleNormal(a, b, c);
+                if (n.z < kUndersideNormal && a.z - lowest < kUndersideHeight && b.z - lowest < kUndersideHeight &&
+                    c.z - lowest < kUndersideHeight) {
+                    continue;
+                }
+                for (std::size_t c2 = 0; c2 < 3; ++c2) {
                     kept.indices.push_back(static_cast<std::uint32_t>(kept.positions.size()));
-                    kept.positions.push_back(run.positions[k + c]);
-                    kept.normals.push_back(run.normals[k + c]);
-                    if (far.hasUv) kept.uvs.push_back(run.uvs[k + c]);
+                    kept.positions.push_back(run.positions[k + c2]);
+                    kept.normals.push_back(run.normals[k + c2]);
+                    if (far.hasUv) {
+                        kept.uvs.push_back(run.uvs[k + c2]);
+                    }
                 }
                 kept.materials.push_back(k / 3 < run.materials.size() ? run.materials[k / 3] : -1);
             }
