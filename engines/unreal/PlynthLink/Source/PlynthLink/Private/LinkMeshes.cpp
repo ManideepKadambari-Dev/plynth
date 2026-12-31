@@ -398,6 +398,20 @@ namespace
 		Mesh->SetLightMapCoordinateIndex(bLightmap ? 1 : 0);
 		Mesh->SetAutoComputeLODScreenSize(false);
 
+		// A mesh with a box or hulls answers traces with those. Set before the build, or Unreal first makes collision from every
+		// triangle, which for a heavy sofa takes more memory than the sofa. The Python side changes it for detailed collision.
+		if (Source.Collision != TEXT("none"))
+		{
+			if (!Mesh->GetBodySetup())
+			{
+				Mesh->CreateBodySetup();
+			}
+			if (UBodySetup* Body = Mesh->GetBodySetup())
+			{
+				Body->CollisionTraceFlag = CTF_UseSimpleAsComplex;
+			}
+		}
+
 		FMeshNaniteSettings Nanite = Mesh->GetNaniteSettings();
 		Nanite.bEnabled = Bundle.Settings.bNanite && !Source.bTranslucent;
 		Nanite.KeepPercentTriangles = 1.0f;
