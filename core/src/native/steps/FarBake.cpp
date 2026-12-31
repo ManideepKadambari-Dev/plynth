@@ -606,6 +606,55 @@ struct OpenView::Impl {
     std::vector<Shared> shared;
     std::vector<Copy> copies;
     Ignored ignored;
+    // A tree over the boxes of the copies, so a ray looks only at those near its way. A node without children holds the
+    // copies from first up to last.
+    struct Node {
+        Box box;
+        std::size_t first = 0;
+        std::size_t last = 0;
+        std::size_t children = 0; // the first of two, 0 for none
+    };
+    std::vector<Node> nodes;
+
+    // Splits a node's copies at the middle of its longest side until few are left.
+    void split(std::size_t at) {
+        const std::size_t first = nodes[at].first;
+        const std::size_t last = nodes[at].last;
+        for (std::size_t i = first; i < last; ++i) {
+            nodes[at].box.add({copies[i].box.lo[0], copies[i].box.lo[1], copies[i].box.lo[2]});
+            nodes[at].box.add({copies[i].box.hi[0], copies[i].box.hi[1], copies[i].box.hi[2]});
+        }
+        if (last - first <= 4) return;
+        int axis = 0;
+        const Box box = nodes[at].box;
+        for (int a = 1; a < 3; ++a) {
+            if (box.hi[a] - box.lo[a] > box.hi[axis] - box.lo[axis]) axis = a;
+        }
+        const std::size_t middle = first + (last - first) / 2;
+        std::nth_element(copies.begin() + static_cast<std::ptrdiff_t>(first), copies.begin() + static_cast<std::ptrdiff_t>(middle), copies.begin() + static_cast<std::ptrdiff_t>(last),
+                         [axis](const Copy& a, const Copy& b) { return a.box.lo[axis] + a.box.hi[axis] < b.box.lo[axis] + b.box.hi[axis]; });
+        const std::size_t children = nodes.size();
+        nodes[at].children = children;
+        nodes.push_back({Box{}, first, middle, 0});
+        nodes.push_back({Box{}, middle, last, 0});
+        split(children);
+        split(children + 1);
+    }
+
+    // Says whether a copy in or under a node is in the way of a ray.
+    bool blocked(std::size_t at, V3 origin, V3 dir) const {
+        const Node& node = nodes[at];
+        if (!node.box.meets(origin, dir)) return false;
+        if (node.children != 0) return blocked(node.children, origin, dir) || blocked(node.children + 1, origin, dir);
+        for (std::size_t i = node.first; i < node.last; ++i) {
+            const Copy& copy = copies[i];
+            if (!copy.box.meets(origin, dir)) continue;
+            const Shared& own = shared[copy.shared];
+            const auto blocks = [&](std::uint32_t t) { return !ignored || !ignored(placed(*own.mesh, copy.toWorld, t)); };
+            if (own.tree->meets(turned(copy.toMesh, origin, true), turned(copy.toMesh, dir, false), 1e5f, blocks)) return true;
+        }
+        return false;
+    }
 };
 
 std::array<Float3, 3> OpenView::placed(const NativeMesh& mesh, const NativeMatrix& m, std::size_t triangle) {
@@ -673,6 +722,10 @@ OpenView::OpenView(const std::vector<Place>& places, const std::vector<std::arra
     }
     for (const std::array<Float3, 3>& p : extra) add(p);
     impl_->loose = std::make_unique<Bvh>(loose);
+    if (!impl_->copies.empty()) {
+        impl_->nodes.push_back({Box{}, 0, impl_->copies.size(), 0});
+        impl_->split(0);
+    }
 }
 
 OpenView::~OpenView() = default;
@@ -680,13 +733,7 @@ OpenView::~OpenView() = default;
 bool OpenView::sees(const std::array<Float3, 3>& p) const {
     return looksOut(p[0], p[1], p[2], [&](V3 origin, V3 dir) {
         if (impl_->loose->meets(origin, dir, 1e5f, [](std::uint32_t) { return true; })) return true;
-        for (const Impl::Copy& copy : impl_->copies) {
-            if (!copy.box.meets(origin, dir)) continue;
-            const Impl::Shared& shared = impl_->shared[copy.shared];
-            const auto blocks = [&](std::uint32_t t) { return !impl_->ignored || !impl_->ignored(placed(*shared.mesh, copy.toWorld, t)); };
-            if (shared.tree->meets(turned(copy.toMesh, origin, true), turned(copy.toMesh, dir, false), 1e5f, blocks)) return true;
-        }
-        return false;
+        return !impl_->nodes.empty() && impl_->blocked(0, origin, dir);
     });
 }
 
