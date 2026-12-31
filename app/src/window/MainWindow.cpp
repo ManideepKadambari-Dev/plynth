@@ -73,6 +73,8 @@
 #include "canvas/SitePaint.h"
 #include "tools/SiteTool.h"
 
+#include <plynth/core/Build.h>
+#include <plynth/core/LicenseReport.h>
 #include <plynth/core/DisplayNames.h>
 #include <plynth/core/PlanView.h>
 #include <plynth/core/BuildGeometry.h>
@@ -1810,12 +1812,11 @@ void MainWindow::assetModelChanged(const QString& assetId, bool lighter)
     statusBar_->showMessage(lighter ? tr("%1 uses its lighter copy from the next build on.").arg(name)
                                     : tr("%1 uses its original from the next build on.").arg(name),
                             false);
-    int placed = 0;
-    for (const plynth::Floor& floor : doc_.project().plan.floors)
-        for (const plynth::Item& item : floor.items)
-            if (!plynth::isGeneratorItem(item) && item.asset == id)
-                ++placed;
-    if (placed == 0 || screenshotMode_ || !doc_.hasFolder() || !report_ || workRunning())
+    if (screenshotMode_ || !doc_.hasFolder() || !report_ || workRunning())
+        return;
+    // The last build's own list, so an asset that is only a door, a column or a railing counts too.
+    const plynth::UsedItemsRead used = plynth::readUsedItems(plynth::buildFolder(doc_.folder()) / plynth::kUsedItemsFileName);
+    if (std::find(used.items.assets.begin(), used.items.assets.end(), id) == used.items.assets.end())
         return;
     if (parts::confirmAction(dialogParent(), tr("Build again"),
                              tr("The 3D view shows the last build, which has the other model of %1. Build again to see the change?").arg(name),

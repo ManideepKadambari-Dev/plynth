@@ -7,6 +7,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import fake_engine  # noqa: E402,F401
+from plynth_unreal import link, registry  # noqa: E402
 from plynth_unreal.errors import LinkError  # noqa: E402
 from plynth_unreal.steps import library_textures  # noqa: E402
 
@@ -100,6 +101,24 @@ class LibraryTextureBatchTests(unittest.TestCase):
         self.assertEqual(asked, [(["C:/lib/A.png"], 5), (["C:/lib/B.png", "C:/lib/C.png"], 13)])
         library_textures.read_ahead(FakePlugin(), batches)
         library_textures.read_ahead(None, batches)
+
+
+class StoppedSendTests(unittest.TestCase):
+    # Pictures read ahead for a send that stopped must be let go, or the next send could take them.
+    def test_a_step_that_fails_releases_the_memory(self):
+        for error in (LinkError("material_failed", "no"), ValueError("no")):
+            step = mock.Mock(code="material_failed")
+            step.name = "library_textures"
+            step.applies.return_value = True
+            step.run.side_effect = error
+            ctx = mock.Mock()
+            order = []
+            with mock.patch.object(registry.STEPS, "ordered", return_value=[step]), \
+                    mock.patch.object(library_textures.link_bundle, "bundle_job", return_value=False), \
+                    mock.patch.object(link, "release_memory", lambda result: order.append("release")), \
+                    mock.patch.object(link, "finish", lambda *_: order.append("finish")):
+                link.deliver_steps(ctx, {"action": "send"}, mock.Mock(), "result.json", 0.0)
+            self.assertEqual(order, ["release", "finish"])
 
 
 if __name__ == "__main__":

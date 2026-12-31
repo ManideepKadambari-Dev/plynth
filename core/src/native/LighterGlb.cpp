@@ -738,6 +738,8 @@ LighterGlb lightenGlb(const fs::path& file, const LighterSettings& settings, con
         out.status = fail(ErrorCode::BadFile, std::string("The file is not a valid GLB: ") + e.what());
     } catch (const std::bad_alloc&) {
         out.status = fail(ErrorCode::CannotRead, "There is not enough free memory to make a lighter copy of this asset.");
+    } catch (const std::exception& e) {
+        out.status = fail(ErrorCode::CannotRead, std::string("The lighter copy could not be made: ") + e.what());
     }
     return out;
 }

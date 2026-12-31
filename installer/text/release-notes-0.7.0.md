@@ -11,17 +11,23 @@ This release is about speed. Building and exporting no longer start Blender. The
 - **The native build.** Plynth builds the building in memory and writes one GLB, `build\building.glb`. The furnished Modmodern House built in 93 seconds with Blender and builds in 3 to 6 seconds now.
 - **A much faster export.** The same house exported in 863 seconds and now exports in about 8 seconds.
 - **A faster send to Unreal Engine.** The first send of that house takes about 160 seconds, and sending it again takes under 10 seconds.
-- **A 3D view for large buildings.** The 3D view draws repeated parts once for every copy, so large buildings stay smooth.
+- **A 3D view for large buildings.** The 3D view draws repeated parts once for every copy, so large buildings stay smooth. It uses the fast graphics card of a PC that has two, and full size pictures near the camera only.
+- **Opening a project no longer freezes the window.** A project opens in the background with a progress line and a Cancel button, and the project you have open stays until the new one is read.
+- **Lighter copies of heavy assets.** Some store models have millions of triangles. Select one in the Assets window, press **Optimize**, compare the original and the lighter copy side by side, and use the copy only if you like it. The original always stays. `plynth assets lighter` does the same.
 
 ## Unreal Engine
 
 - **Plynth Link.** The Unreal Engine plugin that builds the meshes in the editor is open source under the MIT license, in `engines/unreal` in the repository. A send hands the building to it as one bundle, and an unchanged building builds no mesh again.
+- **Install with one click.** **Settings > Engines** and the Export page have an **Install Plynth Link** button for the Unreal project you have open. Restart Unreal once and send. There is nothing to switch on in Unreal. A ready-built plugin for Unreal Engine 5.9 is included.
+- **Memory.** A send frees the memory it used as it goes, so one house after another can be sent without restarting Unreal.
+- **Materials.** Library materials use every map they come with, and a send warns you when Unreal cannot compile a material, with its name and the reason.
 - **One way to send.** The old route that went through Blender and FBX files is gone.
 
 ## Files and library
 
 - **GLB only.** Export writes GLB files with their textures inside. FBX export was removed. Importing FBX files still works, and an old project that saved FBX as its export format exports GLB.
 - **The library is converted once.** Each library asset gets a GLB with its textures the first time it is needed, and every build and send after that reads it. Only a `.blend` or USD asset needs Blender for that one step.
+- **Front and top.** Set which side of an asset is its front and its top in the Assets window, or with `plynth assets orient --front --top`.
 - **Tight collision for furniture.** Furniture gets a box that fits the piece closely, so a chair no longer blocks the space round it.
 
 ## What was removed

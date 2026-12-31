@@ -613,6 +613,22 @@ class StepTests(unittest.TestCase):
                     self.send(self.context())
         self.assertEqual([held for held, _, _ in calls][-1], False)
 
+    # A held Blueprint keeps the names of removed parts, so it is let go once before a part is made again under its name.
+    def test_a_part_made_again_finds_its_name_free(self):
+        calls = []
+        plan = {"remove": ["Lamp"], "change": [], "add": [{"name": "Lamp", "kind": "light"}]}
+        blueprint = mock.Mock()
+        with mock.patch.object(step.link_bundle, "hold_blueprint", lambda made, held, changed=False: calls.append((held, changed))), \
+                mock.patch.object(step.ue, "get_tag", return_value=""), \
+                mock.patch.object(step.components, "snapshot", return_value={}), \
+                mock.patch.object(step.components, "remove", lambda *_: calls.append("remove") or True), \
+                mock.patch.object(step.components, "add", lambda *_: calls.append("add") or (None, None)), \
+                mock.patch.object(step.components, "guarded_write", return_value=({}, {})), \
+                mock.patch.object(step.bp, "class_key", return_value="light_spot"), \
+                mock.patch.object(step, "save_record"):
+            step.write_parts(self.context(), blueprint, None, None, {"Lamp": (None, None)}, plan)
+        self.assertEqual(calls, ["remove", (False, True), (True, False), "add"])
+
     # A second send of the same job changes nothing: no compile, no new copy, the asset unchanged.
     def test_same_send_changes_nothing(self):
         self.send(self.context())

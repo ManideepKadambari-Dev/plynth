@@ -1772,7 +1772,7 @@ Materials and textures are the same in both. The choice belongs to the asset, so
 
 **Going back.** Press **Optimize** again and then **Go back to original**. If you make the copy again while it is in use, the original is used until you accept the new copy. When the original itself changes, for example after **Front and top**, the old copy no longer fits it: the original is used again and the window asks you to make a new copy.
 
-**When the view is reduced.** A model with more than 1.5 million triangles is too heavy to turn smoothly, so the window shows a reduced display version of it and says so under the picture, with the number of triangles you see. Fine detail can then look rougher than it is. The triangle counts and file sizes above the pictures are always those of the real files.
+**When the view is reduced.** A model with more than 20 million triangles is too heavy to turn smoothly, so the window shows a reduced display version of it and says so under the picture, with the number of triangles you see. Fine detail can then look rougher than it is. The triangle counts and file sizes above the pictures are always those of the real files.
 
 ### Thumbnails
 

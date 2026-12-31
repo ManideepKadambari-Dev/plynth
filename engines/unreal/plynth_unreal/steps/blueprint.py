@@ -236,6 +236,10 @@ def write_parts(ctx, blueprint, actor_root, root, found, plan):
         del found[name]
         if name.lower() not in remade:
             record.pop(name.lower(), None)
+    if remade:
+        # A held Blueprint still knows the names of the parts just removed, and would refuse them for the new ones.
+        link_bundle.hold_blueprint(blueprint, False, True)
+        link_bundle.hold_blueprint(blueprint, True)
     kept = {}
     for item in plan["change"]:
         key = item["name"].lower()

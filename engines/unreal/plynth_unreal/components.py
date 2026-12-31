@@ -90,7 +90,8 @@ def add(blueprint, parent, key, name):
     if handle is None or (is_valid is not None and not is_valid(handle)):
         raise LinkError("level_failed", "The component %s could not be added to %s: %s"
                         % (name, blueprint.get_name(), reason))
-    subsystem().rename_subobject(handle, unreal.Text(name))
+    if subsystem().rename_subobject(handle, unreal.Text(name)) is False:
+        ue.warn("Unreal did not take the name %s for a new part of %s" % (name, blueprint.get_name()))
     return handle, template_of(handle)
 
 

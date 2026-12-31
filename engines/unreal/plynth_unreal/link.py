@@ -77,10 +77,12 @@ def deliver_steps(ctx, job, result, result_file, started):
             entry.run(ctx)
         except LinkError as error:
             result.step(entry.name, (time.monotonic() - step_started) * 1000)
+            release_memory(result)
             return finish(result, result_file, started, error)
         except Exception as error:
             result.step(entry.name, (time.monotonic() - step_started) * 1000)
             ue.warn("step %s failed:\n%s" % (entry.name, traceback.format_exc()))
+            release_memory(result)
             return finish(result, result_file, started, LinkError(entry.code, "%s failed: %s" % (entry.name, error)))
         result.step(entry.name, (time.monotonic() - step_started) * 1000)
     from . import link_bundle
@@ -119,7 +121,8 @@ def check_materials(ctx, result):
 
 
 # Unloads what the send loaded and nothing uses any more, so sending many buildings does not fill the editor's memory.
-# The send is done by then, so a failure here only leaves a warning.
+# A send that stopped does it too: pictures read ahead for it must not reach the next send. A failure here only leaves
+# a warning.
 def release_memory(result):
     from . import link_bundle, ue
     released = time.monotonic()
