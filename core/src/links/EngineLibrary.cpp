@@ -11,6 +11,7 @@
 #include "plynth/core/ProjectFiles.h"
 #include "plynth/core/catalog/AssetInfo.h"
 #include "plynth/core/catalog/MaterialInfo.h"
+#include "plynth/core/native/AssetOptimize.h"
 #include "plynth/core/native/LibraryGlb.h"
 
 #include <algorithm>
@@ -186,13 +187,13 @@ bool addFiles(FileHashes& hashes, const fs::path& item, const std::vector<std::s
     return true;
 }
 
-// The files that make a library asset look as it does. A converted asset is its asset.glb and everything under
-// textures/; one that is not converted yet is its asset.blend and its maps, as before.
+// The files that make a library asset look as it does. A converted asset is its asset.glb, or the lighter copy
+// accepted in its place, and everything under textures/; one that is not converted yet is its asset.blend and its maps.
 std::vector<std::string> assetFiles(const LibraryPaths& library, std::string_view id, const fs::path& item)
 {
     std::vector<std::string> names;
     if (assetGlbState(library, id) == AssetGlbState::Current) {
-        names = {std::string(kAssetGlbFileName), std::string(kAssetInfoFileName)};
+        names = {pathToUtf8(assetGlbInUse(item).filename()), std::string(kAssetInfoFileName)};
         for (const std::string& file : filesUnder(item / pathFromUtf8(kAssetTexturesFolder))) names.push_back(std::string(kAssetTexturesFolder) + "/" + file);
         return names;
     }

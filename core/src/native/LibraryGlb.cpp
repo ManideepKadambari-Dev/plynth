@@ -12,6 +12,7 @@
 #include "plynth/core/catalog/AssetInfo.h"
 #include "plynth/core/catalog/MaterialInfo.h"
 #include "plynth/core/catalog/MaterialMaps.h"
+#include "plynth/core/native/AssetOptimize.h"
 
 #include <algorithm>
 #include <atomic>
@@ -86,7 +87,7 @@ fs::path findSource(const fs::path& item)
         for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
             if (!it->is_regular_file(ec)) continue;
             const std::string name = pathToUtf8(it->path().filename());
-            if (name == kAssetGlbFileName || name == kAssetThumbFileName) continue;
+            if (name == kAssetGlbFileName || name == kLighterGlbFileName || name == kAssetThumbFileName) continue;
             if (findAssetGlbConverter(it->path()) != nullptr) files.push_back(it->path());
         }
         std::sort(files.begin(), files.end());
@@ -719,7 +720,7 @@ GlbRead readLibraryAsset(const LibraryPaths& library, std::string_view assetId, 
     }
     GlbReadOptions readOptions;
     readOptions.textureHashes = &knownHashes;
-    GlbRead read = readGlb(glb, readOptions);
+    GlbRead read = readGlb(assetGlbInUse(item), readOptions);
     if (!read.status.ok()) return read;
     NativeScene& scene = read.scene;
     const std::set<std::string> hidden(variant.hiddenParts.begin(), variant.hiddenParts.end());
