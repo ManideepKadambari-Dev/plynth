@@ -387,6 +387,9 @@ namespace
 			Build.bGenerateLightmapUVs = false;
 			Build.bUseFullPrecisionUVs = bBigUv;
 			Build.DistanceFieldResolutionScale = Bundle.Settings.bDistanceFields ? 1.0f : 0.0f;
+			// Floors and ceilings are single faces, so the full mesh's field counts from both sides. Set before the build: the
+			// lightmaps step used to turn it on afterwards, and Unreal built every new mesh a second time.
+			Build.bGenerateDistanceFieldAsIfTwoSided = Level == 0;
 			Build.SrcLightmapIndex = bLightmap ? 1 : 0;
 			Build.DstLightmapIndex = bLightmap ? 1 : 0;
 			Screen = Level < 5 ? ScreenSizes[Level] : Screen * 0.5f;
