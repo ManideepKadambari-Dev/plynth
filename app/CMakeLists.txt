@@ -115,6 +115,8 @@ add_executable(plynth WIN32
     src/document/ProjectWatcher.cpp
     src/optimize/DisplayScene.h
     src/optimize/DisplayScene.cpp
+    src/optimize/LighterCompare.h
+    src/optimize/LighterCompare.cpp
     src/optimize/LighterDetail.h
     src/optimize/LighterDetail.cpp
     src/preview/AssetStage.h
