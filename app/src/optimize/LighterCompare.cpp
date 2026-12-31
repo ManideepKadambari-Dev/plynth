@@ -12,7 +12,11 @@
 #include "window/BackgroundTask.h"
 #include "window/WindowWork.h"
 
+// Qt gives the word slots its own meaning, which this header uses as a name.
+#pragma push_macro("slots")
+#undef slots
 #include <plynth/core/native/LibraryGlb.h>
+#pragma pop_macro("slots")
 
 #include <QCheckBox>
 #include <QGridLayout>
