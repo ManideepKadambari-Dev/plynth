@@ -590,6 +590,29 @@ class StepTests(unittest.TestCase):
         self.assertEqual((answer["components_added"], answer["components_changed"], answer["components_removed"]),
                          (1, 0, 0))
 
+    # Unreal holds the Blueprint while its parts are added, and lets it go once at the end, also when a part fails.
+    def test_blueprint_is_held_while_parts_are_added(self):
+        calls = []
+        add = step.components.add
+
+        def add_root_only(blueprint, parent, key, name):
+            if name != "Root":
+                raise ValueError("no")
+            return add(blueprint, parent, key, name)
+
+        def hold(blueprint, held, changed=False):
+            calls.append((held, changed, len(blueprint.handles)))
+
+        with mock.patch.object(step.link_bundle, "hold_blueprint", hold):
+            self.send(self.context())
+            self.assertEqual(calls, [(True, False, 2), (False, True, 3)])
+            del calls[:]
+            self.editor.assets.pop(CONTENT + "/BP_Square")
+            with mock.patch.object(step.components, "add", add_root_only):
+                with self.assertRaises(Exception):
+                    self.send(self.context())
+        self.assertEqual([held for held, _, _ in calls][-1], False)
+
     # A second send of the same job changes nothing: no compile, no new copy, the asset unchanged.
     def test_same_send_changes_nothing(self):
         self.send(self.context())

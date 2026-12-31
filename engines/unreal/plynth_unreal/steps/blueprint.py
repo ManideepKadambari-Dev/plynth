@@ -2,7 +2,7 @@ import time
 
 import unreal
 
-from .. import assembly, component_state, components, light_scale, ue
+from .. import assembly, component_state, components, light_scale, link_bundle, ue
 from .. import blueprint_plan as bp
 from .. import game_classes as gc
 from .. import lights_near, room_lights
@@ -214,6 +214,19 @@ def update(ctx, blueprint, planned=None, static=None):
     if plan["change"]:
         ue.log("components changed since the last send: %s" % ", ".join(
             "%s (%s)" % (item["name"], item["kind"]) for item in plan["change"][:12]))
+    link_bundle.hold_blueprint(blueprint, True)
+    try:
+        kept = write_parts(ctx, blueprint, actor_root, root, found, plan)
+    finally:
+        link_bundle.hold_blueprint(blueprint, False, bool(plan["add"] or plan["remove"]))
+    plan["kept"] = kept
+    if kept:
+        ctx.result.note(component_state.kept_sentence(blueprint.get_name(), kept))
+    return plan
+
+
+# Removes, changes and adds the parts a diff names, and returns the user's own values that stayed.
+def write_parts(ctx, blueprint, actor_root, root, found, plan):
     record = component_state.parse(ue.get_tag(blueprint, component_state.TAG_VALUES))
     remade = dict((name.lower(), components.snapshot(found[name][1])) for name in plan["remove"]
                   if any(item["name"].lower() == name.lower() for item in plan["add"]))
@@ -241,10 +254,7 @@ def update(ctx, blueprint, planned=None, static=None):
         if values:
             kept[item["name"]] = values
     save_record(blueprint, record)
-    plan["kept"] = kept
-    if kept:
-        ctx.result.note(component_state.kept_sentence(blueprint.get_name(), kept))
-    return plan
+    return kept
 
 
 # Notes on the Blueprint asset what Plynth wrote to its components, when that changed.

@@ -103,6 +103,14 @@ def save_and_free(paths):
         ue.warn("could not save %d assets to free their memory" % len(paths))
 
 
+# Holds a Blueprint while many parts are added or removed, so Unreal prepares it once at the end and not after every
+# part, and lets it go again. Does nothing without the plugin.
+def hold_blueprint(blueprint, hold, changed=False):
+    library = plugin_library()
+    if library is not None and hasattr(library, "hold_blueprint"):
+        library.hold_blueprint(blueprint, hold, changed)
+
+
 # Returns True when a job mesh entry's file is the link bundle itself: a native export has no mesh files, and the
 # plugin builds every mesh of the entry from the bundle.
 def is_bundle_file(name):

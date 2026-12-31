@@ -12,6 +12,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture.h"
 #include "FileHelpers.h"
+#include "Kismet2/BlueprintEditorUtils.h"
 #include "PackageTools.h"
 #include "StaticMeshResources.h"
 #include "StaticMeshCompiler.h"
@@ -240,6 +241,19 @@ bool UPlynthLinkLibrary::SaveAndFree(const TArray<FString>& PackagePaths)
 		FreeUnusedAssets(Packages);
 	}
 	return bSaved;
+}
+
+void UPlynthLinkLibrary::HoldBlueprint(UBlueprint* Blueprint, bool bHold, bool bChanged)
+{
+	if (!Blueprint)
+	{
+		return;
+	}
+	Blueprint->bSuppressStructurallyModified = bHold;
+	if (!bHold && bChanged)
+	{
+		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
+	}
 }
 
 TArray<FString> UPlynthLinkLibrary::BrokenMaterials(const FString& ContentFolder)

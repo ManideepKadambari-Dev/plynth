@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
+class UBlueprint;
 class UMaterialInstanceConstant;
 class UMaterialInterface;
 class UStaticMesh;
@@ -46,6 +47,11 @@ public:
 	// Saves the packages of some assets and frees the ones nothing uses, so a long step does not hold everything it touched.
 	UFUNCTION(BlueprintCallable, Category = "Plynth Link")
 	static bool SaveAndFree(const TArray<FString>& PackagePaths);
+
+	// Stops Unreal from preparing a Blueprint again after every single part added to it, which for a whole house fills the
+	// memory with old copies. Letting it go prepares the Blueprint once when bChanged says that parts came or went.
+	UFUNCTION(BlueprintCallable, Category = "Plynth Link")
+	static void HoldBlueprint(UBlueprint* Blueprint, bool bHold, bool bChanged);
 
 	// The materials under a content folder that Unreal cannot compile, which it shows as a grey checkerboard, one line each:
 	// the asset's name, a tab and the first error. Only materials in memory are looked at, and shaders still being worked on
