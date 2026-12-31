@@ -141,8 +141,9 @@ TEST_CASE("a second UV set that does not follow the surface holds the triangles 
     meshreduce::Input panel = curvedPanel(40);
     const std::size_t smooth = meshreduce::reduce(panel, {}).indices.size();
     for (std::size_t i = 0; i < panel.uvs[1].size(); ++i) {
-        const float x = panel.uvs[0][i].x;
-        panel.uvs[1][i] = {x + 0.02f * std::sin(40.0f * x), panel.uvs[0][i].y};
+        // The wave runs up the panel, where it is straight and the reducer would otherwise drop the points.
+        const float y = panel.uvs[0][i].y;
+        panel.uvs[1][i] = {panel.uvs[0][i].x, y + 0.02f * std::sin(40.0f * y)};
     }
     const meshreduce::Output held = meshreduce::reduce(panel, {});
     const std::size_t kept = held.reduced ? held.indices.size() : panel.indices.size();

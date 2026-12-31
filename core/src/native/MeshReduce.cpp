@@ -25,7 +25,6 @@ constexpr double kCollapseShare = 0.95;
 constexpr double kColourLimit = 0.05;
 constexpr double kLeastTangentDegrees = 10.0;
 constexpr int kMostRounds = 12;
-constexpr int kGentleRounds = 4;
 
 struct Vec {
     double x = 0.0;
@@ -262,9 +261,13 @@ public:
     std::size_t places() const { return points_.size(); }
     std::size_t sourceFolds() const { return sourceFolds_; }
 
-    // Reduces from the start again, with the pinned places left alone. False when it was stopped.
-    bool run(const std::vector<char>& pinned, const std::function<void(double)>& progress, const std::stop_token& stop)
+    // Reduces from the start again. Steps that touch a careful place are measured against the whole original in as many places
+    // as check looks at, so they always pass it. False when it was stopped.
+    bool run(const TriangleTree& original, const std::vector<char>& careful, const std::function<void(double)>& progress,
+             const std::stop_token& stop)
     {
+        original_ = &original;
+        careful_ = &careful;
         tri_ = firstTri_;
         dead_ = firstDead_;
         changed_.assign(dead_.size(), 0);
@@ -276,7 +279,6 @@ public:
         head_ = firstHead_;
         next_ = firstNext_;
         locked_ = firstLocked_;
-        for (std::size_t i = 0; i < pinned.size(); ++i) locked_[i] = locked_[i] || pinned[i] ? 1 : 0;
         stamp_.assign(points_.size(), 0);
         heap_ = {};
         removed_ = 0;
@@ -320,21 +322,21 @@ public:
         return true;
     }
 
-    // Looks at the new surface in many places against the original one. A place that is too far off pins the dropped corner next
-    // to it for the next run, or with all set every corner on and round that triangle. The result does not depend on threads.
+    // Looks at the new surface in many places against the original one. Where a triangle is too far off, every corner on and
+    // round it becomes careful for the next run. The result does not depend on threads.
     struct Check {
         std::size_t tooFar = 0;
         double worst = 0.0;
-        bool pinnedMore = false;
+        bool more = false; // a place became careful that was not
         bool stopped = false;
     };
-    Check check(const TriangleTree& original, bool all, unsigned threads, std::vector<char>& pinned, const std::stop_token& stop) const
+    Check check(const TriangleTree& original, unsigned threads, std::vector<char>& careful, const std::stop_token& stop) const
     {
         constexpr std::size_t kBlock = 4096;
         const std::size_t workers = std::max(1u, threads);
         const double most = limits_.distance * (1.0 + 1e-6) + 1e-10;
         std::vector<Check> parts(workers);
-        std::vector<std::vector<Index>> pins(workers);
+        std::vector<std::vector<Index>> places(workers);
         std::vector<std::exception_ptr> problems(workers);
         std::atomic<std::size_t> next{0};
         const auto work = [&](std::size_t worker) {
@@ -345,7 +347,7 @@ public:
                         return;
                     }
                     const std::size_t to = std::min(dead_.size(), from + kBlock);
-                    for (std::size_t t = from; t < to; ++t) checkTriangle(static_cast<Index>(t), original, all, most, pinned, parts[worker], pins[worker]);
+                    for (std::size_t t = from; t < to; ++t) checkTriangle(static_cast<Index>(t), original, most, parts[worker], places[worker]);
                 }
             } catch (...) {
                 problems[worker] = std::current_exception();
@@ -362,9 +364,9 @@ public:
             out.tooFar += parts[i].tooFar;
             out.worst = std::max(out.worst, parts[i].worst);
             out.stopped = out.stopped || parts[i].stopped;
-            for (const Index p : pins[i]) {
-                out.pinnedMore = out.pinnedMore || !pinned[p];
-                pinned[p] = 1;
+            for (const Index p : places[i]) {
+                out.more = out.more || !careful[p];
+                careful[p] = 1;
             }
         }
         return out;
@@ -413,8 +415,7 @@ private:
     };
 
     // Looks at one new triangle for check.
-    void checkTriangle(Index t, const TriangleTree& original, bool all, double most, const std::vector<char>& pinned, Check& out,
-                       std::vector<Index>& pins) const
+    void checkTriangle(Index t, const TriangleTree& original, double most, Check& out, std::vector<Index>& places) const
     {
         if (dead_[t] || !changed_[t]) return;
         const Corners c = cornersOf(t);
@@ -426,24 +427,14 @@ private:
             if (d <= most) return;
             missed = true;
             ++out.tooFar;
-            double nearest = std::numeric_limits<double>::max();
-            Index closest = kNone;
-            for (Index s = head_[t]; s != kNone; s = next_[s]) {
-                const Vec r = place(s) - p;
-                if (!pinned[pointOf_[s]] && dot(r, r) < nearest) {
-                    nearest = dot(r, r);
-                    closest = pointOf_[s];
-                }
-            }
-            if (closest != kNone) pins.push_back(closest);
         });
-        if (!missed || !all) return;
-        for (Index s = head_[t]; s != kNone; s = next_[s]) pins.push_back(pointOf_[s]);
+        if (!missed) return;
+        for (Index s = head_[t]; s != kNone; s = next_[s]) places.push_back(pointOf_[s]);
         for (std::size_t k = 0; k < 3; ++k) {
             const Index p = pointAt(t, k);
             for (Index i = 0; i < firstCount_[p]; ++i) {
                 const std::size_t from = std::size_t(firstPool_[firstFirst_[p] + i]) * 3;
-                for (std::size_t j = 0; j < 3; ++j) pins.push_back(pointOf_[firstTri_[from + j]]);
+                for (std::size_t j = 0; j < 3; ++j) places.push_back(pointOf_[firstTri_[from + j]]);
             }
         }
     }
@@ -782,6 +773,21 @@ private:
         return true;
     }
 
+    // True when a step that touches a careful place stays on the whole original, in all the places check looks at.
+    bool staysClose(Index a) const
+    {
+        const std::vector<char>& careful = *careful_;
+        const bool touches = careful[a] || std::any_of(samples_.begin(), samples_.end(), [&](Index s) { return careful[pointOf_[s]] != 0; }) ||
+                             std::any_of(ringA_.begin(), ringA_.end(), [&](Index p) { return careful[p] != 0; });
+        if (!touches) return true;
+        const double most2 = limits_.distance * limits_.distance;
+        return std::all_of(fresh_.begin(), fresh_.end(), [&](const Fresh& n) {
+            bool close = true;
+            spreadOver(n.p, stepsFor(n.p, usualSide_), [&](const Vec& p) { close = close && original_->squared(p) <= most2; });
+            return close;
+        });
+    }
+
     // True when an open edge keeps its line. Otherwise a flat part would grow past its rim or shrink from it.
     bool keepsRim(Index a, Index b) const
     {
@@ -852,6 +858,7 @@ private:
         }
         if (open && !keepsRim(a, b)) return false;
         if (!std::all_of(fresh_.begin(), fresh_.end(), [&](const Fresh& n) { return liesOnOriginal(n); })) return false;
+        if (!staysClose(a)) return false;
         commit(a, b);
         return true;
     }
@@ -962,6 +969,8 @@ private:
     double normalCos_ = 1.0;
     double tangentCos_ = 1.0;
     double usualSide_ = 0.0;
+    const TriangleTree* original_ = nullptr;
+    const std::vector<char>* careful_ = nullptr;
     std::size_t sourceFolds_ = 0;
 
     std::vector<Vec> points_;     // the places
@@ -1036,19 +1045,18 @@ Output reduce(const Input& input, const Limits& limits, unsigned threads, const 
     Reducer reducer(input, limits);
     out.sourceFolds = reducer.sourceFolds();
     const TriangleTree original = reducer.originalTree();
-    std::vector<char> pinned(reducer.places(), 0);
+    std::vector<char> careful(reducer.places(), 0);
     double done = 0.0;
-    bool all = false;
     for (int round = 0; round < kMostRounds; ++round) {
         const double share = (1.0 - done) * 0.8;
         const auto report = [&](double part) {
             if (progress) progress(done + share * std::clamp(part, 0.0, 1.0));
         };
-        if (!reducer.run(pinned, report, stop)) {
+        if (!reducer.run(original, careful, report, stop)) {
             out.stopped = true;
             return out;
         }
-        const Reducer::Check check = reducer.check(original, all, threads, pinned, stop);
+        const Reducer::Check check = reducer.check(original, threads, careful, stop);
         if (check.stopped) {
             out.stopped = true;
             return out;
@@ -1061,8 +1069,7 @@ Output reduce(const Input& input, const Limits& limits, unsigned threads, const 
             out.reduced = !out.indices.empty() && out.indices.size() < input.indices.size();
             return out;
         }
-        if (!check.pinnedMore && all) break;
-        all = all || !check.pinnedMore || round + 1 >= kGentleRounds;
+        if (!check.more) break;
     }
     return out;
 }
