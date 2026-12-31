@@ -66,6 +66,7 @@ std::vector<CommandSpec> libraryCommands();
 std::vector<CommandSpec> nativeCommands();
 std::vector<CommandSpec> assetCommands();
 std::vector<CommandSpec> lampCommands();
+std::vector<CommandSpec> lighterCommands();
 std::vector<CommandSpec> doctorCommands();
 std::vector<CommandSpec> blenderCommands();
 std::vector<CommandSpec> importCommands();

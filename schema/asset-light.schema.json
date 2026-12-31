@@ -1,0 +1,49 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:plynth:schema:asset-light:1",
+  "title": "Plynth lighter asset copy, version 1",
+  "description": "Written by Plynth as asset-light.json in a library asset's folder, next to asset-light.glb, when a lighter copy of asset.glb is made. Says which file it was made from, with which settings, and whether it is used in place of asset.glb.",
+  "type": "object",
+  "required": ["format", "version", "accepted", "settings", "source", "copy", "seconds", "worst_distance_mm"],
+  "additionalProperties": false,
+  "properties": {
+    "format": { "const": "plynth-asset-light" },
+    "version": { "const": 1 },
+    "accepted": { "description": "True when builds, exports, sends and the 3D view use the copy.", "type": "boolean" },
+    "settings": {
+      "type": "object",
+      "required": ["distance_mm", "normal_degrees", "uv_shift_mm"],
+      "additionalProperties": false,
+      "properties": {
+        "distance_mm": { "description": "How far the surface may move, in millimetres.", "type": "number", "minimum": 0.05, "maximum": 2 },
+        "normal_degrees": { "description": "How far the shading may turn.", "type": "number", "exclusiveMinimum": 0, "maximum": 90 },
+        "uv_shift_mm": { "description": "How far a texture may slide over the surface, in millimetres.", "type": "number", "exclusiveMinimum": 0, "maximum": 50 }
+      }
+    },
+    "source": {
+      "description": "The asset.glb the copy was made from. The copy is not used when asset.glb is another file now.",
+      "type": "object",
+      "required": ["bytes", "time", "hash", "triangles"],
+      "additionalProperties": false,
+      "properties": {
+        "bytes": { "type": "integer", "minimum": 0 },
+        "time": { "description": "The write time of the file, in the ticks of the system's file clock.", "type": "integer" },
+        "hash": { "description": "The first 16 hex digits of the file's SHA-256.", "type": "string", "pattern": "^[0-9a-f]{16}$" },
+        "triangles": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "copy": {
+      "description": "The asset-light.glb the file describes.",
+      "type": "object",
+      "required": ["bytes", "hash", "triangles"],
+      "additionalProperties": false,
+      "properties": {
+        "bytes": { "type": "integer", "minimum": 0 },
+        "hash": { "description": "The first 16 hex digits of the file's SHA-256.", "type": "string", "pattern": "^[0-9a-f]{16}$" },
+        "triangles": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "seconds": { "description": "How long making the copy took.", "type": "number", "minimum": 0 },
+    "worst_distance_mm": { "description": "The farthest the two surfaces lie apart, measured both ways, in millimetres.", "type": "number", "minimum": 0 }
+  }
+}

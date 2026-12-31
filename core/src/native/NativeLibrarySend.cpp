@@ -2,6 +2,7 @@
 
 #include "../FileIo.h"
 #include "FileCopy.h"
+#include "LighterGlb.h"
 #include "SurfaceNumbers.h"
 
 #include "plynth/core/ExportMaterials.h"
@@ -207,6 +208,9 @@ NativeLibraryOutcome writeNativeLibrary(const NativeScene& scene, const LinkBund
         if (key.empty()) {
             const AssetGlbManifestRead manifest = readAssetGlbManifest(library.assetItems / pathFromUtf8(group.asset));
             if (manifest.status.ok() && isHex16(manifest.manifest.key)) key = manifest.manifest.key;
+            // The manifest speaks of asset.glb, so an accepted lighter copy gives the asset a key of its own.
+            const std::string copyHash = key.empty() ? std::string() : lighter::hashInUse(library.assetItems / pathFromUtf8(group.asset));
+            if (!copyHash.empty()) key = textKey(key + "|" + copyHash);
         }
         if (key.empty()) {
             std::string text = group.asset;

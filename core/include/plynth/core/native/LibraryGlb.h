@@ -29,6 +29,8 @@ using Json = nlohmann::ordered_json;
 //     asset.glb          every mesh and material of the asset, one node per part (the node name is the part name
 //                        that hiddenParts uses), images not embedded: URIs point into textures/
 //     asset-glb.json     the manifest below (schema/asset-glb.schema.json)
+//     asset-light.glb    a lighter copy the user made, used in place of asset.glb once accepted (AssetOptimize.h), with
+//     asset-light.json   its settings and numbers (schema/asset-light.schema.json)
 //     textures/          the asset's own texture files, unchanged (the maps an import already wrote stay here)
 //     asset.blend        kept when the asset came from a .blend, as the source of a later conversion; never needed
 //                        to build, export or send
@@ -36,8 +38,8 @@ using Json = nlohmann::ordered_json;
 // Per mesh cache for the Plynth Link (LinkBundle.h): <library>/cache/glb/<hash>.glb, one per unique asset mesh,
 // made from asset.glb on first send.
 //
-// The content key of an asset (EngineLibrary.h libraryContentKey) hashes asset.glb and every file under textures/
-// when asset.glb is current, otherwise asset.blend as before; kLibraryExportVersion rises with it.
+// The content key of an asset (EngineLibrary.h libraryContentKey) hashes asset.glb, or its accepted lighter copy, and every
+// file under textures/ when asset.glb is current, otherwise asset.blend as before; kLibraryExportVersion rises with it.
 //
 // Converters are registry entries by source file type, one file each in core/src/native/converters/:
 //   "blend" and "usd"  the Blender task "convert_asset_glb" (blender/; realizes geometry nodes and particles and
@@ -159,7 +161,7 @@ LibraryConvertOutcome convertLibraryToGlb(const LibraryPaths& library, const std
                                           const std::function<void(int done, int total)>& onProgress = {},
                                           std::stop_token stop = {});
 
-// The asset as a scene, read from its asset.glb, with hidden parts left out and slot materials swapped as the
+// The asset as a scene, read from its asset.glb or its accepted lighter copy, with hidden parts left out and slot materials swapped as the
 // variant says. NotFound when it is not converted.
 GlbRead readLibraryAsset(const LibraryPaths& library, std::string_view assetId, const LibraryAssetVariant& variant);
 
