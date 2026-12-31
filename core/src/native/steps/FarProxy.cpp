@@ -634,26 +634,56 @@ long long makeNativeFarMesh(NativeScene& scene, const BuildPlan* plan, const Nat
                     list.insert(list.end(), joinedIndices.begin() + static_cast<std::ptrdiff_t>(k), joinedIndices.begin() + static_cast<std::ptrdiff_t>(k) + 3);
                 }
                 double share = static_cast<double>(wanted) / static_cast<double>(count);
+                // Each piece is simplified with only its own points, in their order, and the two corners of the whole far
+                // mesh, which keep the size every error is measured against.
+                struct Own {
+                    std::vector<std::uint32_t> source;
+                    std::vector<Float3> points;
+                    std::vector<std::uint32_t> indices;
+                };
+                Float3 lowest = joinedPoints[0];
+                Float3 highest = joinedPoints[0];
+                for (const Float3& p : joinedPoints) {
+                    lowest = {std::min(lowest.x, p.x), std::min(lowest.y, p.y), std::min(lowest.z, p.z)};
+                    highest = {std::max(highest.x, p.x), std::max(highest.y, p.y), std::max(highest.z, p.z)};
+                }
+                std::vector<const std::vector<std::uint32_t>*> pieceList;
+                for (const auto& entry : pieceIndices) pieceList.push_back(&entry.second);
+                std::vector<Own> owns(pieceList.size());
+                tbb::parallel_for(std::size_t(0), pieceList.size(), [&](std::size_t p) {
+                    Own& own = owns[p];
+                    own.source = *pieceList[p];
+                    std::sort(own.source.begin(), own.source.end());
+                    own.source.erase(std::unique(own.source.begin(), own.source.end()), own.source.end());
+                    for (const std::uint32_t i : own.source) own.points.push_back(joinedPoints[i]);
+                    own.points.push_back(lowest);
+                    own.points.push_back(highest);
+                    for (const std::uint32_t i : *pieceList[p]) {
+                        own.indices.push_back(static_cast<std::uint32_t>(std::lower_bound(own.source.begin(), own.source.end(), i) - own.source.begin()));
+                    }
+                });
                 bool pieceFit = false;
                 for (int attempt = 0; attempt < 6 && !pieceFit; ++attempt) {
-                    std::vector<std::uint32_t> all;
-                    for (const auto& entry : pieceIndices) {
-                        const std::vector<std::uint32_t>& piece = entry.second;
-                        const std::size_t have = piece.size() / 3;
+                    std::vector<std::vector<std::uint32_t>> made(owns.size());
+                    tbb::parallel_for(std::size_t(0), owns.size(), [&](std::size_t p) {
+                        const Own& own = owns[p];
+                        const std::size_t have = own.indices.size() / 3;
                         const std::size_t target = std::max<std::size_t>(4, static_cast<std::size_t>(std::llround(static_cast<double>(have) * share)));
                         if (have <= target) {
-                            all.insert(all.end(), piece.begin(), piece.end());
-                            continue;
+                            made[p] = *pieceList[p];
+                            return;
                         }
-                        std::vector<unsigned int> dst(piece.size());
-                        std::size_t n = meshopt_simplify(dst.data(), piece.data(), piece.size(), &joinedPoints[0].x, joinedPoints.size(), sizeof(Float3),
+                        std::vector<unsigned int> dst(own.indices.size());
+                        std::size_t n = meshopt_simplify(dst.data(), own.indices.data(), own.indices.size(), &own.points[0].x, own.points.size(), sizeof(Float3),
                                                          target * 3, 1.0f, meshopt_SimplifyPermissive, nullptr);
                         if (n / 3 > target * 3 / 2 + 4) {
-                            n = meshopt_simplifySloppy(dst.data(), piece.data(), piece.size(), &joinedPoints[0].x, joinedPoints.size(), sizeof(Float3),
+                            n = meshopt_simplifySloppy(dst.data(), own.indices.data(), own.indices.size(), &own.points[0].x, own.points.size(), sizeof(Float3),
                                                        target * 3, 1.0f, nullptr);
                         }
-                        all.insert(all.end(), dst.begin(), dst.begin() + static_cast<std::ptrdiff_t>(n));
-                    }
+                        for (std::size_t k = 0; k < n; ++k) made[p].push_back(own.source[dst[k]]);
+                    });
+                    std::vector<std::uint32_t> all;
+                    for (const std::vector<std::uint32_t>& piece : made) all.insert(all.end(), piece.begin(), piece.end());
                     if (all.size() / 3 <= wanted) {
                         kept = std::move(all);
                         pieceFit = true;
