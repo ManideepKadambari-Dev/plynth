@@ -224,6 +224,16 @@ TEST_CASE("equal windows get slots of their own in a plain export and stay one s
     CHECK(meshSlotNames(scene.meshes[scene.instances[0].mesh]) == std::vector<std::string>{"Frame_o2", "Frame_o3"});
 }
 
+TEST_CASE("a shared mesh named after a later object is split without giving a name twice", "[core][native][partslots]") {
+    NativeScene scene = twoFrames();
+    REQUIRE(scene.meshes.size() == 1);
+    scene.meshes[0].name = "House_" + scene.instances[1].object;
+    namePartSlots(scene, house(), {});
+    REQUIRE(scene.meshes.size() == 2);
+    CHECK(scene.meshes[scene.instances[0].mesh].name == "House_" + scene.instances[0].object);
+    CHECK(scene.meshes[scene.instances[1].mesh].name == "House_" + scene.instances[1].object);
+}
+
 TEST_CASE("a piece that shows an asset's material keeps the asset's slots", "[core][native][partslots]") {
     NativeScene scene = twoFrames();
     scene.materials.push_back(plainMaterial("asset:oak_leaf:Wood", "OakLeaf_Wood"));

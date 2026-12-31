@@ -156,7 +156,13 @@ NativePartSlotsMade namePartSlots(NativeScene& scene, const Project& built, cons
             if (users.empty() || (users.size() > 1 && !options.ownMeshes)) continue;
             const NativeMesh shared = scene.meshes[m];
             bool first = users.count(std::string()) == 0; // the first object keeps the mesh when nothing else needs it as it is
-            for (const auto& [object, list] : users) {
+            // The object the mesh has its name from keeps it, or that object's own copy would have the same name.
+            const std::string prefix = (shared.name.rfind("SM_", 0) == 0 ? "SM_" : "") + scene.building + "_";
+            std::vector<std::pair<std::string, std::vector<std::size_t>>> ordered(users.begin(), users.end());
+            std::stable_partition(ordered.begin(), ordered.end(), [&](const auto& user) {
+                return !user.first.empty() && prefix + scene.instances[user.second.front()].object == shared.name;
+            });
+            for (const auto& [object, list] : ordered) {
                 if (object.empty()) continue;
                 const NativeInstance lead = scene.instances[list.front()];
                 const std::vector<std::size_t>& entries = entriesOfObject.at(object);
@@ -218,7 +224,7 @@ NativePartSlotsMade namePartSlots(NativeScene& scene, const Project& built, cons
                     lod.submeshes = std::move(level.submeshes);
                 }
                 if (!first) {
-                    mesh.name = (shared.name.rfind("SM_", 0) == 0 ? "SM_" : "") + scene.building + "_" + lead.object;
+                    mesh.name = prefix + lead.object;
                     made.copies.emplace_back(shared.name, mesh.name);
                 }
                 setMeshHash(mesh);
