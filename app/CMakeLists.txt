@@ -131,6 +131,8 @@ add_executable(plynth WIN32
     src/preview/PerfProbe.cpp
     src/preview/ModelView.h
     src/preview/ModelView.cpp
+    src/preview/ShaderStore.h
+    src/preview/ShaderStore.cpp
     src/preview/PreviewView.h
     src/preview/PreviewView.cpp
     src/preview/RenderHost.h
@@ -407,7 +409,7 @@ if(WIN32)
 endif()
 
 target_include_directories(plynth PRIVATE src)
-target_link_libraries(plynth PRIVATE plynth::core plynth::cli plynth::terminal plynth::guide_ui Qt6::Widgets Qt6::Quick Qt6::QuickWidgets Qt6::Quick3D)
+target_link_libraries(plynth PRIVATE plynth::core plynth::cli plynth::terminal plynth::guide_ui Qt6::Widgets Qt6::GuiPrivate Qt6::Quick Qt6::QuickWidgets Qt6::Quick3D)
 plynth_use_pch(plynth PchApp.h)
 
 # Copy the Qt DLLs and plugins next to plynth.exe so it runs from the build folder.

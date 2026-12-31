@@ -1,6 +1,7 @@
 #include "ModelView.h"
 
 #include "NativeView.h"
+#include "ShaderStore.h"
 #include "ThemeQml.h"
 #include "theme/Theme.h"
 
@@ -75,6 +76,8 @@ ModelView::ModelView(bool interactive, bool shadows, QWidget* parent, double ort
     }
     rootContext()->setContextProperty(QStringLiteral("Theme"), sharedTheme());
     rootContext()->setContextProperty(QStringLiteral("scene"), this);
+    connect(quickWindow(), &QQuickWindow::sceneGraphInitialized, this, [this]() { reuseCompiledShaders(quickWindow()); });
+    connect(this, &ModelView::pictureDrawn, this, [this]() { keepCompiledShaders(quickWindow()); });
     connect(quickWindow(), &QQuickWindow::afterRendering, this, [this]() {
         if (holding_ || parts_.isEmpty())
             emptyFrames_ = std::min(emptyFrames_ + 1, kEmptyFramesBeforeLoad);

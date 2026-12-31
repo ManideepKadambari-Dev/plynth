@@ -59,8 +59,9 @@ public:
         const QStringList shot = qEnvironmentVariable("PLYNTH_SHOT").split(QLatin1Char('@'));
         if (shot.size() == 2)
             QTimer::singleShot(static_cast<int>(shot[1].toDouble() * 1000.0), qApp, [file = shot[0]]() {
-                if (QWidget* window = qApp->activeWindow())
-                    window->grab().save(file);
+                for (QWidget* window : QApplication::topLevelWidgets())
+                    if (window->isVisible() && window->findChild<ModelView*>() != nullptr)
+                        window->grab().save(file);
             });
         const QStringList camera = qEnvironmentVariable("PLYNTH_CAMERA").split(QLatin1Char(','));
         if (camera.size() == 6)
@@ -118,10 +119,10 @@ private:
         SymInitialize(process, nullptr, TRUE);
         qint64 lastSample = 0;
         while (!done_) {
-            Sleep(30);
+            Sleep(15);
             const qint64 now = clock_.elapsed();
             const qint64 since = now - tickAt_.load();
-            if (since < 200 || now - lastSample < 150 || !sampleStacks_)
+            if (since < sampleAfterMs_ || now - lastSample < sampleAfterMs_ || !sampleStacks_)
                 continue;
             lastSample = now;
             DWORD64 addresses[28] = {};
@@ -173,10 +174,11 @@ private:
 
     ModelView* nativeView()
     {
-        for (ModelView* view : qApp->activeWindow() != nullptr ? qApp->activeWindow()->findChildren<ModelView*>()
-                                                               : QList<ModelView*>())
-            if (view->nativeActive())
-                return view;
+        // Every open window counts, since a check is often started without coming to the front.
+        for (QWidget* window : QApplication::topLevelWidgets())
+            for (ModelView* view : window->findChildren<ModelView*>())
+                if (view->nativeActive() && view->isVisible())
+                    return view;
         return nullptr;
     }
 
@@ -254,6 +256,8 @@ private:
     qint64 lastCamera_ = 0;
     QMutex mutex_;
     bool sampleStacks_ = qEnvironmentVariable("PLYNTH_PERF_STACKS") != QLatin1String("0");
+    // PLYNTH_PERF_STACKS above 1 is the pause in milliseconds after which the thread is sampled.
+    qint64 sampleAfterMs_ = qEnvironmentVariableIntValue("PLYNTH_PERF_STACKS") > 1 ? qEnvironmentVariableIntValue("PLYNTH_PERF_STACKS") : 200;
     std::atomic<qint64> tickAt_{0};
     std::atomic<bool> done_{false};
     std::thread watchdog_;
