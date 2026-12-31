@@ -34,7 +34,7 @@ constexpr double kSmallestMap = 32.0;
 constexpr double kLargestMap = 2048.0;
 constexpr int kPaddingTexels = 2;
 constexpr std::size_t kDenseTriangles = 50000;
-constexpr char kLayoutMark[8] = {'P', 'L', 'Y', 'L', 'M', 'A', 'P', '1'};
+constexpr char kLayoutMark[8] = {'P', 'L', 'Y', 'L', 'M', 'A', 'P', '2'};
 
 // Frees an atlas when it goes out of use.
 struct AtlasHolder {

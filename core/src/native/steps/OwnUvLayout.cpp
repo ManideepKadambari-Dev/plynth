@@ -342,6 +342,8 @@ std::optional<LightmapLayout> makeOwnUvLayout(const NativeMesh& mesh, double tex
         layout.indices[k] = at;
     }
 
+    // xatlas leaves out faces smaller than a fixed number, so it gets the pieces in cells instead of metres.
+    for (Float2& at : places) at = {static_cast<float>(at.x / cell), static_cast<float>(at.y / cell)};
     AtlasHolder holder;
     std::vector<std::uint32_t> known;
     std::vector<std::uint32_t> pieceOf;
@@ -363,7 +365,7 @@ std::optional<LightmapLayout> makeOwnUvLayout(const NativeMesh& mesh, double tex
     if (xatlas::AddUvMesh(holder.atlas, decl) != xatlas::AddMeshError::Success) return std::nullopt;
     xatlas::PackOptions pack;
     pack.padding = static_cast<std::uint32_t>(paddingTexels);
-    pack.texelsPerUnit = static_cast<float>(texelsPerMetre);
+    pack.texelsPerUnit = static_cast<float>(texelsPerMetre * cell);
     xatlas::ComputeCharts(holder.atlas);
     xatlas::PackCharts(holder.atlas, pack);
     const xatlas::Atlas& atlas = *holder.atlas;
@@ -376,6 +378,22 @@ std::optional<LightmapLayout> makeOwnUvLayout(const NativeMesh& mesh, double tex
         const xatlas::Vertex& made = out.vertexArray[v];
         if (made.atlasIndex < 0) continue;
         layout.uv[v] = {std::clamp(made.uv[0] / static_cast<float>(atlas.width), 0.0f, 1.0f), std::clamp(made.uv[1] / static_cast<float>(atlas.height), 0.0f, 1.0f)};
+    }
+    // A face without a place in the picture goes to one point, where it covers nothing.
+    std::vector<std::uint32_t> parked(own, kNone);
+    for (std::size_t f = 0; f < count; ++f) {
+        bool placed = piece[f] != kNone;
+        for (std::size_t c = 0; c < 3 && placed; ++c) placed = out.vertexArray[layout.indices[f * 3 + c]].atlasIndex >= 0;
+        if (placed) continue;
+        for (std::size_t c = 0; c < 3; ++c) {
+            const std::uint32_t source = mesh.indices[f * 3 + c];
+            if (parked[source] == kNone) {
+                parked[source] = static_cast<std::uint32_t>(layout.uv.size());
+                layout.uv.push_back({0.0f, 0.0f});
+                layout.extra.push_back(source);
+            }
+            layout.indices[f * 3 + c] = parked[source];
+        }
     }
     return layout;
 }

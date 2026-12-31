@@ -17,6 +17,7 @@
 #include <plynth/core/native/NativeChecks.h>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -310,6 +311,8 @@ TEST_CASE("a dense model keeps its own UV pieces for baked light and no two face
     // A sheet of 80,000 triangles rolled up twice, with the same UVs on both turns, the last strip without any UVs.
     constexpr int kAcross = 400;
     constexpr int kAlong = 100;
+    // As big as a chair and as small as a ring, whose faces are thousandths of a square millimetre.
+    const float size = GENERATE(1.0f, 0.01f);
     NativeMesh mesh;
     mesh.uvs.emplace_back();
     for (int i = 0; i <= kAcross; ++i) {
@@ -329,6 +332,7 @@ TEST_CASE("a dense model keeps its own UV pieces for baked light and no two face
             for (const std::uint32_t v : {k, k + kAlong + 1, k + 1, k + 1, k + kAlong + 1, k + kAlong + 2}) mesh.indices.push_back(v);
         }
     }
+    for (Float3& p : mesh.positions) p = {p.x * size, p.y * size, p.z * size};
     REQUIRE(mesh.indices.size() / 3 >= 50000);
     const std::vector<Float3> before = mesh.positions;
     const std::vector<std::uint32_t> faces = mesh.indices;
