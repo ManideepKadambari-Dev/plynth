@@ -366,6 +366,7 @@ ImportOutcome recleanAsset(AssetCatalog& catalog, const ImportContext& context, 
     info.materials = out.materials;
     info.textures = out.textures;
     info.materialMaps = out.materialMaps;
+    info.trueGlow = true;
     info.supports = out.supports;
     if (!out.parts.empty()) info.parts = out.parts;
     if (out.pieces) info.pieces = out.pieces;
@@ -592,6 +593,7 @@ ImportOutcome importAsset(AssetCatalog& catalog, const ImportContext& context, c
     info.materials = out.materials;
     info.textures = out.textures;
     info.materialMaps = out.materialMaps;
+    info.trueGlow = true;
     info.supports = out.supports;
     if (!out.parts.empty()) info.parts = out.parts;
     if (out.pieces) info.pieces = out.pieces;

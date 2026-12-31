@@ -39,7 +39,7 @@ void dropMixedGlow(const fs::path& assetFolder, NativeScene& scene)
         const auto picture = glowPicture(m);
         if (picture == m.textures.end() || m.emissionStrength != 1.0f || m.emission != std::array<float, 3>{1.0f, 1.0f, 1.0f}) continue;
         if (!info) info = readAssetInfo(assetFolder / pathFromUtf8(kAssetInfoFileName));
-        if (!info->status.ok()) return;
+        if (!info->status.ok() || info->info.trueGlow) return;
         const fs::path file = (assetFolder / picture->file).lexically_normal();
         for (const AssetMaterial& own : info->info.materialMaps) {
             const MaterialMap& map = materialMap(own.maps, MapChannel::Emission);

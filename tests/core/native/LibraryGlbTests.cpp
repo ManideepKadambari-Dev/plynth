@@ -213,7 +213,7 @@ TEST_CASE("only a flat grey glow that the import baked at strength 1 is dropped"
     const fs::path file = item / "info.json";
     const std::string picture = "textures/maps/leaf/emission.png";
     // Runs the rule on one material and says whether it still glows.
-    const auto glows = [&](const cv::Scalar& bgr, float strength, MapOrigin origin) {
+    const auto glows = [&](const cv::Scalar& bgr, float strength, MapOrigin origin, bool trueGlow = false) {
         std::vector<unsigned char> png;
         REQUIRE(cv::imencode(".png", cv::Mat(16, 16, CV_8UC3, bgr), png));
         writeText(item / picture, std::string(png.begin(), png.end()));
@@ -229,6 +229,7 @@ TEST_CASE("only a flat grey glow that the import baked at strength 1 is dropped"
         materialMap(leaf.previewMaps, MapChannel::Emission) = materialMap(leaf.maps, MapChannel::Emission);
         leaf.maps.surface.emissionStrength = strength;
         read.info.materials = {"Leaf"};
+        read.info.trueGlow = trueGlow;
         read.info.materialMaps = {leaf};
         requireOk(writeAssetInfo(file, read.info));
         NativeScene scene;
@@ -245,6 +246,7 @@ TEST_CASE("only a flat grey glow that the import baked at strength 1 is dropped"
         return still;
     };
     CHECK_FALSE(glows({188, 188, 188}, 1.0f, MapOrigin::Baked));
+    CHECK(glows({188, 188, 188}, 1.0f, MapOrigin::Baked, true));
     CHECK(glows({188, 188, 188}, 2.0f, MapOrigin::Baked));
     CHECK(glows({188, 188, 188}, 1.0f, MapOrigin::File));
     CHECK(glows({142, 237, 255}, 1.0f, MapOrigin::Baked));

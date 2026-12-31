@@ -180,6 +180,9 @@ struct AssetInfo {
     // info.json "mount" (issue 293): where the import's mount check found the face the asset is fixed by, and the
     // turns that would put it in place. Empty: the asset was not checked.
     std::optional<AssetMount> mount;
+    // info.json "true_glow": the asset was cleaned by a Plynth that reads the glow of mixed materials right (0.7.0), so
+    // a flat grey glow picture of it is a real glow (MixedGlow.h). Written only when true.
+    bool trueGlow = false;
 
     bool operator==(const AssetInfo&) const = default;
 };
