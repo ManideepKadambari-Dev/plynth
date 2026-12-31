@@ -10,6 +10,8 @@
 #include "native/steps/ExportState.h"
 #include "native/steps/LightmapUvs.h"
 
+#include <thread>
+#include <atomic>
 #include <plynth/core/Project.h>
 #include <plynth/core/native/GlbWriter.h>
 #include <plynth/core/native/NativeChecks.h>
@@ -302,6 +304,21 @@ TEST_CASE("a lightmap UV map lies in the square with no overlap and keeps the me
     NativeMesh baked = mesh;
     baked.uvs = {mesh.uvs[1]};
     CHECK_FALSE(uvsOverlap(baked));
+}
+
+TEST_CASE("many lightmap unwraps at the same time all come to an end", "[core][native][lightmap]") {
+    NativeMesh mesh;
+    mesh.positions = {{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}, {0, 0, 1}, {1, 0, 1}, {1, 1, 1}, {0, 1, 1}};
+    mesh.indices = {0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7};
+    std::atomic<int> made{0};
+    std::vector<std::thread> pool;
+    for (int t = 0; t < 8; ++t) {
+        pool.emplace_back([&] {
+            for (int i = 0; i < 250; ++i) made += nativekit::makeLightmapLayout(mesh) ? 1 : 0;
+        });
+    }
+    for (std::thread& t : pool) t.join();
+    CHECK(made == 2000);
 }
 
 TEST_CASE("a kept unwrap fits only the mesh it was made for", "[core][native][lightmap]")
