@@ -1609,6 +1609,7 @@ The native engine, the 3D view and the Unreal send read library assets from a GL
 - **Automatic.** An asset is converted the first time a build or send needs it. A `.fbx`, `.glb`, `.gltf` or `.obj` asset converts without Blender. A `.blend` or USD asset needs Blender once.
 - **All at once.** Run `plynth library convert --all` to convert the whole library in one go, or `plynth library convert <asset>` for one. Assets that are already current are skipped. See "library convert" in the [Command line guide](CLI_GUIDE.md).
 - **If it fails.** A native build with an unconverted `.blend` asset and no Blender says the asset was not converted. Install Blender (see the setup check), or convert the asset where Blender is found.
+- **Lighter copies.** An asset with 500,000 triangles or more is heavy. `plynth assets lighter make <asset>` makes a copy with fewer triangles beside it, `asset-light.glb`, and `plynth assets lighter accept <asset>` uses that copy in builds, exports, sends and the 3D view. The original is never changed, and `plynth assets lighter original <asset>` goes back to it. Build again after either. See "assets lighter make" in the [Command line guide](CLI_GUIDE.md).
 
 ## Updates
 
