@@ -450,7 +450,7 @@ int main(int argc, char* argv[])
                                                       "Update sizes question. For checks only."),
                                        QStringLiteral("spec"));
     QCommandLineOption lighterCheckOption(QStringLiteral("lighter-check"),
-                                          QStringLiteral("Open the Lighter copy window for this asset, or <asset>:wireframe to show the edges. For checks only."),
+                                          QStringLiteral("Open the Lighter copy window for this asset, or <asset>:wireframe to show the edges. :close looks at both models from near by. For checks only."),
                                           QStringLiteral("asset"));
     QCommandLineOption integrationFileOption(QStringLiteral("integration-file"),
                                              QStringLiteral("Followed by an integration id and a file: does what its import button does with that file. For checks only."),

@@ -39,6 +39,8 @@ public:
     bool making() const;
     // Shows both models as bare edges.
     void setWireframe(bool on);
+    // For checks only: moves both cameras near once the models are shown.
+    void lookClose() { close_ = true; }
     // Stops the work without asking and closes the window, which goes once its threads have ended.
     void closeNow();
     // For checks only: true when both models are drawn, or have nothing to draw.
@@ -90,6 +92,7 @@ private:
     Side original_;
     Side copy_;
     QCheckBox* wireframe_ = nullptr;
+    bool close_ = false;
     QSlider* detail_ = nullptr;
     QLabel* limit_ = nullptr;
     QPushButton* make_ = nullptr;

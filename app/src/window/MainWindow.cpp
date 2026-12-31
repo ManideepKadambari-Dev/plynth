@@ -1789,7 +1789,9 @@ void MainWindow::lighterCheck(const QString& spec)
     lighterAsked_ = true;
     const int margin = 2 * Theme::instance().dialogMargin();
     window->resize(window->size().boundedTo(size() - QSize(margin, margin)));
-    window->setWireframe(parts.value(1) == QStringLiteral("wireframe"));
+    window->setWireframe(parts.contains(QStringLiteral("wireframe")));
+    if (parts.contains(QStringLiteral("close")))
+        window->lookClose();
 }
 
 // For checks only: true when no Lighter copy window was asked for, or its models are drawn.
@@ -2649,7 +2651,7 @@ bool MainWindow::previewPictureReady() const
     return !swapPending_ && !flyPending_ && !builder_->running() && !exporter_->running() && !overlayRenderer_->busy() &&
            !overlayTimer_->isActive() && !taskStrip_->busy() && !panel_->variationPreviewBusy() &&
            (centreStack_->currentWidget() != preview_ || preview_->pictureReady()) &&
-           assets_->pictureReady() &&
+           (lighterAsked_ || assets_->pictureReady()) &&
            (settingsDialog_ == nullptr || settingsDialog_->pictureReady()) &&
            tools_->pickerPreviewReady();
 }

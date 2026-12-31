@@ -731,7 +731,7 @@ Item {
                 }
             }
             probeExposure: Theme.probeExposure * scene.skyScale * (scene.nativeInside ? 0.3 : 1.0)
-            aoEnabled: true
+            aoEnabled: !scene.wireframe
             aoStrength: Theme.aoStrength
             aoDistance: 0.25
             aoSoftness: 30

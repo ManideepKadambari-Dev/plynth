@@ -274,6 +274,13 @@ void LighterCompare::showRead(Side& side, bool cancelled)
     const Side& other = &side == &original_ ? copy_ : original_;
     if (other.shown)
         side.view->followOrbit(other.view->orbit());
+    if (close_ && other.shown) {
+        ModelView::Orbit closer = original_.view->orbit();
+        closer.distance *= 0.12;
+        closer.moved = true;
+        original_.view->followOrbit(closer);
+        copy_.view->followOrbit(closer);
+    }
     if (load->reduced())
         side.note->setText(tr("This view shows a reduced display version with %1 of the %2 triangles, because the full model is "
                               "too heavy to turn smoothly. Fine detail can look rougher here than it is.")
