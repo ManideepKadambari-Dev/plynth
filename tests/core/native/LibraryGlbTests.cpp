@@ -1,10 +1,14 @@
 #include "NativeTestScene.h"
+#include "../CatalogSupport.h"
 #include "../SchemaSupport.h"
 
 #include <plynth/core/EngineLibrary.h>
 #include <plynth/core/native/LibraryGlb.h>
+#include <plynth/core/native/MixedGlow.h>
 
 #include <catch2/catch_test_macros.hpp>
+
+#include <opencv2/imgcodecs.hpp>
 
 #include <chrono>
 #include <fstream>
@@ -200,4 +204,49 @@ TEST_CASE("the content key of a converted asset follows asset.glb and textures",
     requireOk(after.status);
     CHECK(before.key != after.key);
     CHECK(kLibraryExportVersion == 4);
+}
+
+TEST_CASE("only a flat grey glow that the import baked at strength 1 is dropped", "[core][native][library][glow]") {
+    TestLibrary lib("lib-glow");
+    lib.add("plant", "Plant");
+    const fs::path item = lib.paths.assetItems / "plant";
+    const fs::path file = item / "info.json";
+    const std::string picture = "textures/maps/leaf/emission.png";
+    // Runs the rule on one material and says whether it still glows.
+    const auto glows = [&](const cv::Scalar& bgr, float strength, MapOrigin origin) {
+        std::vector<unsigned char> png;
+        REQUIRE(cv::imencode(".png", cv::Mat(16, 16, CV_8UC3, bgr), png));
+        writeText(item / picture, std::string(png.begin(), png.end()));
+        AssetInfoRead read = readAssetInfo(file, "plant");
+        requireOk(read.status);
+        AssetMaterial leaf;
+        leaf.name = "Leaf";
+        for (const MapChannel channel : {MapChannel::BaseColor, MapChannel::Normal, MapChannel::Roughness, MapChannel::Metallic}) {
+            materialMap(leaf.maps, channel) = {"textures/maps/leaf/" + std::string(mapChannelName(channel)) + ".png", MapOrigin::File, "leaf.png"};
+            materialMap(leaf.previewMaps, channel) = materialMap(leaf.maps, channel);
+        }
+        materialMap(leaf.maps, MapChannel::Emission) = {picture, origin, "Eevee, 2048 px"};
+        materialMap(leaf.previewMaps, MapChannel::Emission) = materialMap(leaf.maps, MapChannel::Emission);
+        leaf.maps.surface.emissionStrength = strength;
+        read.info.materials = {"Leaf"};
+        read.info.materialMaps = {leaf};
+        requireOk(writeAssetInfo(file, read.info));
+        NativeScene scene;
+        scene.materials = {plainMaterial("leaf", "")};
+        scene.materials[0].emission = {1.0f, 1.0f, 1.0f};
+        scene.materials[0].emissionStrength = strength;
+        LibraryTexture glow;
+        glow.file = item / picture;
+        glow.role = "emission";
+        scene.materials[0].textures.push_back(glow);
+        dropMixedGlow(item, scene);
+        const bool still = scene.materials[0].emissionStrength > 0.0f;
+        CHECK(scene.materials[0].textures.size() == (still ? 1u : 0u));
+        return still;
+    };
+    CHECK_FALSE(glows({188, 188, 188}, 1.0f, MapOrigin::Baked));
+    CHECK(glows({188, 188, 188}, 2.0f, MapOrigin::Baked));
+    CHECK(glows({188, 188, 188}, 1.0f, MapOrigin::File));
+    CHECK(glows({142, 237, 255}, 1.0f, MapOrigin::Baked));
+    CHECK(glows({255, 255, 255}, 1.0f, MapOrigin::Baked));
 }

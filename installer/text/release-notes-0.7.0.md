@@ -21,6 +21,7 @@ This release is about speed. Building and exporting no longer start Blender. The
 - **Install with one click.** **Settings > Engines** and the Export page have an **Install Plynth Link** button for the Unreal project you have open. Restart Unreal once and send. There is nothing to switch on in Unreal. A ready-built plugin for Unreal Engine 5.9 is included.
 - **Memory.** A send frees the memory it used as it goes, so one house after another can be sent without restarting Unreal.
 - **Materials.** Library materials use every map they come with, and a send warns you when Unreal cannot compile a material, with its name and the reason.
+- **No false glow.** Some store materials, such as velvet, leaves and boucle fabric, glowed white in Unreal because the import joined two materials wrongly. New imports are right, and assets you already have are corrected when they are read. Build and send again.
 - **One way to send.** The old route that went through Blender and FBX files is gone.
 
 ## Files and library

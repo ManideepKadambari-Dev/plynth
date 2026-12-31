@@ -259,11 +259,57 @@ def by_identifier(sockets, identifier):
     return next(s for s in sockets if s.identifier == identifier)
 
 
+GLOW_NAMES = ("Emission Color", "Emission Strength")
+
+
+# Says whether a Principled BSDF gives light. Files from before Blender 4 store no glow as black at strength 1, newer
+# ones as white at strength 0, so both inputs count.
+def glows(node):
+    colour, strength = (node.inputs[name] for name in GLOW_NAMES)
+    bright = resolve_link(strength) is not None or strength.default_value > 0.0
+    return bright and (resolve_link(colour) is not None or max(as_list(colour)[:3]) > 0.0)
+
+
+# Links a colour mixed from two others into a target. A side that is None is black.
+def link_mixed_colour(tree, factor, first, second, target):
+    mix = tree.nodes.new("ShaderNodeMix")
+    mix.data_type = "RGBA"
+    copy_input(tree, factor, by_identifier(mix.inputs, "Factor_Float"))
+    for side, source in (("A_Color", first), ("B_Color", second)):
+        entry = by_identifier(mix.inputs, side)
+        if source is None:
+            entry.default_value = (0.0, 0.0, 0.0, 1.0)
+        else:
+            copy_input(tree, source, entry)
+    tree.links.new(by_identifier(mix.outputs, "Result_Color"), target)
+
+
+# Sets the glow of a mix of two shaders of which at most one gives light. That one keeps its strength and its colour
+# fades to black with the mix. Returns False when both give light, which mixes like every other input.
+def mix_one_glow(tree, factor, first, second, made):
+    colour, strength = (made.inputs[name] for name in GLOW_NAMES)
+    lit = [glows(first), glows(second)]
+    if all(lit):
+        return False
+    if not any(lit):
+        colour.default_value = (0.0, 0.0, 0.0, 1.0)
+        strength.default_value = 0.0
+        return True
+    source = first if lit[0] else second
+    copy_input(tree, source.inputs["Emission Strength"], strength)
+    link_mixed_colour(tree, factor, first.inputs["Emission Color"] if lit[0] else None,
+                      second.inputs["Emission Color"] if lit[1] else None, colour)
+    return True
+
+
 # Makes a Principled BSDF whose inputs mix those of two Principled BSDFs by the mix shader's factor. Inputs
 # that are equal values are copied, and the normal is not mixed: the first linked one is used.
 def mixed_principled(tree, factor, first, second):
     made = new_principled(tree)
+    glow_done = mix_one_glow(tree, factor, first, second, made)
     for name in read_names(made):
+        if glow_done and name in GLOW_NAMES:
+            continue
         a, b, target = first.inputs[name], second.inputs[name], made.inputs[name]
         same = not a.is_linked and not b.is_linked and as_list(a) == as_list(b)
         if name in COPIED_NAMES or same:

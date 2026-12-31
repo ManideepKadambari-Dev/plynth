@@ -1,6 +1,7 @@
 #include "DisplayScene.h"
 
 #include <plynth/core/native/GlbReader.h>
+#include <plynth/core/native/MixedGlow.h>
 
 #include <algorithm>
 #include <cstdint>
@@ -154,6 +155,7 @@ DisplayLoad loadDisplayScene(const std::filesystem::path& glb, const DisplayOpti
         out.status = loaded.status;
         return out;
     }
+    plynth::dropMixedGlow(glb.parent_path(), loaded.scene);
     const auto stopped = [&]() {
         if (stop.stop_requested())
             out.status = plynth::fail(plynth::ErrorCode::Cancelled, "Loading the model was stopped.");

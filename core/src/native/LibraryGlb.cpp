@@ -13,6 +13,7 @@
 #include "plynth/core/catalog/MaterialInfo.h"
 #include "plynth/core/catalog/MaterialMaps.h"
 #include "plynth/core/native/AssetOptimize.h"
+#include "plynth/core/native/MixedGlow.h"
 
 #include <algorithm>
 #include <atomic>
@@ -723,6 +724,7 @@ GlbRead readLibraryAsset(const LibraryPaths& library, std::string_view assetId, 
     GlbRead read = readGlb(assetGlbInUse(item), readOptions);
     if (!read.status.ok()) return read;
     NativeScene& scene = read.scene;
+    dropMixedGlow(item, scene);
     const std::set<std::string> hidden(variant.hiddenParts.begin(), variant.hiddenParts.end());
     if (!hidden.empty()) {
         scene.instances.erase(std::remove_if(scene.instances.begin(), scene.instances.end(),
