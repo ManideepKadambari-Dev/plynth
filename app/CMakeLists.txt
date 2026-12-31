@@ -113,6 +113,10 @@ add_executable(plynth WIN32
     src/document/DocumentBridge.cpp
     src/document/ProjectWatcher.h
     src/document/ProjectWatcher.cpp
+    src/optimize/DisplayScene.h
+    src/optimize/DisplayScene.cpp
+    src/optimize/LighterDetail.h
+    src/optimize/LighterDetail.cpp
     src/preview/AssetStage.h
     src/preview/AssetStage.cpp
     src/preview/OverlayRenderer.h
@@ -419,4 +423,22 @@ if(PLYNTH_WINDEPLOYQT)
     )
 else()
     message(WARNING "windeployqt not found, plynth.exe will need Qt on PATH")
+endif()
+
+if(PLYNTH_BUILD_TESTS)
+    find_package(Catch2 CONFIG REQUIRED)
+    include(Catch)
+    enable_testing()
+    # The parts of the app's asset views that need no window.
+    add_executable(plynth_app_asset_tests
+        ${PROJECT_SOURCE_DIR}/tests/core/TestSetup.cpp
+        tests/DisplaySceneTests.cpp
+        tests/LighterDetailTests.cpp
+        src/optimize/DisplayScene.cpp
+        src/optimize/LighterDetail.cpp
+    )
+    target_include_directories(plynth_app_asset_tests PRIVATE src)
+    target_link_libraries(plynth_app_asset_tests PRIVATE plynth::core Catch2::Catch2WithMain)
+    catch_discover_tests(plynth_app_asset_tests DISCOVERY_MODE PRE_TEST
+        PROPERTIES ENVIRONMENT_MODIFICATION "PLYNTH_BLENDER_SCRIPTS=set:${PROJECT_SOURCE_DIR}/blender")
 endif()
