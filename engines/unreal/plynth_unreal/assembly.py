@@ -7,7 +7,7 @@ import unreal
 
 from . import blueprint_plan as bp
 from . import game_classes as gc
-from . import components, ies_profiles, jobfile, kit_shared, link_bundle, looks, mesh_settings, placements_file, project_settings, ue, user_slots
+from . import components, ies_profiles, jobfile, kit_shared, link_bundle, looks, mesh_settings, openings_near, placements_file, project_settings, ue, user_slots
 from .errors import LinkError
 from .materials_file import description_of
 from .parameters import CUSTOM_DATA_DEFAULT
@@ -555,7 +555,7 @@ def static_lighting_off():
 # own classes, which move.
 def add_draw_settings(ctx, specs):
     distance = (getattr(ctx, "job", None) or {}).get("light_distance", DEFAULT_LIGHT_DISTANCE_M)
-    glow_from = window_glow_from_cm(ctx)
+    glow_from = window_glow_from_cm(ctx, specs)
     for item in specs:
         values = item["values"]
         if item["kind"] in ("mesh", "instanced"):
@@ -584,15 +584,29 @@ def add_draw_settings(ctx, specs):
 # Returns where, in centimetres from the building, its windows start to glow on their own at night: the far glass
 # twin's distance, or the far version's when it comes first or there is no twin, or None when neither is sent. Up to
 # there the windows show the real rooms, so the room lights must still be fully on.
-def window_glow_from_cm(ctx):
+def window_glow_from_cm(ctx, specs=()):
     found = []
     far_glass = looks.read((getattr(ctx, "job", None) or {}))["far_glass"]
     if far_glass:
-        found.append(float(far_glass) * CM)
+        reach = max([glass_reach_m(item) for item in specs if openings_near.is_leaf_glass(item, None)] or [0.0])
+        found.append((float(far_glass) + reach) * CM)
     far = getattr(ctx, "far_proxy", None)
     if far and float(far.get("distance_cm") or 0.0) > 0.0:
         found.append(float(far["distance_cm"]))
     return min(found) if found else None
+
+
+# Returns how far a single mesh component goes from its own middle in metres, 0 when that is not known. Unreal measures
+# draw distances from there, so the glass of a whole tower needs this much more for the same distance from its front.
+def glass_reach_m(item):
+    values = item["values"]
+    mesh = ue.load(values.get("mesh")) if item["kind"] == "mesh" and values.get("mesh") else None
+    try:
+        radius = float(mesh.get_bounds().sphere_radius)
+    except Exception:
+        return 0.0
+    scale = (values.get("transform") or {}).get("scale") or [1.0]
+    return round(radius * max(abs(float(n)) for n in scale) / CM, 2)
 
 
 # Returns how far a light stands from the building's origin, in centimetres.

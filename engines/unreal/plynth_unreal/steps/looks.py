@@ -4,7 +4,7 @@ import os
 
 import unreal
 
-from .. import components, copy_values, importing, instance_plan, looks, shared_content, texture_settings, ue
+from .. import assembly, components, copy_values, importing, instance_plan, looks, shared_content, texture_settings, ue
 from .. import user_slots
 from .. import openings_near as near
 from .. import blueprint_plan as bp
@@ -55,7 +55,8 @@ def run(ctx):
 
     back = ctx.slot_key(BACK_SLOT) if ctx.pack else None
     ctx.components, needed = looks.apply(ctx.components, found, lambda item: mesh_keys(ctx, item), is_glass,
-                                         needs_kit, lambda key: is_glass(key) or (back is not None and key == back))
+                                         needs_kit, lambda key: is_glass(key) or (back is not None and key == back),
+                                         assembly.glass_reach_m)
     for key, kind in needed:
         make_version(ctx, entries, key, kind, interiors)
     shared = share_copy_values(ctx, entries)
@@ -64,7 +65,7 @@ def run(ctx):
         summary.append("variation %s" % ", ".join("%g" % value for value in found["custom_data"]))
     twins = sum(1 for item in ctx.components if "min_distance" in item["values"])
     if twins:
-        summary.append("%d far glass twins from %g m" % (twins, found["far_glass"]))
+        summary.append("%d far glass twins from %g m in front of the glass" % (twins, found["far_glass"]))
     if found["fake_interiors"]:
         summary.append("interior windows from %d room pictures" % interiors["rooms"])
     if shared:

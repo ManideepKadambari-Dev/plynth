@@ -131,6 +131,16 @@ class ApplyTests(unittest.TestCase):
         self.assertNotIn("max_distance", wall["values"])
         self.assertEqual(needed, [("glass_clear", "far")])
 
+    # Unreal measures from the middle of a component, so the glass of a tower that goes 50 m from there stays see-through
+    # up to 60 m in front of it, and the twin throws no shadow, as the glass itself throws none.
+    def test_far_glass_starts_in_front_of_a_big_component(self):
+        tower = bp.spec("Shell_Glass", "mesh", "shell", mesh="/Game/G", materials=[], max_draw_cm=20000.0)
+        out, _ = looks.apply([tower], looks.read(job_looks(far_glass={"distance": 60})), lambda item: ["glass_clear"],
+                             lambda key: key in GLASS, lambda key: False, None, lambda item: 50.0)
+        glass, twin = out
+        self.assertEqual((glass["values"]["max_distance"], twin["values"]["min_distance"]), (11000.0, 11000.0))
+        self.assertIs(twin["values"]["cast_shadow"], False)
+
     # A glass component with a farthest draw distance, such as one the far version takes over from, keeps it: the twin
     # stops there too, and a component that stops before the far glass distance gets no twin and no far glass limit.
     def test_far_glass_keeps_the_draw_limit(self):
