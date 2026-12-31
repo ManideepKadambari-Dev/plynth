@@ -14,6 +14,9 @@ inline constexpr long long kMostShownTriangles = 1500000;
 // A model that cannot get simpler and still has more than this is not drawn, since handing it over would hold the window.
 inline constexpr long long kMostDrawnTriangles = 6000000;
 
+// The compare window draws the real original up to here, since a reduced one could show flaws the original does not have.
+inline constexpr long long kMostComparedTriangles = 20000000;
+
 struct DisplayOptions {
     std::filesystem::path textureCache;
     long long graphicsMemory = 0; // what the card can give in bytes, 0 when not known

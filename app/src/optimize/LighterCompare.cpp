@@ -228,6 +228,7 @@ void LighterCompare::read(Side& side, const QString& text)
     }
     side.load = std::make_shared<DisplayLoad>();
     DisplayOptions options;
+    options.mostTriangles = kMostComparedTriangles;
     options.textureCache = assetViewCache(folder_);
     options.graphicsMemory = graphicsMemoryBytes() / 2;
     side.reader->start([load = side.load, file = side.file, options](std::stop_token stop,

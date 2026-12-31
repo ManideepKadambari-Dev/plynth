@@ -167,7 +167,7 @@ DisplayLoad loadDisplayScene(const std::filesystem::path& glb, const DisplayOpti
     if (stopped())
         return out;
     out.shownTriangles = plynth::sceneTriangles(loaded.scene);
-    if (out.shownTriangles > kMostDrawnTriangles) {
+    if (out.shownTriangles > std::max(kMostDrawnTriangles, options.mostTriangles)) {
         out.status = plynth::fail(plynth::ErrorCode::InvalidValue,
                                   "It is too heavy to show here, even reduced. The numbers above are still right.");
         return out;
