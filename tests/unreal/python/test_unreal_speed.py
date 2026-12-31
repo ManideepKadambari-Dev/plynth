@@ -256,7 +256,8 @@ class LibraryMeshNaniteTests(unittest.TestCase):
         patches = [mock.patch.object(mesh_settings, "set_nanite",
                                      lambda mesh, on, apply=True: self.nanite.append((mesh.path, on, apply)) or True),
                    mock.patch.object(mesh_settings, "wants_nanite", lambda ctx, mesh, flagged: True),
-                   mock.patch.object(link_bundle, "prepare", self.fake_prepare)]
+                   mock.patch.object(link_bundle, "prepare", self.fake_prepare),
+                   mock.patch.object(ue, "collision_count", lambda mesh: 0)]
         for patch in patches:
             patch.start()
             self.addCleanup(patch.stop)
@@ -309,6 +310,27 @@ class LibraryMeshNaniteTests(unittest.TestCase):
         library_meshes.run(ctx)
         self.assertEqual(self.batches, [[]])
         self.assertEqual(ctx.result.assets[0]["action"], "unchanged")
+
+    # Runs the step on a chair that is there already and returns the trace flag it ends up with.
+    def flag_after(self, shapes, collision="simple"):
+        path = "/Game/Plynth/Library/Assets/Chair/SM_Chair"
+        mesh = CountingMesh(path, ["Main"])
+        mesh.props["body_setup"] = Obj(collision_trace_flag="CTF_USE_DEFAULT")
+        self.store.add(mesh)
+        ctx = self.context(True)
+        ctx.quality = {"nanite": True, "lod_count": 3, "collision": collision, "extras": []}
+        with mock.patch.object(ue, "collision_count", lambda found: shapes):
+            library_meshes.run(ctx)
+        return str(mesh.props["body_setup"].props["collision_trace_flag"])
+
+    def test_furniture_with_a_box_answers_traces_with_the_box(self):
+        self.assertIn("CTF_USE_SIMPLE_AS_COMPLEX", self.flag_after(1))
+
+    def test_furniture_without_a_box_keeps_its_own_triangles(self):
+        self.assertIn("CTF_USE_DEFAULT", self.flag_after(0))
+
+    def test_detailed_collision_keeps_the_triangles_of_furniture(self):
+        self.assertIn("CTF_USE_DEFAULT", self.flag_after(1, "detailed"))
 
 
 class MasterNotesTests(unittest.TestCase):

@@ -36,6 +36,7 @@ def run(ctx):
         for mesh_entry in item["meshes"]:
             path = folder + "/" + mesh_entry["name"]
             mesh = ue.load(path)
+            mesh_settings.set_library_trace_flag(ctx, mesh)
             wanted = mesh_settings.wants_nanite(ctx, mesh, mesh_entry["translucent"])
             if nanite_waits(ctx):
                 ctx.library_nanite[path] = wanted

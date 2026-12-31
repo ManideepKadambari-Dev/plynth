@@ -210,6 +210,15 @@ def set_trace_flag(ctx, mesh):
     return True
 
 
+# Gives a library mesh the trace flag the job's collision kind wants, so Unreal does not also keep collision made from
+# every triangle of the furniture. A mesh with no box or hull, such as a door leaf, keeps its flag: its triangles are all
+# a trace can hit. Returns True when it changed.
+def set_library_trace_flag(ctx, mesh):
+    if mesh is None or ue.collision_count(mesh) <= 0:
+        return False
+    return set_trace_flag(ctx, mesh)
+
+
 # Returns True when the mesh answers traces with its simple collision, or None when this engine does not say.
 def simple_as_complex(mesh):
     setup = ue.try_get(mesh, "body_setup")
