@@ -781,8 +781,13 @@ Findings findAll(const NativeScene& scene, const HiddenFacesOptions& options)
         const std::vector<char>& lost = out.lost[scene.instances[faces[k].instance].mesh];
         if (!lost.empty()) gone[k] = lost[faces[k].triangle];
     }
-    tbb::parallel_for(std::size_t(0), count, [&](std::size_t i) {
-        if (!items[i] || !itemMeshes[scene.instances[i].mesh] || options.stop.stop_requested()) return;
+    // A face goes only when every place of the mesh hides it, so without the need for every place the later ones look only
+    // at the faces the earlier ones hid. An item used a thousand times is then looked at about once.
+    std::vector<std::vector<std::size_t>> placesOf(scene.meshes.size());
+    for (std::size_t i = 0; i < count; ++i) {
+        if (items[i] && itemMeshes[scene.instances[i].mesh]) placesOf[scene.instances[i].mesh].push_back(i);
+    }
+    const auto lookAt = [&](std::size_t i, const std::vector<char>* still) {
         const NativeInstance& instance = scene.instances[i];
         const NativeMesh& mesh = scene.meshes[instance.mesh];
         const MeshFacts& facts = out.facts[instance.mesh];
@@ -790,11 +795,27 @@ Findings findAll(const NativeScene& scene, const HiddenFacesOptions& options)
         const bool mirrored = determinantOf(instance.transform) < 0.0;
         std::vector<char> hidden(opaque.size(), 0);
         tbb::parallel_for(std::size_t(0), hidden.size(), [&](std::size_t t) {
-            if (!opaque[t] || !facts.outward[t]) return;
+            if (!opaque[t] || !facts.outward[t] || (still != nullptr && !(*still)[t])) return;
             const Triangle face = placedTriangle(mesh, instance.transform, t, mirrored);
             if (length(face.normal) >= 0.5 && isAgainstShell(faces, tree, face, gone)) hidden[t] = 1;
         });
         out.hidden[i] = std::move(hidden);
+    };
+    tbb::parallel_for(std::size_t(0), placesOf.size(), [&](std::size_t m) {
+        if (options.everyPlace) {
+            tbb::parallel_for(std::size_t(0), placesOf[m].size(), [&](std::size_t k) {
+                if (!options.stop.stop_requested()) lookAt(placesOf[m][k], nullptr);
+            });
+            return;
+        }
+        const std::vector<char>* still = nullptr;
+        for (const std::size_t i : placesOf[m]) {
+            if (options.stop.stop_requested()) return;
+            lookAt(i, still);
+            still = &out.hidden[i];
+            // The places after this one stay empty, which keeps every face of the mesh.
+            if (std::find(still->begin(), still->end(), static_cast<char>(1)) == still->end()) return;
+        }
     });
     if (options.stop.stop_requested()) return out;
     shareOut(scene, out, itemMeshes);
@@ -841,7 +862,9 @@ std::vector<std::vector<char>> findHiddenFaces(const NativeScene& scene, const H
 HiddenFacesRemoved removeHiddenFaces(NativeScene& scene, const HiddenFacesOptions& options)
 {
     HiddenFacesRemoved removed;
-    const Findings found = findAll(scene, options);
+    HiddenFacesOptions once = options;
+    once.everyPlace = false;
+    const Findings found = findAll(scene, once);
     if (options.stop.stop_requested()) return removed;
     std::vector<std::size_t> cut;
     std::vector<long long> faces(scene.meshes.size(), 0);

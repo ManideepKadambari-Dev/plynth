@@ -19,6 +19,7 @@ struct HiddenFacesOptions {
     bool keepLibrary = false;           // an engine link sends library assets as shared files, so they keep every face
     std::vector<std::string> keepKinds; // kinds that lose nothing, as a kit takes their place
     double gap = kFaceGap;
+    bool everyPlace = true;             // false stops looking at an item's places once one of them shows every face
     std::stop_token stop;
 };
 
