@@ -34,6 +34,8 @@ inline constexpr std::string_view kUnrealPluginNotInstalled =
 inline constexpr std::string_view kUnrealPluginOld =
     "The Plynth Link in this Unreal project is older than this Plynth. Update it from the export window or with plynth "
     "link unreal plugin install, then restart Unreal.";
+inline constexpr std::string_view kUnrealClosed =
+    "Unreal closed before the building was sent. Open your project in Unreal again, then send again. What Plynth prepared is kept.";
 inline constexpr std::string_view kUnrealPluginNotLoaded = "Plynth Link is installed but not loaded yet. Restart Unreal, then send again.";
 inline constexpr std::string_view kUnrealPluginOldLoaded =
     "Unreal has an older Plynth Link loaded. Restart Unreal to load the new one, then send again.";

@@ -70,6 +70,13 @@ UnrealEditorNode connectedNode(const EngineEditor& editor, std::stop_token stop)
     return node;
 }
 
+// Whether the program of an editor is still running.
+bool editorIsOpen(const UnrealEditorNode& node)
+{
+    const std::vector<UnrealProcess> running = runningUnrealProcesses();
+    return std::any_of(running.begin(), running.end(), [&](const UnrealProcess& p) { return std::to_string(p.pid) == node.nodeId; });
+}
+
 // The Unreal Engine link: finds the open editors and runs the Plynth script inside one through its Plynth Link plugin.
 class UnrealLink final : public EngineLink {
 public:
@@ -122,7 +129,9 @@ public:
     // Before a native send: the project has the current plugin and the editor has loaded it.
     Status checkEditor(const EngineEditor& editor, std::stop_token stop) const override
     {
-        return checkUnrealPluginReady(connectedNode(editor, stop));
+        const UnrealEditorNode node = connectedNode(editor, stop);
+        if (node.port == 0 && !editorIsOpen(node)) return fail(ErrorCode::EngineNotFound, std::string(kUnrealClosed));
+        return checkUnrealPluginReady(node);
     }
 
     // Writes the Unreal job, runs the Plynth script in the editor and reads what it did.
@@ -141,7 +150,7 @@ public:
             return fail(ErrorCode::NotFound, "The Plynth scripts for Unreal Engine were not found. Install Plynth again.");
         }
         const UnrealEditorNode node = connectedNode(delivery.editor, stop);
-        if (node.port == 0) return checkUnrealPluginReady(node);
+        if (node.port == 0) return editorIsOpen(node) ? checkUnrealPluginReady(node) : fail(ErrorCode::EngineNotFound, std::string(kUnrealClosed));
 
         std::error_code ec;
         fs::create_directories(delivery.workFolder, ec);

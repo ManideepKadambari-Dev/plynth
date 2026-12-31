@@ -975,6 +975,18 @@ TEST_CASE("a send to an editor without Plynth Link loaded stops before anything 
     CHECK_FALSE(f.storedOptions().target);
 }
 
+TEST_CASE("a send says so when Unreal closes while the building is prepared", "[core][link][plugin]")
+{
+    LinkFixture f("link-closed", 6991);
+    f.openEditor("Cottage");
+    const EngineLinkReport report = runEngineLink(f.request, [&](const EngineLinkProgress& p) {
+        if (p.stage == EngineLinkStage::Preparing) f.editor.reset();
+    });
+    CHECK(report.status.code == ErrorCode::EngineNotFound);
+    CHECK(report.status.message == kUnrealClosed);
+    CHECK(f.script.runs == 0);
+}
+
 TEST_CASE("a send prepares the native export, runs the script in the editor and stores the target", "[core][link]")
 {
     LinkFixture f("link-send-native", 6921);

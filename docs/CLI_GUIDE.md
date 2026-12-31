@@ -110,7 +110,7 @@ The app itself, when you give it `--screenshot`, uses its own codes. 0 means the
 | `update_in_progress` | An update is being installed, so no command can run until it ends. |
 | `signature_invalid` | A downloaded installer or its signature did not verify. Nothing was started. |
 | `network_failed` | `update` could not reach GitHub, `blender get` could not reach blender.org, or the download failed. |
-| `engine_not_found` | No running game engine editor answered, or the one that answered is not the one asked for. |
+| `engine_not_found` | No running game engine editor answered, or the one that answered is not the one asked for, or it closed while the building was prepared. |
 | `engine_failed` | The game engine editor ran the import and it failed. The message gives the editor's reason. |
 | `checksum_failed` | A download did not match its published checksum, so it was deleted and not used. |
 | `path_too_long` | `build` or `export` would write a file whose full path is over the 260 character Windows limit. Nothing is started. The message names the folder. Move the project to a shorter folder. |
@@ -6549,7 +6549,7 @@ The example is written by hand from the code and the tests. It was not run.
 |---|---|
 | `not_a_project` | The folder has no `project.json`. |
 | `not_found` | There is no `build\building.glb` ("Build the project first."), or the Plynth scripts for Unreal are missing. |
-| `engine_not_found` | No Unreal editor with a project open answered, the editor named by `--editor` is not open, or several are open and none was chosen. The message names them with their ids. Nothing is sent and no report is written. |
+| `engine_not_found` | No Unreal editor with a project open answered, the editor named by `--editor` is not open, several are open and none was chosen, or Unreal closed while the building was prepared. The message names them with their ids. Nothing is sent and no report is written. |
 | `quality_failed` | A check of the link's export failed and `--force` was not given. Nothing is sent. The report is written. |
 | `engine_failed` | The editor ran the import and it failed. The message gives the editor's reason, for example that `Content/Plynth/<Name>` belongs to another Plynth project. |
 | `no_library` | `--library` names a folder that is not a library with a materials catalog. Nothing is sent. |
