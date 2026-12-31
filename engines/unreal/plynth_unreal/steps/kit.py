@@ -86,6 +86,9 @@ def build_missing(ctx, missing):
                       if root and ue.load(root + "/" + folder + "/" + entry["asset"]) is not None), None)
         if built is None:
             raise LinkError("import_failed", "The kit piece %s was not built from the link bundle." % piece["mesh"])
+        # The move saves the piece, so its tags go on before it. A send that is stopped later would otherwise leave a shared
+        # piece with the plugin's own fingerprint, which every later send refuses.
+        tag_piece(ctx, ue.load(built), piece["hash"])
         ue.make_folder(target.rsplit("/", 1)[0])
         if not ue.rename(built, target):
             raise LinkError("import_failed", "Unreal Engine could not move the kit piece %s to %s." % (piece["mesh"], target))
@@ -96,8 +99,13 @@ def build_missing(ctx, missing):
 def claim(ctx, asset, path, action, full_hash):
     ctx.expected.add(path)
     if action == "created":
-        ue.set_tag(asset, ue.TAG_SOURCE, full_hash)
-        ue.set_tag(asset, kit_shared.TAG_KIT, "1")
-        ue.set_tag(asset, ue.TAG_JOB, ctx.job["job_id"])
-        ue.set_tag(asset, kit_shared.TAG_CONTENT, kit_shared.CONTENT_VERSION)
+        tag_piece(ctx, asset, full_hash)
     ctx.result.asset(path, ue.kind_of(asset), action)
+
+
+# Writes the tags of a shared kit piece: its fingerprint, the kit tag, the job and the content version.
+def tag_piece(ctx, asset, full_hash):
+    ue.set_tag(asset, ue.TAG_SOURCE, full_hash)
+    ue.set_tag(asset, kit_shared.TAG_KIT, "1")
+    ue.set_tag(asset, ue.TAG_JOB, ctx.job["job_id"])
+    ue.set_tag(asset, kit_shared.TAG_CONTENT, kit_shared.CONTENT_VERSION)

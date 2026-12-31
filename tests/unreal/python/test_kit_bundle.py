@@ -124,6 +124,21 @@ class BundleKitTests(unittest.TestCase):
             self.assertEqual(ctx.mesh_assets[piece["mesh"]], path)
         self.assertNotIn("/Game/Plynth/House/Kit/Wall/" + WALL["mesh"], self.store.assets)
 
+    # The move saves the piece, and a send can be stopped any time after it.
+    def test_a_piece_has_its_own_fingerprint_before_it_is_moved(self):
+        moved = []
+        plain = self.fake_rename
+
+        def rename(old, new):
+            moved.append(dict(self.store.assets[old].tags))
+            return plain(old, new)
+
+        ue.rename = rename
+        kit.run(self.building(WALL))
+        self.assertEqual(moved[0][ue.TAG_SOURCE], WALL["hash"])
+        self.assertEqual(moved[0][kit_shared.TAG_KIT], "1")
+        self.assertEqual(moved[0][kit_shared.TAG_CONTENT], kit_shared.CONTENT_VERSION)
+
     # The layout keeps every piece of the kit, the ones that joined the building's own walls too. The job names the ones the
     # send holds, and only those are asked for, also in a project that has none yet.
     def test_a_piece_that_joined_the_building_is_not_asked_for(self):
