@@ -30,6 +30,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <limits>
+#include <numeric>
 #include <optional>
 #include <set>
 
@@ -42,6 +44,12 @@ constexpr double kUndersideHeight = 0.05;
 constexpr double kUndersideNormal = -0.9;
 constexpr int kMaxTries = 4;
 constexpr double kBackPlaneMax = 60.0;
+constexpr int kLookPixels = 192;       // the side of the picture two versions are compared in
+constexpr double kLookBehind = 0.03;   // of the building's size: farther behind than this is a hole
+constexpr double kSheetDepth = 0.005;   // of the building's size: surfaces this near one plane become one sheet
+constexpr int kSheetCells = 400;       // cells of a sheet along the building's size
+constexpr int kSheetGap = 2;           // cells on each side a gap in a sheet is closed by, such as a bar between panes
+constexpr double kMostOpen = 0.04;     // of the building seen from a side, which a far version may leave open
 constexpr std::string_view kBackSlot = "Window_Back";
 
 // Everything that makes the building seen from outside: the shell and what is fitted to it, with its doors and windows.
@@ -305,7 +313,7 @@ namespace {
 // it is the same. Empty when a mesh has no hash to tell it by.
 std::string farInputs(const NativeScene& scene, const BuildPlan* plan, const NativeExportShaping& shaping) {
     keptwork::Packer key;
-    key.text("far 1");
+    key.text("far 2");
     key.text(shaping.stem);
     key.value(shaping.farBudget.triangles);
     key.value(shaping.farBudget.textureSize);
@@ -438,6 +446,295 @@ private:
     std::vector<std::uint64_t> seen_;
     bool known_ = false;
 };
+
+// How near every spot of a building is to somebody looking straight at it from one side.
+std::vector<float> depthsFrom(const std::vector<Float3>& points, const std::vector<std::uint32_t>& indices, Vec3 centre, double half, const std::array<Vec3, 3>& axes) {
+    std::vector<float> depths(static_cast<std::size_t>(kLookPixels) * kLookPixels, std::numeric_limits<float>::infinity());
+    const double scale = kLookPixels / (2.0 * half);
+    const auto along = [](Vec3 a, Vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; };
+    for (std::size_t k = 0; k + 2 < indices.size(); k += 3) {
+        double x[3];
+        double y[3];
+        double z[3];
+        for (std::size_t c = 0; c < 3; ++c) {
+            const Float3& p = points[indices[k + c]];
+            const Vec3 q{p.x - centre.x, p.y - centre.y, p.z - centre.z};
+            x[c] = (along(q, axes[0]) + half) * scale;
+            y[c] = (along(q, axes[1]) + half) * scale;
+            z[c] = along(q, axes[2]);
+        }
+        const double area = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]);
+        if (std::abs(area) < 1e-9) continue;
+        const int left = std::max(0, static_cast<int>(std::ceil(std::min({x[0], x[1], x[2]}) - 0.5)));
+        const int right = std::min(kLookPixels - 1, static_cast<int>(std::floor(std::max({x[0], x[1], x[2]}) - 0.5)));
+        const int low = std::max(0, static_cast<int>(std::ceil(std::min({y[0], y[1], y[2]}) - 0.5)));
+        const int high = std::min(kLookPixels - 1, static_cast<int>(std::floor(std::max({y[0], y[1], y[2]}) - 0.5)));
+        for (int row = low; row <= high; ++row) {
+            for (int column = left; column <= right; ++column) {
+                const double px = column + 0.5;
+                const double py = row + 0.5;
+                const double b = ((px - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (py - y[0])) / area;
+                const double c = ((x[1] - x[0]) * (py - y[0]) - (px - x[0]) * (y[1] - y[0])) / area;
+                if (b < 0.0 || c < 0.0 || b + c > 1.0) continue;
+                float& depth = depths[static_cast<std::size_t>(row) * kLookPixels + static_cast<std::size_t>(column)];
+                depth = std::min(depth, static_cast<float>(z[0] + b * (z[1] - z[0]) + c * (z[2] - z[0])));
+            }
+        }
+    }
+    return depths;
+}
+
+// Looks at a building from the sides, the corners and above, and says how much of it a simpler version leaves open: the
+// largest share, over those looks, of spots that show nothing any more or only something far behind.
+class OutsideLook {
+public:
+    OutsideLook(const std::vector<Float3>& points, const std::vector<std::uint32_t>& indices) : points_(points) {
+        Vec3 lo{1e300, 1e300, 1e300};
+        Vec3 hi{-1e300, -1e300, -1e300};
+        for (const std::uint32_t i : indices) {
+            const Float3& p = points[i];
+            lo = {std::min<double>(lo.x, p.x), std::min<double>(lo.y, p.y), std::min<double>(lo.z, p.z)};
+            hi = {std::max<double>(hi.x, p.x), std::max<double>(hi.y, p.y), std::max<double>(hi.z, p.z)};
+        }
+        centre_ = {(lo.x + hi.x) / 2, (lo.y + hi.y) / 2, (lo.z + hi.z) / 2};
+        half_ = std::max(std::sqrt((hi.x - lo.x) * (hi.x - lo.x) + (hi.y - lo.y) * (hi.y - lo.y) + (hi.z - lo.z) * (hi.z - lo.z)) / 2, 1e-3);
+        for (int turn = 0; turn < 8; ++turn) {
+            const double angle = turn * 3.14159265358979323846 / 4.0;
+            const double c = std::cos(angle);
+            const double d = std::sin(angle);
+            sides_.push_back({Vec3{-d, c, 0}, Vec3{0, 0, 1}, Vec3{c, d, 0}});
+        }
+        sides_.push_back({Vec3{1, 0, 0}, Vec3{0, 1, 0}, Vec3{0, 0, -1}});
+        whole_.resize(sides_.size());
+        tbb::parallel_for(std::size_t(0), sides_.size(), [&](std::size_t i) { whole_[i] = depthsFrom(points_, indices, centre_, half_, sides_[i]); });
+    }
+
+    double open(const std::vector<std::uint32_t>& indices) const {
+        std::vector<double> lost(sides_.size(), 0.0);
+        tbb::parallel_for(std::size_t(0), sides_.size(), [&](std::size_t i) {
+            const std::vector<float> now = depthsFrom(points_, indices, centre_, half_, sides_[i]);
+            const float behind = static_cast<float>(half_ * 2.0 * kLookBehind);
+            std::size_t covered = 0;
+            std::size_t gone = 0;
+            for (std::size_t k = 0; k < now.size(); ++k) {
+                if (!std::isfinite(whole_[i][k])) continue;
+                ++covered;
+                if (now[k] > whole_[i][k] + behind) ++gone;
+            }
+            if (covered > 0) lost[i] = static_cast<double>(gone) / static_cast<double>(covered);
+        });
+        return *std::max_element(lost.begin(), lost.end());
+    }
+
+private:
+    const std::vector<Float3>& points_;
+    Vec3 centre_{};
+    double half_ = 1.0;
+    std::vector<std::array<Vec3, 3>> sides_;
+    std::vector<std::vector<float>> whole_;
+};
+
+// One flat side of a building: the plane its triangles lie near and which triangles they are.
+struct Sheet {
+    Vec3 normal{};
+    double offset = 0.0;
+    double area = 0.0;
+    double offsetSum = 0.0;
+    std::vector<std::size_t> triangles;
+};
+
+// A rectangle of a sheet.
+struct SheetPart {
+    double area = 0.0;
+    std::array<Vec3, 4> corners{};
+};
+
+double dotOf(Vec3 a, Vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+
+Vec3 crossOf(Vec3 a, Vec3 b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
+
+// Grows the covered cells of a grid by a number of cells, or the empty ones when covered is off. Beyond the grid nothing
+// grows in, so the outer edge of a sheet stays where it is.
+void growCells(std::vector<char>& cells, int wide, int high, int by, bool covered) {
+    const char grown = covered ? 1 : 0;
+    for (const bool across : {true, false}) {
+        const std::vector<char> from = cells;
+        for (int row = 0; row < high; ++row) {
+            for (int column = 0; column < wide; ++column) {
+                for (int step = -by; step <= by; ++step) {
+                    const int r = across ? row : row + step;
+                    const int c = across ? column + step : column;
+                    if (r < 0 || c < 0 || r >= high || c >= wide) continue;
+                    if (from[static_cast<std::size_t>(r) * wide + c] == grown) {
+                        cells[static_cast<std::size_t>(row) * wide + column] = grown;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The rectangles that cover one sheet, with narrow gaps closed.
+std::vector<SheetPart> sheetParts(const Sheet& sheet, Vec3 across, double size, const std::vector<Float3>& points, const std::vector<std::uint32_t>& indices) {
+    const Vec3 up = crossOf(sheet.normal, across);
+    double lo[2] = {1e300, 1e300};
+    double hi[2] = {-1e300, -1e300};
+    for (const std::size_t t : sheet.triangles) {
+        for (std::size_t c = 0; c < 3; ++c) {
+            const Vec3 p = nativekit::toVec(points[indices[t * 3 + c]]);
+            const double at[2] = {dotOf(p, across), dotOf(p, up)};
+            for (int axis = 0; axis < 2; ++axis) {
+                lo[axis] = std::min(lo[axis], at[axis]);
+                hi[axis] = std::max(hi[axis], at[axis]);
+            }
+        }
+    }
+    const double cell = size / kSheetCells;
+    const int wide = std::max(1, static_cast<int>(std::ceil((hi[0] - lo[0]) / cell)));
+    const int high = std::max(1, static_cast<int>(std::ceil((hi[1] - lo[1]) / cell)));
+    const double stepX = (hi[0] - lo[0]) / wide;
+    const double stepY = (hi[1] - lo[1]) / high;
+    if (stepX <= 0.0 || stepY <= 0.0) return {};
+    std::vector<char> cells(static_cast<std::size_t>(wide) * high, 0);
+    for (const std::size_t t : sheet.triangles) {
+        double x[3];
+        double y[3];
+        for (std::size_t c = 0; c < 3; ++c) {
+            const Vec3 p = nativekit::toVec(points[indices[t * 3 + c]]);
+            x[c] = (dotOf(p, across) - lo[0]) / stepX;
+            y[c] = (dotOf(p, up) - lo[1]) / stepY;
+        }
+        const double area = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]);
+        if (std::abs(area) < 1e-9) continue;
+        const int left = std::max(0, static_cast<int>(std::floor(std::min({x[0], x[1], x[2]}))));
+        const int right = std::min(wide - 1, static_cast<int>(std::floor(std::max({x[0], x[1], x[2]}))));
+        const int low = std::max(0, static_cast<int>(std::floor(std::min({y[0], y[1], y[2]}))));
+        const int top = std::min(high - 1, static_cast<int>(std::floor(std::max({y[0], y[1], y[2]}))));
+        for (int row = low; row <= top; ++row) {
+            for (int column = left; column <= right; ++column) {
+                const double px = column + 0.5;
+                const double py = row + 0.5;
+                const double b = ((px - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (py - y[0])) / area;
+                const double c = ((x[1] - x[0]) * (py - y[0]) - (px - x[0]) * (y[1] - y[0])) / area;
+                if (b >= 0.0 && c >= 0.0 && b + c <= 1.0) cells[static_cast<std::size_t>(row) * wide + column] = 1;
+            }
+        }
+    }
+    growCells(cells, wide, high, kSheetGap, true);
+    growCells(cells, wide, high, kSheetGap, false);
+    std::vector<SheetPart> parts;
+    const double plane = sheet.offsetSum / sheet.area;
+    for (int row = 0; row < high; ++row) {
+        for (int column = 0; column < wide; ++column) {
+            if (!cells[static_cast<std::size_t>(row) * wide + column]) continue;
+            int end = column;
+            while (end < wide && cells[static_cast<std::size_t>(row) * wide + end]) ++end;
+            int last = row + 1;
+            for (; last < high; ++last) {
+                bool full = true;
+                for (int c = column; c < end && full; ++c) full = cells[static_cast<std::size_t>(last) * wide + c] != 0;
+                if (!full) break;
+            }
+            for (int r = row; r < last; ++r) {
+                for (int c = column; c < end; ++c) cells[static_cast<std::size_t>(r) * wide + c] = 0;
+            }
+            const auto corner = [&](int c, int r) {
+                const double u = lo[0] + c * stepX;
+                const double v = lo[1] + r * stepY;
+                return Vec3{across.x * u + up.x * v + sheet.normal.x * plane, across.y * u + up.y * v + sheet.normal.y * plane,
+                            across.z * u + up.z * v + sheet.normal.z * plane};
+            };
+            parts.push_back({(end - column) * stepX * (last - row) * stepY, {corner(column, row), corner(end, row), corner(end, last), corner(column, last)}});
+        }
+    }
+    return parts;
+}
+
+// A building as flat sheets, the largest first, in at most the wanted number of triangles. Its points are added to the list.
+std::vector<std::uint32_t> flatSheets(std::vector<Float3>& points, const std::vector<std::uint32_t>& indices, std::size_t wanted) {
+    struct Face {
+        Vec3 normal{};
+        double area = 0.0;
+    };
+    std::vector<Face> faces(indices.size() / 3);
+    Vec3 lo{1e300, 1e300, 1e300};
+    Vec3 hi{-1e300, -1e300, -1e300};
+    for (std::size_t t = 0; t < faces.size(); ++t) {
+        const Vec3 a = nativekit::toVec(points[indices[t * 3]]);
+        const Vec3 b = nativekit::toVec(points[indices[t * 3 + 1]]);
+        const Vec3 c = nativekit::toVec(points[indices[t * 3 + 2]]);
+        const Vec3 n = crossOf({b.x - a.x, b.y - a.y, b.z - a.z}, {c.x - a.x, c.y - a.y, c.z - a.z});
+        const double length = std::sqrt(dotOf(n, n));
+        if (length > 1e-12) faces[t] = {{n.x / length, n.y / length, n.z / length}, length / 2.0};
+        for (const Vec3& p : {a, b, c}) {
+            lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+            hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+        }
+    }
+    const double size = std::max(std::sqrt((hi.x - lo.x) * (hi.x - lo.x) + (hi.y - lo.y) * (hi.y - lo.y) + (hi.z - lo.z) * (hi.z - lo.z)), 1e-3);
+    std::vector<std::size_t> order(faces.size());
+    std::iota(order.begin(), order.end(), std::size_t(0));
+    std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return faces[a].area > faces[b].area; });
+    std::vector<Sheet> sheets;
+    for (const std::size_t t : order) {
+        const Face& face = faces[t];
+        if (face.area <= 0.0) break;
+        const Vec3 p = nativekit::toVec(points[indices[t * 3]]);
+        Sheet* home = nullptr;
+        for (Sheet& sheet : sheets) {
+            if (dotOf(sheet.normal, face.normal) > 0.998 && std::abs(dotOf(sheet.normal, p) - sheet.offset) < size * kSheetDepth) {
+                home = &sheet;
+                break;
+            }
+        }
+        if (home == nullptr) {
+            // The small faces left when there are more sides than triangles would only fall away again.
+            if (sheets.size() >= wanted) continue;
+            sheets.push_back(Sheet{face.normal, dotOf(face.normal, p), 0.0, 0.0, {}});
+            home = &sheets.back();
+        }
+        home->area += face.area;
+        home->offsetSum += face.area * dotOf(home->normal, p);
+        home->triangles.push_back(t);
+    }
+    // A flat roof lies along the largest wall, every other side along the ground.
+    Vec3 along{1, 0, 0};
+    double largest = 0.0;
+    const auto levelOf = [](Vec3 n) {
+        const double length = std::sqrt(n.x * n.x + n.y * n.y);
+        return Vec3{-n.y / length, n.x / length, 0.0};
+    };
+    for (const Sheet& sheet : sheets) {
+        if (std::abs(sheet.normal.z) < 0.5 && sheet.area > largest) {
+            largest = sheet.area;
+            along = levelOf(sheet.normal);
+        }
+    }
+    std::vector<std::vector<SheetPart>> made(sheets.size());
+    tbb::parallel_for(std::size_t(0), sheets.size(), [&](std::size_t i) {
+        const bool flat = std::abs(sheets[i].normal.z) > 0.999;
+        Vec3 across = flat ? along : levelOf(sheets[i].normal);
+        if (flat) {
+            const double off = dotOf(across, sheets[i].normal);
+            across = {across.x - sheets[i].normal.x * off, across.y - sheets[i].normal.y * off, across.z - sheets[i].normal.z * off};
+            const double length = std::sqrt(dotOf(across, across));
+            across = {across.x / length, across.y / length, across.z / length};
+        }
+        made[i] = sheetParts(sheets[i], across, size, points, indices);
+    });
+    std::vector<SheetPart> parts;
+    for (const std::vector<SheetPart>& list : made) parts.insert(parts.end(), list.begin(), list.end());
+    std::stable_sort(parts.begin(), parts.end(), [](const SheetPart& a, const SheetPart& b) { return a.area > b.area; });
+    if (parts.size() > wanted / 2) parts.resize(wanted / 2);
+    std::vector<std::uint32_t> out;
+    for (const SheetPart& part : parts) {
+        const auto base = static_cast<std::uint32_t>(points.size());
+        for (const Vec3& corner : part.corners) points.push_back(nativekit::toFloat(corner));
+        for (const std::uint32_t c : {0u, 1u, 2u, 0u, 2u, 3u}) out.push_back(base + c);
+    }
+    return out;
+}
 
 // Gathers only the triangles that can be seen from outside, without ever holding the others: a tower with one detailed
 // door on every floor would otherwise need tens of gigabytes for doors nobody sees from the street.
@@ -785,16 +1082,29 @@ long long makeNativeFarMesh(NativeScene& scene, const BuildPlan* plan, const Nat
                 }
                 return made;
             };
+            // The first result that fits and leaves no holes is taken, else the one with the fewest.
+            const OutsideLook look(joinedPoints, joinedIndices);
+            std::vector<std::uint32_t> fewest;
+            double fewestOpen = 2.0;
+            const auto whole = [&](const std::vector<std::uint32_t>& made) {
+                if (made.empty() || made.size() / 3 > wanted) return false;
+                const double open = look.open(made);
+                if (open < fewestOpen) {
+                    fewestOpen = open;
+                    fewest = made;
+                }
+                return open <= kMostOpen;
+            };
             bool fits = false;
             for (const Way& way : {Way{meshopt_SimplifyLockBorder, 0.2f}, Way{0, 1.0f}, Way{meshopt_SimplifyPermissive, 1.0f}}) {
                 kept = simplifyWith(joinedIndices, way);
-                if (kept.size() / 3 <= wanted) {
+                if (whole(kept)) {
                     fits = true;
                     break;
                 }
             }
             if (!fits) {
-                // Still too many, because the separate pieces cannot join: the smallest pieces go, as few as it takes.
+                // Still too many, because the separate pieces cannot join, or holes: piece by piece.
                 std::vector<std::uint32_t> parent(joinedPoints.size());
                 for (std::uint32_t i = 0; i < parent.size(); ++i) parent[i] = i;
                 const auto find = [&](std::uint32_t i) {
@@ -900,10 +1210,17 @@ long long makeNativeFarMesh(NativeScene& scene, const BuildPlan* plan, const Nat
                         share *= 0.85 * static_cast<double>(wanted) / static_cast<double>(all.size() / 3);
                     }
                 }
-                if (pieceFit) {
+                if (pieceFit && whole(kept)) {
                     joinedIndices = std::move(kept);
                     goto simplified;
                 }
+                // Fronts of more panes than the far version has triangles: flat sheets over the sides of the building.
+                whole(flatSheets(joinedPoints, joinedIndices, wanted));
+                if (!fewest.empty()) {
+                    joinedIndices = std::move(fewest);
+                    goto simplified;
+                }
+                // Nothing fits: the smallest pieces go, as few as it takes.
                 const auto without = [&](std::size_t dropped) {
                     std::vector<std::uint32_t> input;
                     for (std::size_t k = 0; k + 2 < joinedIndices.size(); k += 3) {
