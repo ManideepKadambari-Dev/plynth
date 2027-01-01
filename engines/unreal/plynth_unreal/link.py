@@ -58,7 +58,7 @@ def deliver(job, result, result_file, started):
 
 # Runs the job's action: the delivery steps in order, or the remove and clean up jobs.
 def deliver_steps(ctx, job, result, result_file, started):
-    from . import checks, facts, steps, ue
+    from . import checks, facts, stand_ins, steps, ue
     from .registry import CHECKS, STEPS
     if job["action"] == "remove":
         return take_out(ctx, result, result_file, started)
@@ -72,7 +72,7 @@ def deliver_steps(ctx, job, result, result_file, started):
             return finish(result, result_file, started, error)
     facts.begin(job)
     for entry in STEPS.ordered():
-        if not entry.applies(ctx):
+        if not entry.applies(ctx) or stand_ins.step_waits(ctx, entry.name):
             continue
         step_started = time.monotonic()
         facts.book().refresh()
@@ -92,7 +92,9 @@ def deliver_steps(ctx, job, result, result_file, started):
         result.step(entry.name, (time.monotonic() - step_started) * 1000)
     from . import link_bundle
     result.note(link_bundle.summary(ctx))
-    if job["checks"] is not None:
+    result.stand_ins = len(stand_ins.paths(ctx))
+    # A send with boxes is not finished, so the job after it is the one that is checked.
+    if job["checks"] is not None and not result.stand_ins:
         checks_started = time.monotonic()
         run_checks(ctx, CHECKS.ordered())
         result.step("checks", (time.monotonic() - checks_started) * 1000)

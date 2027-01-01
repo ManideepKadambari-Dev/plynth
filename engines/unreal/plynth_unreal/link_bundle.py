@@ -329,6 +329,12 @@ def library_entries(bundle, items):
     return found
 
 
+# Returns the library entries of a bundle that the plugin builds where the library steps look for them.
+def library_meshes(ctx, bundle, items):
+    return [(item, entry, mesh) for item, entry, mesh in library_entries(bundle, items)
+            if library_path(ctx, mesh) == ctx.library_assets_folder + "/" + library_manifest.pascal(item["id"]) + "/" + entry["name"]]
+
+
 # Returns the package path the plugin builds a library mesh at: the folder under the library folder the bundle names.
 def library_path(ctx, mesh):
     return ctx.library_path + "/" + str(mesh.get("folder", "")).strip("/") + "/" + mesh["asset"]
@@ -349,8 +355,9 @@ def prepare(ctx, names, items=()):
         raise LinkError("import_failed", "The link bundle %s is not a version %d bundle. Export the building again."
                         % (os.path.basename(path), PROTOCOL_VERSION))
     entries = wanted_entries(bundle, set(names))
-    library = [(item, entry, mesh) for item, entry, mesh in library_entries(bundle, items)
-               if library_path(ctx, mesh) == ctx.library_assets_folder + "/" + library_manifest.pascal(item["id"]) + "/" + entry["name"]]
+    from . import stand_ins
+    boxes = stand_ins.paths(ctx)
+    library = [found for found in library_meshes(ctx, bundle, items) if library_path(ctx, found[2]) not in boxes]
     run = getattr(ctx, "link_run", None) or Run()
     with_textures = (bool(ctx.pack) and ctx.job["library"] is None and bool(bundle.get("textures"))
                      and not getattr(ctx, "link_textures_done", False))
@@ -370,6 +377,7 @@ def prepare(ctx, names, items=()):
         for entry in entries:
             if entry["id"] not in same:
                 user_slots.remember(ctx, ctx.mesh_path(entry["asset"]))
+        stand_ins.clear([library_path(ctx, mesh) for _, _, mesh in library if mesh["id"] not in same])
         if ids or with_textures:
             expect_materials(ctx, [(item, mesh, library_path(ctx, mesh)) for item, _, mesh in library
                                    if mesh["id"] not in same],

@@ -2,6 +2,7 @@ import json
 import math
 import os
 import re
+import tempfile
 import time
 
 import unreal
@@ -509,7 +510,7 @@ def street_view(bounds, distance=STREET_DISTANCE_CM):
 
 
 # Saves what a camera at the location sees looking at the target to the path, and returns the path, or None.
-def capture(path, location, target, field_of_view):
+def capture(path, location, target, field_of_view, captures=CAPTURES):
     world = ue.editor_world()
     folder, name = os.path.split(os.path.abspath(path))
     os.makedirs(folder, exist_ok=True)
@@ -530,7 +531,7 @@ def capture(path, location, target, field_of_view):
         # Lumen lighting and the exposure need a rendering state kept between captures, and Lumen builds up its
         # light over several frames, so the scene is captured a few times and the last one is kept.
         ue.try_set(component, "always_persist_rendering_state", True)
-        for _ in range(CAPTURES):
+        for _ in range(captures):
             component.capture_scene()
         unreal.RenderingLibrary.export_render_target(world, texture, folder, name)
     except Exception as error:
@@ -552,6 +553,22 @@ def wait_for_rendering():
         ue.warn("could not wait for shaders and textures before the picture: %s" % error)
         return
     ue.log("shaders and textures were ready for the picture after %.1f s" % (time.monotonic() - started))
+
+
+# Has Unreal prepare everything the building shows and draw it, so it is on screen in its own materials as soon as the send
+# lets the editor go. Unreal asks for a material's shaders only when it is first drawn, so one picture is drawn and thrown away.
+def show(ctx):
+    ours = [actor for actor in ue.actors().get_all_level_actors() if ue.has_tag(actor, ctx.job["level"]["tag"])]
+    if ours:
+        center, radius = view_of(ours)
+        direction = view_direction()
+        distance = radius / math.sin(math.radians(FIELD_OF_VIEW) / 2.0) * 1.05
+        with tempfile.TemporaryDirectory() as folder:
+            capture(os.path.join(folder, "first.png"), [center[axis] + direction[axis] * distance for axis in range(3)],
+                    center, FIELD_OF_VIEW, 1)
+        recapture_sky()
+    wait_for_rendering()
+    ue.try_call(unreal.get_editor_subsystem(unreal.LevelEditorSubsystem), "editor_invalidate_viewports")
 
 
 # Returns the direction from the building to the camera: from the side the sun shines on, turned toward the
