@@ -25,6 +25,7 @@
 #include "plynth/core/catalog/StairAssetInfo.h"
 
 #include "PlanRingClean.h"
+#include "SlotNames.h"
 #include "catalog/MapExtras.h"
 #include "parts/RoofCuts.h"
 #include "details/TrimAssets.h"
@@ -1077,8 +1078,8 @@ public:
     std::string name(const std::string& base, const std::string& material) const
     {
         const auto found = uses_.find(base);
-        if (found == uses_.end() || found->second.size() < 2) return base;
-        return slotNameWithMaterial(base, material);
+        if (found == uses_.end()) return base;
+        return nameOf(base, material, found->second.size());
     }
 
     // Every registered slot by final name.
@@ -1087,10 +1088,18 @@ public:
         std::vector<BuildSlot> out;
         for (const auto& [base, materials] : uses_) {
             for (const auto& [material, surface] : materials) {
-                out.push_back({materials.size() < 2 ? base : slotNameWithMaterial(base, material), material, surface});
+                out.push_back({nameOf(base, material, materials.size()), material, surface});
             }
         }
         return out;
+    }
+
+    // Notes the name of every use for later plans of a part of the building (SlotNames.h).
+    void note(SlotNames& out) const
+    {
+        for (const auto& [base, materials] : uses_) {
+            for (const auto& [material, surface] : materials) out[base][material] = nameOf(base, material, materials.size());
+        }
     }
 
     // Every name a registered base could have: the base itself and the base with each of its materials.
@@ -1105,6 +1114,20 @@ public:
     }
 
 private:
+    // The name of a use of a base that shows so many materials, or the one it had in the whole building.
+    std::string nameOf(const std::string& base, const std::string& material, std::size_t materials) const
+    {
+        if (known_) {
+            const auto before = known_->find(base);
+            if (before != known_->end()) {
+                const auto same = before->second.find(material);
+                return same != before->second.end() ? same->second : slotNameWithMaterial(base, material);
+            }
+        }
+        return materials < 2 ? base : slotNameWithMaterial(base, material);
+    }
+
+    const SlotNames* known_ = SlotNameScope::known();
     std::map<std::string, std::map<std::string, std::string>> uses_;
 };
 
@@ -2546,11 +2569,19 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
     }
     // A caller that gives an assets source has a library; the materials source then speaks for itself.
     checker.finish(plan, noLibrary || static_cast<bool>(assets));
+    if (SlotNames* note = SlotNameScope::note()) namer.note(*note);
     finishSlots(plan, namer);
     for (const PartSlotUse& use : partSlotUses) *use.field = namer.name(use.name, use.material);
     for (const PartSlotUse& use : itemSlotUses) *use.field = namer.name(use.name, use.material);
     nameGeneratorSlots(plan, namer);
     return plan;
+}
+
+// Each thread has scopes of its own.
+SlotNameScope*& SlotNameScope::open()
+{
+    thread_local SlotNameScope* scope = nullptr;
+    return scope;
 }
 
 // A problem in its file form.
