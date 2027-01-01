@@ -242,14 +242,18 @@ def changing_template(quiet=False):
         _template_writes.update(before)
 
 
+# The engine keeps a copy of these values, which a quiet write would leave as it was, so each goes through its own call.
+OWN_CALLS = {"ld_max_draw_distance": "set_cull_distance", "static_mesh": "set_static_mesh"}
+
+
 # Sets an editor property and returns True, or logs and returns False when this engine has no such property.
 def try_set(obj, name, value):
     try:
         if _template_writes["skip_equal"] and holds(obj, name, value):
             return True
-        if _template_writes["quiet"] and name == "ld_max_draw_distance" and hasattr(obj, "set_cull_distance"):
-            # The engine draws by a copy of this distance, which a quiet write would leave as it was.
-            obj.set_cull_distance(value)
+        call = getattr(obj, OWN_CALLS[name], None) if _template_writes["quiet"] and name in OWN_CALLS else None
+        if call is not None:
+            call(value)
         elif _template_writes["quiet"]:
             obj.set_editor_property(name, value, unreal.PropertyAccessChangeNotifyMode.NEVER)
         else:

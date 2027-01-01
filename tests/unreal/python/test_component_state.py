@@ -185,8 +185,8 @@ class ChangingTemplateTests(unittest.TestCase):
         self.assertEqual(writes, [("intensity", "never"), ("attenuation_radius", None)])
         self.assertEqual(template.props["intensity"], 900.0)
 
-    # The engine draws by its own copy of the draw distance, which only its own call brings in line.
-    def test_a_quiet_draw_distance_goes_through_the_engine_call(self):
+    # The engine keeps its own copy of the draw distance and the mesh, which only its own calls bring in line.
+    def test_a_quiet_draw_distance_and_mesh_go_through_the_engine_calls(self):
         calls = []
 
         class Part(Template):
@@ -194,12 +194,18 @@ class ChangingTemplateTests(unittest.TestCase):
                 calls.append(value)
                 self.props["ld_max_draw_distance"] = value
 
-        template = Part(ld_max_draw_distance=0.0)
+            def set_static_mesh(self, mesh):
+                calls.append(mesh)
+                self.props["static_mesh"] = mesh
+                return True
+
+        template = Part(ld_max_draw_distance=0.0, static_mesh=None)
         with mock.patch.object(unreal, "PropertyAccessChangeNotifyMode", mock.Mock(NEVER="never"), create=True):
             with ue.changing_template(quiet=True):
                 ue.try_set(template, "ld_max_draw_distance", 4000.0)
                 ue.try_set(template, "ld_max_draw_distance", 4000.0)
-        self.assertEqual(calls, [4000.0])
+                ue.try_set(template, "static_mesh", "chair")
+        self.assertEqual(calls, [4000.0, "chair"])
 
 
 if __name__ == "__main__":
