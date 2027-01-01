@@ -8,7 +8,7 @@ This release is about speed. Building and exporting no longer start Blender. The
 
 ## Speed
 
-- **The native build.** Plynth builds the building in memory and writes one GLB, `build\building.glb`. A furnished two floor house that took 93 seconds with Blender now builds in about 11 seconds, and a 24 floor office tower with all its furniture in 30 to 80 seconds.
+- **The native build.** Plynth builds the building in memory and writes it as a GLB, `build\building.glb`. The shapes of the furniture are kept in files beside it and written only once. A furnished two floor house that took 93 seconds with Blender now builds in about 11 seconds, and a 24 floor office tower with all its furniture in 30 to 80 seconds.
 - **A much faster export.** The same house exported in 863 seconds. A GLB export now takes about a minute the first time and under 40 seconds after that, and the export for Unreal Engine about 24 seconds. The 24 floor tower, with 1.4 billion triangles, exports in about a minute and a half once its assets have been exported before.
 - **A faster send to Unreal Engine.** The first send of that house, export included, takes about three minutes. Most of that is Unreal saving full size textures and detailed furniture. The office tower takes about nine minutes the first time and three minutes after that. Changing the lights of a building that is already in the level no longer takes minutes. The first send on a new PC can take longer.
 - **A 3D view for large buildings.** The 3D view draws repeated parts once for every copy, so large buildings stay smooth: the office tower turns at about 40 frames a second on an RTX 4070. The first view of a building takes longer, because its pictures are prepared once. It uses the fast graphics card of a PC that has two, and full size pictures near the camera only.
@@ -36,7 +36,7 @@ This release is about speed. Building and exporting no longer start Blender. The
 - **Blender is not needed to build or export.** It is still used to import from BlenderKit and from `.blend` files, and to convert library assets once. The setup check no longer asks for it.
 - **The add-on bridges are gone.** BlenderKit is the one add-on Plynth works with, and the setup check requires it. Parts made by Blender generators are not built any more: the build leaves them out with a warning.
 - **Commands and buttons.** `plynth parity`, `plynth build open`, `build --full`, `build --no-reuse`, Open in Blender, Build everything and the build engine choice in Settings are gone. `--engine native` is accepted and does nothing; `--engine blender` says the Blender build engine was removed.
-- **Build files.** A build writes `building.glb`, `build.json`, `built-plan.json` and `used-items.json`. Build again after you update. The build folder can always be deleted.
+- **Build files.** A build writes `building.glb`, a `meshes` folder with the shapes of the furniture, `build.json`, `built-plan.json` and `used-items.json`. Build again after you update. The build folder can always be deleted.
 
 ## Opening old projects
 

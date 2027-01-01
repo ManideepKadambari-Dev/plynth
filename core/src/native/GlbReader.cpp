@@ -12,6 +12,7 @@
 #include <nlohmann/json.hpp>
 
 #include <cstring>
+#include <deque>
 #include <oneapi/tbb/parallel_for.h>
 #include <optional>
 #include <fstream>
@@ -20,6 +21,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <set>
 #include <span>
 #include <type_traits>
@@ -40,11 +42,21 @@ struct Bad {
     ErrorCode code = ErrorCode::BadFile;
 };
 
+// A buffer of the document. One in a file of its own is read when it is first needed.
+struct Buffer {
+    std::span<const std::byte> bytes;
+    std::vector<std::byte> embedded;
+    fs::path file;
+    std::once_flag once;
+    std::unique_ptr<std::byte[]> loaded;
+    bool good = true;
+};
+
 // The parsed document with its buffers. A GLB's own buffer is a part of the file's bytes, never a copy of them.
 struct Doc {
     Json json;
-    std::vector<std::span<const std::byte>> buffers;
-    std::vector<std::vector<std::byte>> owned; // the buffers that came from elsewhere
+    mutable std::deque<Buffer> buffers; // never moves a buffer; a buffer is read when something first asks for it
+    std::map<std::size_t, std::size_t> bufferOfMesh;
     fs::path base;
     fs::path imageFolder;
     std::map<int, fs::path> imageFiles;
@@ -101,37 +113,48 @@ void parseContainer(std::span<const std::byte> bytes, Doc& doc, std::span<const 
     }
 }
 
-// Loads every buffer.
+// The bytes of a buffer. It reads on the calling thread alone, since a thread that waits here must not take up other work.
+std::span<const std::byte> bufferBytes(Buffer& buffer)
+{
+    if (buffer.file.empty()) return buffer.bytes;
+    std::call_once(buffer.once, [&] {
+        std::error_code ec;
+        const std::uintmax_t size = fs::file_size(buffer.file, ec);
+        std::ifstream in(buffer.file, std::ios::binary);
+        buffer.good = !ec && in;
+        if (!buffer.good || size == 0) return;
+        buffer.loaded = std::make_unique_for_overwrite<std::byte[]>(static_cast<std::size_t>(size));
+        buffer.good = static_cast<bool>(in.read(reinterpret_cast<char*>(buffer.loaded.get()), static_cast<std::streamsize>(size)));
+        buffer.bytes = {buffer.loaded.get(), static_cast<std::size_t>(size)};
+    });
+    if (!buffer.good) throw Bad{"The buffer file " + pathToUtf8(buffer.file) + " could not be read.", ErrorCode::CannotRead};
+    return buffer.bytes;
+}
+
+// Lists every buffer.
 void loadBuffers(Doc& doc, std::span<const std::byte> bin)
 {
     if (!doc.json.contains("buffers")) return;
-    std::size_t index = 0;
     for (const Json& b : doc.json["buffers"]) {
-        std::vector<std::byte> data;
+        const std::size_t index = doc.buffers.size();
+        Buffer& buffer = doc.buffers.emplace_back();
         if (b.contains("uri") && b["uri"].is_string()) {
             const std::string uri = b["uri"].get<std::string>();
             if (uri.rfind("data:", 0) == 0) {
                 const std::size_t comma = uri.find(',');
-                if (comma == std::string::npos || !glbi::base64Decode(std::string_view(uri).substr(comma + 1), data)) {
+                if (comma == std::string::npos || !glbi::base64Decode(std::string_view(uri).substr(comma + 1), buffer.embedded)) {
                     throw Bad{"A buffer of this file has bad embedded data."};
                 }
+                buffer.bytes = buffer.embedded;
             } else {
-                const fs::path file = glbi::resolvePath(uri, doc.base);
-                std::ifstream in(file, std::ios::binary);
-                if (!in) throw Bad{"The buffer file " + pathToUtf8(file) + " could not be read.", ErrorCode::CannotRead};
-                const std::vector<char> raw((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-                data.resize(raw.size());
-                if (!raw.empty()) std::memcpy(data.data(), raw.data(), raw.size());
+                buffer.file = glbi::resolvePath(uri, doc.base);
+                if (b.contains("extras") && b["extras"].is_object() && b["extras"].contains("plynth_mesh") && b["extras"]["plynth_mesh"].is_number_unsigned()) {
+                    doc.bufferOfMesh[b["extras"]["plynth_mesh"].get<std::size_t>()] = index;
+                }
             }
         } else if (index == 0) {
-            doc.buffers.push_back(bin);
-            ++index;
-            continue;
+            buffer.bytes = bin;
         }
-        // Moving the list around later never moves the bytes a span points at.
-        doc.owned.push_back(std::move(data));
-        doc.buffers.push_back(doc.owned.back());
-        ++index;
     }
 }
 
@@ -192,7 +215,7 @@ AccessorView accessorView(const Doc& doc, int index)
     const Json& view = doc.json["bufferViews"][static_cast<std::size_t>(viewIndex)];
     const std::size_t bufferIndex = view.value("buffer", std::size_t(0));
     if (bufferIndex >= doc.buffers.size()) throw Bad{"A buffer index is out of range."};
-    const std::span<const std::byte> buffer = doc.buffers[bufferIndex];
+    const std::span<const std::byte> buffer = bufferBytes(doc.buffers[bufferIndex]);
     const std::size_t byteStride = view.value("byteStride", std::size_t(0));
     if (byteStride != 0) v.stride = byteStride;
     const std::size_t offset = view.value("byteOffset", std::size_t(0)) + a.value("byteOffset", std::size_t(0));
@@ -392,8 +415,9 @@ fs::path imageFile(Doc& doc, int image)
                 const std::size_t bufferIndex = view.value("buffer", std::size_t(0));
                 const std::size_t offset = view.value("byteOffset", std::size_t(0));
                 const std::size_t length = view.value("byteLength", std::size_t(0));
-                if (bufferIndex < doc.buffers.size() && offset + length <= doc.buffers[bufferIndex].size()) {
-                    result = writeImage(doc, image, reinterpret_cast<const char*>(doc.buffers[bufferIndex].data() + offset), length,
+                const std::span<const std::byte> buffer = bufferIndex < doc.buffers.size() ? bufferBytes(doc.buffers[bufferIndex]) : std::span<const std::byte>();
+                if (offset + length <= buffer.size() && !buffer.empty()) {
+                    result = writeImage(doc, image, reinterpret_cast<const char*>(buffer.data() + offset), length,
                                         im.value("mimeType", std::string("image/png")));
                 }
             }
@@ -917,6 +941,12 @@ GlbRead readDoc(Doc& doc, std::span<const std::byte> bin, const GlbReadOptions& 
                     usable[number] = readMesh(doc, list[number], number, materials.slotOf, options, read[number]) ? 1 : 0;
                 } catch (const Bad& bad) {
                     problems[number] = bad;
+                }
+                // The data of this mesh alone is not needed any more.
+                if (const auto own = doc.bufferOfMesh.find(number); own != doc.bufferOfMesh.end()) {
+                    Buffer& buffer = doc.buffers[own->second];
+                    buffer.bytes = {};
+                    buffer.loaded.reset();
                 }
             });
             for (std::size_t number = 0; number < list.size(); ++number) {

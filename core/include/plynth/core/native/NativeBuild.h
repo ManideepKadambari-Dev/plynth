@@ -48,6 +48,7 @@ namespace plynth {
 // A step adds work objects, changes them, or (assemble) turns them into the scene's unique meshes and instances.
 
 inline constexpr std::string_view kBuildGlbFileName = "building.glb"; // in build/, read by the export and the 3D view
+inline constexpr std::string_view kBuildMeshFolderName = "meshes"; // beside it, the library meshes building.glb names
 
 enum class NativePhase { Build, Export };
 

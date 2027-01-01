@@ -5687,7 +5687,8 @@ The example is shortened and written by hand from the code and the tests. It was
 
 | File | What it is |
 |---|---|
-| `building.glb` | The whole building in one file, with the extras Plynth needs. The 3D view and the export read it. It is written under a temporary name and renamed at the end. |
+| `building.glb` | The whole building, with the extras Plynth needs. The 3D view and the export read it. It is written under a temporary name and renamed at the end. |
+| `meshes\` | The shapes of the bigger library items, one file for each. `building.glb` names them, so keep the two together when you copy a build. A build writes only the ones that are not there yet and removes those no longer used. |
 | `textures\` | Small constant images for surfaces with no material, such as `Wall_Outside_base_color.png`. |
 | `build.json` | The report of the last build. |
 | `built-plan.json`, `used-items.json` | The plan of the last good build and the library items it used, for the export checks and the license report. |

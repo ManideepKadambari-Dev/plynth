@@ -3,6 +3,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <chrono>
 #include <fstream>
 #include <iterator>
 #include <set>
@@ -288,4 +289,133 @@ TEST_CASE("kinds in skipKinds are left out of the read", "[core][native][glb]") 
     REQUIRE(read.scene.instances.size() == 1);
     CHECK(read.scene.instances[0].kind == "wall");
     CHECK(read.scene.meshes.size() == 1);
+}
+
+namespace {
+
+// A flat grid of points big enough for a file of its own, with a height that makes it different from another.
+NativeMesh bigMesh(const std::string& name, float height)
+{
+    NativeMesh mesh;
+    mesh.name = name;
+    constexpr std::uint32_t side = 60;
+    for (std::uint32_t y = 0; y < side; ++y) {
+        for (std::uint32_t x = 0; x < side; ++x) {
+            mesh.positions.push_back(Float3{static_cast<float>(x), static_cast<float>(y), height});
+            mesh.normals.push_back(Float3{0.0f, 0.0f, 1.0f});
+        }
+    }
+    for (std::uint32_t y = 0; y + 1 < side; ++y) {
+        for (std::uint32_t x = 0; x + 1 < side; ++x) {
+            const std::uint32_t a = y * side + x;
+            mesh.indices.insert(mesh.indices.end(), {a, a + 1, a + side + 1, a, a + side + 1, a + side});
+        }
+    }
+    mesh.submeshes = {NativeSubmesh{0, static_cast<std::uint32_t>(mesh.indices.size()), "seat"}};
+    mesh.hulls = {{Float3{0, 0, 0}, Float3{1, 0, 0}, Float3{0, 1, 0}, Float3{0, 0, 1}}};
+    setMeshHash(mesh);
+    return mesh;
+}
+
+// Places a library mesh in a scene.
+void placeLibrary(NativeScene& scene, const NativeMesh& mesh, const std::string& asset)
+{
+    NativeInstance inst;
+    inst.mesh = addSceneMesh(scene, mesh);
+    inst.object = asset;
+    inst.kind = "item";
+    inst.group = "props";
+    inst.library = NativeLibrarySource{asset, {}, asset};
+    scene.instances.push_back(inst);
+}
+
+// The mesh files of a folder, by name.
+std::set<std::string> meshFilesIn(const fs::path& folder)
+{
+    std::set<std::string> names;
+    for (const auto& entry : fs::directory_iterator(folder)) {
+        if (entry.path().extension() == ".bin") names.insert(entry.path().filename().string());
+    }
+    return names;
+}
+
+}
+
+TEST_CASE("library meshes go into files of their own and read back equal", "[core][native][glb]") {
+    TempDir dir("glb-own-files");
+    NativeScene scene = sampleScene(dir.path());
+    placeLibrary(scene, bigMesh("SM_Sofa", 1.0f), "sofa");
+    placeLibrary(scene, bigMesh("SM_Chair", 2.0f), "chair");
+    placeLibrary(scene, cubeMesh("SM_Cup", 0.1f), "cup");
+    const fs::path whole = dir.path() / "whole.glb";
+    const fs::path file = dir.path() / "building.glb";
+    GlbWriteOptions options;
+    options.embedTextures = false;
+    requireOk(writeGlb(scene, whole, options));
+    options.meshFolder = "meshes";
+    requireOk(writeGlb(scene, file, options));
+
+    // The small one stays in the building's file.
+    CHECK(meshFilesIn(dir.path() / "meshes").size() == 2);
+    CHECK(fs::file_size(file) + 100000 < fs::file_size(whole));
+    const GlbRead a = readGlb(whole);
+    const GlbRead b = readGlb(file);
+    requireOk(a.status);
+    requireOk(b.status);
+    CHECK(a.scene == b.scene);
+
+    SECTION("a scene of library meshes alone reads back too") {
+        NativeScene alone;
+        alone.building = "Alone";
+        placeLibrary(alone, bigMesh("SM_Sofa", 1.0f), "sofa");
+        requireOk(writeGlb(alone, file, options));
+        const GlbRead read = readGlb(file);
+        requireOk(read.status);
+        CHECK(read.scene.meshes == alone.meshes);
+    }
+    SECTION("a mesh file that is gone is named, and the next write brings it back") {
+        for (const std::string& name : meshFilesIn(dir.path() / "meshes")) fs::remove(dir.path() / "meshes" / name);
+        const GlbRead broken = readGlb(file);
+        CHECK(broken.status.code == ErrorCode::CannotRead);
+        CHECK(broken.status.message.find("meshes") != std::string::npos);
+        requireOk(writeGlb(scene, file, options));
+        const GlbRead again = readGlb(file);
+        requireOk(again.status);
+        CHECK(again.scene == b.scene);
+    }
+    SECTION("a mesh file cut short is written again") {
+        const std::string name = *meshFilesIn(dir.path() / "meshes").begin();
+        fs::resize_file(dir.path() / "meshes" / name, 100);
+        CHECK_FALSE(readGlb(file).status.ok());
+        requireOk(writeGlb(scene, file, options));
+        requireOk(readGlb(file).status);
+    }
+}
+
+TEST_CASE("a mesh file is written once and removed a write after its mesh is gone", "[core][native][glb]") {
+    TempDir dir("glb-own-kept");
+    const fs::path file = dir.path() / "building.glb";
+    const fs::path folder = dir.path() / "meshes";
+    GlbWriteOptions options;
+    options.meshFolder = "meshes";
+    NativeScene both;
+    both.building = "Home";
+    placeLibrary(both, bigMesh("SM_Sofa", 1.0f), "sofa");
+    placeLibrary(both, bigMesh("SM_Chair", 2.0f), "chair");
+    NativeScene one;
+    one.building = "Home";
+    placeLibrary(one, bigMesh("SM_Sofa", 1.0f), "sofa");
+
+    requireOk(writeGlb(both, file, options));
+    REQUIRE(meshFilesIn(folder).size() == 2);
+    const fs::file_time_type old = fs::file_time_type::clock::now() - std::chrono::hours(5);
+    for (const std::string& name : meshFilesIn(folder)) fs::last_write_time(folder / name, old);
+
+    requireOk(writeGlb(one, file, options));
+    // Someone may still be reading the GLB before this one.
+    CHECK(meshFilesIn(folder).size() == 2);
+    requireOk(writeGlb(one, file, options));
+    REQUIRE(meshFilesIn(folder).size() == 1);
+    CHECK(fs::last_write_time(folder / *meshFilesIn(folder).begin()) == old);
+    requireOk(readGlb(file).status);
 }

@@ -30,6 +30,7 @@ using Json = nlohmann::ordered_json;
 // Building a project (DESIGN.md section 7.13): one call that the app's Build button and "plynth build" both
 // use. It writes into the project's build/ folder (DESIGN.md section 5), which can always be deleted:
 //   build/building.glb     the whole building, what the 3D view loads and what the export reads
+//   build/meshes/          the bigger library meshes building.glb names, written once each and kept between builds
 //   build/build.json       the report of the last build, schema/build-report.schema.json
 //   build/built-plan.json  the plan and fingerprint of the last successful build, for the export checks
 //   build/build.lock       while a build or an export runs (an export reads building.glb, so the two never

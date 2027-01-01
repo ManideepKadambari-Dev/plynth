@@ -552,6 +552,7 @@ BuildReport runBuild(const BuildRequest& request, const std::function<void(const
     GlbWriteOptions options;
     options.embedTextures = false;
     options.extras = true;
+    options.meshFolder = std::string(kBuildMeshFolderName);
     const fs::path glb = folder / pathFromUtf8(kBuildGlbFileName);
     if (Status written = writeGlb(outcome.scene, glb, options); !written.ok()) {
         report.status = written;

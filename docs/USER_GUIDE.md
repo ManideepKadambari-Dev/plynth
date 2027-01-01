@@ -1447,7 +1447,8 @@ The 3D view shows the materials, metal and see-through glass included, on furnit
 
 Everything is written into the project's `build` folder:
 
-- `building.glb`, the whole building in one file. The 3D view and the export read it.
+- `building.glb`, the whole building. The 3D view and the export read it.
+- `meshes`, the shapes of the bigger library items, one file for each. `building.glb` needs them, so keep the two together. A build writes only the new ones, which makes a small change to a furnished house quick to build.
 - `textures`, the plain neutral images for surfaces that have no material.
 - `built-plan.json`, the plan of the last successful build. "Build is up to date" is judged against it.
 - `export_work`, the files of the last export job.
@@ -1589,7 +1590,7 @@ The thumbnail shows first and stays when the asset has no 3D preview file, or wh
 - **Check the Problems tab.** A problem there may explain it. If the build failed, there is no model to show.
 - **Press Ctrl+0** to fit the view. You may be looking at empty space.
 - **The message "The 3D view cannot start."** means your graphics card or its driver cannot run the 3D view. Plynth needs a card that supports Direct3D 11. Update the graphics driver from the maker of your card (NVIDIA, AMD or Intel), restart Plynth, and open **Help > Setup check** to see the Graphics driver row. On a laptop with two graphics cards, open Windows Settings, System, Display, Graphics, add Plynth and choose High performance. A remote desktop session or a virtual machine without a graphics card often cannot run it.
-- **The message "The 3D model could not be loaded."** means `building.glb` is missing or damaged. Delete the project's `build` folder and press Build again.
+- **The message "The 3D model could not be loaded."** means `building.glb` or a file in the `meshes` folder beside it is missing or damaged. Delete the project's `build` folder and press Build again.
 - **If the Graphics driver row says Found and the message still appears,** the program files may be damaged. Install Plynth again.
 
 While the Graphics driver row says Missing, the Build button opens the setup check instead of building. `plynth build` in a terminal does not need the 3D view and still works.
