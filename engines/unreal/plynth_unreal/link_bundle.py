@@ -2,7 +2,7 @@ import gc
 import json
 import os
 
-from . import library_manifest, ue
+from . import facts, library_manifest, ue
 from .parameters import ROOM_UV
 
 BUNDLE_FORMAT = "plynth-link-bundle"
@@ -99,7 +99,12 @@ MESHES_AT_ONCE = 24
 # Saves some assets and frees the ones nothing uses. Does nothing without the plugin.
 def save_and_free(paths):
     library = plugin_library()
-    if paths and library is not None and hasattr(library, "save_and_free") and not library.save_and_free(list(paths)):
+    if not paths or library is None or not hasattr(library, "save_and_free"):
+        return
+    held = facts.book().before_save(paths)
+    if library.save_and_free(list(paths)):
+        facts.book().saved(held)
+    else:
         ue.warn("could not save %d assets to free their memory" % len(paths))
 
 
@@ -140,6 +145,72 @@ def read_json(path):
         return found if isinstance(found, dict) else None
     except (OSError, ValueError):
         return None
+
+
+# Returns a send's link bundle, read once for as long as its file stays the same.
+def read_bundle(ctx, path):
+    stat = os.stat(path)
+    key = (path, stat.st_size, stat.st_mtime_ns)
+    held = getattr(ctx, "link_document", None)
+    if held is None or held[0] != key:
+        held = ctx.link_document = (key, read_json(path))
+    return held[1]
+
+
+# Returns what tells one build of the plugin from another: the size and change time of its module in the project. A
+# loaded module cannot be replaced, so this is the one that runs. None when it is not where Plynth puts it.
+def plugin_build():
+    try:
+        stat = os.stat(os.path.join(ue.project_folder_on_disk(), "Plugins", "PlynthLink", "Binaries", "Win64",
+                                    "UnrealEditor-PlynthLink.dll"))
+    except Exception:
+        return None
+    return "%d:%d" % (stat.st_size, stat.st_mtime_ns)
+
+
+# The note on a mesh that says from what the plugin made it or found it unchanged.
+MADE_FROM = "made_from"
+
+
+# Returns the fingerprint of everything the plugin makes a mesh from: its bundle entry, the bundle's settings and the
+# plugin itself. None when the plugin's build is not known. The entry's "changed" word is about the last export, not the mesh.
+def made_from(bundle, mesh, build):
+    if build is None:
+        return None
+    from .context import value_hash
+    rest = dict((key, value) for key, value in mesh.items() if key != "changed")
+    return value_hash("link", build, bundle.get("to_unreal"), bundle.get("settings"), rest)
+
+
+# True when an earlier send noted that the plugin has made the mesh at a path from the same things, and its file and its
+# source tag still say so, so the plugin need not look at it.
+def known_unchanged(path, fingerprint, mesh):
+    book = facts.book()
+    return (fingerprint is not None and book.holds(path, MADE_FROM, fingerprint)
+            and book.knows(path, "kind", "slots", facts.TAG_KEY + ue.TAG_SOURCE)
+            and book.tag(path, ue.TAG_SOURCE) == mesh.get("hash"))
+
+
+# Has the plugin build some meshes of a bundle. For a small part of a large bundle it gets a bundle of its own with only
+# those, as it reads and checks the whole file on every call. That file is removed again.
+def run_part(path, bundle, ids, textures):
+    wanted = set(ids)
+    if not ids or len(wanted) * 2 > len(bundle.get("meshes", [])):
+        return run_plugin(path, ids, textures)
+    part = path[:-len("_link.json")] + "_changed_link.json"
+    small = dict(bundle, meshes=[mesh for mesh in bundle["meshes"] if mesh.get("id") in wanted])
+    if not textures:
+        small["textures"] = []
+    try:
+        with open(part, "w", encoding="utf-8") as handle:
+            json.dump(small, handle)
+        return run_plugin(part, ids, textures)
+    finally:
+        for name in (part, result_file(part)):
+            try:
+                os.remove(name)
+            except OSError:
+                pass
 
 
 # Returns the bundle's mesh entries for the wanted asset names that the plugin builds into this building's Meshes
@@ -185,7 +256,7 @@ def prepare(ctx, names, items=()):
     path = bundle_path(ctx)
     if path is None or not plugin_ready():
         return getattr(ctx, "link_run", None)
-    bundle = read_json(path)
+    bundle = read_bundle(ctx, path)
     if bundle is None or bundle.get("format") != BUNDLE_FORMAT or bundle.get("version") != PROTOCOL_VERSION:
         raise LinkError("import_failed", "The link bundle %s is not a version %d bundle. Export the building again."
                         % (os.path.basename(path), PROTOCOL_VERSION))
@@ -197,13 +268,22 @@ def prepare(ctx, names, items=()):
                      and not getattr(ctx, "link_textures_done", False))
     if not entries and not library and not with_textures:
         return getattr(ctx, "link_run", None)
-    ids = [entry["id"] for entry in entries] + [mesh["id"] for _, _, mesh in library]
+    build = plugin_build()
+    places = [(entry, ctx.mesh_path(entry["asset"])) for entry in entries]
+    places += [(mesh, library_path(ctx, mesh)) for _, _, mesh in library]
+    prints = dict((mesh["id"], made_from(bundle, mesh, build)) for mesh, _ in places)
+    same = set(mesh["id"] for mesh, place in places if known_unchanged(place, prints[mesh["id"]], mesh))
+    if with_textures and places and len(same) == len(prints):
+        same.discard(places[0][0]["id"])  # the plugin takes an empty list of meshes as all of them
+    ids = [mesh["id"] for mesh, _ in places if mesh["id"] not in same]
+    result = {"format": RESULT_FORMAT}
     try:
-        import unreal
         from . import user_slots
         for entry in entries:
-            user_slots.remember(ctx, ctx.mesh_path(entry["asset"]))
-        result = run_plugin(path, ids, with_textures)
+            if entry["id"] not in same:
+                user_slots.remember(ctx, ctx.mesh_path(entry["asset"]))
+        if ids or with_textures:
+            result = run_part(path, bundle, ids, with_textures)
     except Exception as error:
         raise LinkError("import_failed", "The Plynth Link plugin failed: %s" % error)
     if result is None or result.get("format") != RESULT_FORMAT:
@@ -216,13 +296,17 @@ def prepare(ctx, names, items=()):
             run.pane_marks.add(entry["asset"])
     by_id = dict((entry["id"], ("building", entry)) for entry in entries)
     by_id.update((mesh["id"], ("library", mesh)) for _, _, mesh in library)
-    for mesh in result.get("meshes", []):
+    where = dict((mesh["id"], place) for mesh, place in places)
+    unchanged = [{"id": item, "state": "cached"} for item in where if item in same]
+    for mesh in unchanged + list(result.get("meshes", [])):
         kind, entry = by_id.get(mesh.get("id"), (None, None))
         if kind is None:
             continue
         if mesh.get("state") == "failed":
             ue.warn("the Plynth Link plugin could not build %s (%s)" % (entry["asset"], mesh.get("message", "no reason given")))
             continue
+        if mesh["id"] not in same and prints[mesh["id"]] is not None:
+            facts.book().note(where[mesh["id"]], MADE_FROM, prints[mesh["id"]])
         if kind == "building":
             run.meshes[entry["asset"]] = mesh["state"]
         else:

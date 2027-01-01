@@ -1,4 +1,4 @@
-from .. import library_manifest, link_bundle, mesh_settings, ue
+from .. import facts, library_manifest, link_bundle, mesh_settings, ue
 from ..errors import LinkError
 from ..registry import step
 
@@ -35,16 +35,42 @@ def run(ctx):
         folder = asset_folder(ctx, item)
         for mesh_entry in item["meshes"]:
             path = folder + "/" + mesh_entry["name"]
+            if settled(ctx, path, mesh_entry["translucent"]):
+                continue
             mesh = ue.load(path)
-            mesh_settings.set_library_trace_flag(ctx, mesh)
+            changed = mesh_settings.set_library_trace_flag(ctx, mesh)
             wanted = mesh_settings.wants_nanite(ctx, mesh, mesh_entry["translucent"])
             if nanite_waits(ctx):
                 ctx.library_nanite[path] = wanted
             else:
-                mesh_settings.set_nanite(mesh, wanted)
+                changed = mesh_settings.set_nanite(mesh, wanted) or changed
+            keep_or_change(path, mesh, changed)
             mesh = None
             done = freed_at_times(done, path)
     link_bundle.save_and_free(done)
+
+
+# True when what is known of a library mesh says it has the collision and the Nanite this send wants, so it need not be
+# loaded. Notes the Nanite choice for library_instances as run does.
+def settled(ctx, path, translucent):
+    book = facts.book()
+    if not book.knows(path, "slots", "trace", "shapes"):
+        return False
+    if book.get(path, "shapes") > 0 and book.get(path, "trace") != mesh_settings.wanted_flag_name(ctx):
+        return False
+    wanted = mesh_settings.slots_want_nanite(ctx, [slot[1] for slot in book.get(path, "slots")], translucent)
+    if nanite_waits(ctx):
+        ctx.library_nanite[path] = wanted
+        return True
+    return mesh_settings.nanite_settled(book, path, wanted)
+
+
+# Keeps the facts of a loaded mesh a step left alone, or says that it changed.
+def keep_or_change(path, mesh, changed):
+    if changed:
+        facts.book().change(path)
+    elif mesh is not None:
+        facts.book().learn(path, mesh)
 
 
 # Adds a mesh a step is done with, and saves and frees them when enough have gathered. Returns the ones still waiting.
@@ -69,10 +95,14 @@ def take_built(ctx, items):
             if state is None:
                 missing.append(path)
                 continue
+            if state == "cached" and facts.book().knows(path, "kind"):
+                ctx.result.asset(path, facts.book().get(path, "kind"), "unchanged")
+                continue
             mesh = ue.load(path)
             # The plugin tags what it builds. Writing the tag again would have every mesh saved a second time.
             tag = SOURCE_PREFIX + item["id"]
             if state == "built" and ue.get_tag(mesh, library_manifest.TAG_LIBRARY) != tag:
+                facts.book().change(path)
                 ue.set_tag(mesh, library_manifest.TAG_LIBRARY, tag)
             ctx.result.asset(path, ue.kind_of(mesh), "unchanged" if state == "cached" else "updated")
             mesh = None

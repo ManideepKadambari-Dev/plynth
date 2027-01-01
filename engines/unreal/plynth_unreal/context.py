@@ -2,7 +2,7 @@ import hashlib
 import json
 import os
 
-from . import kit_shared, library_manifest, ue
+from . import facts, kept, kit_shared, library_manifest, ue
 from .errors import LinkError
 
 # Changes when the way assets are made changes, so every asset is made again once after an update.
@@ -59,8 +59,8 @@ class Context:
         self.mesh_assets = {}      # mesh asset name to its package path, for the job's meshes and kit pieces
         self.parents = {}          # blend to the parent material
         self.class_instances = {}  # class instance asset name to the class instance
-        self.instances = {}        # materials file key to its material instance
-        self.made_instances = {}   # package path of every Plynth instance this send keeps to (instance, plan)
+        self.instances = kept.Assets()  # materials file key to its material instance, loaded when asked for
+        self.made_instances = {}   # package path of every Plynth instance this send keeps to (instance, plan); an unchanged instance is a kept.Kept
         self.doc = None            # the materials file, read when Pack with materials is on
         self.texture_list = []     # the textures to import, from the materials file
         self.texture_assets = {}   # texture file in the materials file to its asset name
@@ -214,6 +214,7 @@ class Context:
     def claim(self, asset, path, action, source_hash=None):
         self.expected.add(path)
         if action in ("created", "updated"):
+            facts.book().change(path)
             ue.set_tag(asset, ue.TAG_BUILDING, self.building)
             ue.set_tag(asset, ue.TAG_PROJECT, self.job["project_folder"])
             ue.set_tag(asset, ue.TAG_JOB, self.job["job_id"])
@@ -225,14 +226,27 @@ class Context:
     def claim_shared(self, asset, path, action, tag, source_hash=None):
         self.expected.add(path)
         if action in ("created", "updated"):
+            facts.book().change(path)
             ue.set_tag(asset, library_manifest.TAG_LIBRARY, tag)
             ue.set_tag(asset, ue.TAG_JOB, self.job["job_id"])
             if source_hash is not None:
                 ue.set_tag(asset, ue.TAG_SOURCE, source_hash)
         self.result.asset(path, ue.kind_of(asset), action)
 
+    # True when the facts of an earlier send say an asset still holds this source fingerprint, without loading it.
+    def still_holds(self, path, source_hash):
+        book = facts.book()
+        return (bool(source_hash) and path not in self.force_meshes and book.knows(path, "kind") and
+                book.tag(path, ue.TAG_SOURCE) == source_hash)
+
+    # Marks an asset known to be unchanged as one this job keeps, without loading it.
+    def keep(self, path, kind):
+        self.expected.add(path)
+        self.result.asset(path, kind, "unchanged")
+
     # Marks an asset that was changed after it was claimed as updated, unless it was just created.
     def touched(self, asset, path):
+        facts.book().change(path)
         if self.result.asset_action(path) == "unchanged":
             ue.set_tag(asset, ue.TAG_JOB, self.job["job_id"])
             self.result.asset(path, ue.kind_of(asset), "updated")

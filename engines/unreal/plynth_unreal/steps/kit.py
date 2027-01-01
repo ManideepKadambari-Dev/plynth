@@ -1,4 +1,4 @@
-from .. import assembly, components, kit_shared, link_bundle, mesh_settings, ue
+from .. import assembly, components, facts, kit_shared, link_bundle, mesh_settings, ue
 from ..errors import LinkError
 from ..registry import step
 
@@ -23,9 +23,9 @@ def run(ctx):
     existing = {}
     for piece in layout["pieces"]:
         path = kit_shared.piece_path(ctx.kit_folder, piece)
-        asset = ue.load(path)
-        if asset is not None:
-            existing[path] = ue.get_tag(asset, ue.TAG_SOURCE)
+        stored = facts.book().tag(path, ue.TAG_SOURCE)
+        if stored is not None:
+            existing[path] = stored
     keys = assembly.keys_by_asset(ctx)
     placed = set(keys)
     planned = kit_shared.plan_pieces(layout, ctx.kit_folder, existing)
@@ -37,12 +37,18 @@ def run(ctx):
         build_missing(ctx, missing)
     created = set(path for _, path in missing)
     for piece, path, _ in planned:
+        if path not in created and facts.book().knows(path, "kind"):
+            ctx.keep(path, facts.book().get(path, "kind"))
+            ctx.mesh_assets[piece["mesh"]] = path
+            continue
         asset = ue.load(path)
         if asset is None:
             raise LinkError("import_failed", "The kit piece %s is not in Unreal after the import." % path)
         claim(ctx, asset, path, "created" if path in created else "unchanged", piece["hash"])
         ctx.mesh_assets[piece["mesh"]] = path
     for piece, path, action in planned:
+        if settled(ctx, path, keys.get(piece["mesh"])):
+            continue
         asset = ue.load(path)
         shown = assembly.keys_on_slots(keys.get(piece["mesh"]), components.mesh_slot_names(asset))
         # Glass any building shows on the piece is kept as a tag, so a building without it does not turn Nanite back on.
@@ -51,6 +57,24 @@ def run(ctx):
             ctx.touched(asset, path)
         wanted = mesh_settings.wants_nanite(ctx, asset, False, shown) and not ue.get_tag(asset, kit_shared.TAG_TRANSLUCENT)
         mesh_settings.apply_nanite(ctx, asset, path, wanted)
+
+
+# True when what is known of a piece says it has the Nanite and the glass tag this send wants, so it need not be loaded.
+# Notes the Nanite choice as apply_nanite does.
+def settled(ctx, path, by_slot):
+    book = facts.book()
+    if not book.knows(path, "slots"):
+        return False
+    slots = book.get(path, "slots")
+    shown = assembly.keys_on_slots(by_slot, [slot[0] for slot in slots])
+    tagged = bool(book.tag(path, kit_shared.TAG_TRANSLUCENT))
+    if "translucent" in mesh_settings.key_blends(ctx, shown) and not tagged:
+        return False
+    wanted = mesh_settings.slots_want_nanite(ctx, [slot[1] for slot in slots], False, shown) and not tagged
+    if not mesh_settings.nanite_settled(book, path, wanted):
+        return False
+    ctx.nanite_wanted[path] = wanted
+    return True
 
 
 # Has the plugin build the missing pieces from the link bundle and moves each from where the plugin made it, in this
@@ -99,6 +123,7 @@ def build_missing(ctx, missing):
 def claim(ctx, asset, path, action, full_hash):
     ctx.expected.add(path)
     if action == "created":
+        facts.book().change(path)
         tag_piece(ctx, asset, full_hash)
     ctx.result.asset(path, ue.kind_of(asset), action)
 

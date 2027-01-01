@@ -1,6 +1,4 @@
-import unreal
-
-from . import ue, user_slots
+from . import facts, ue, user_slots
 from .steps.library_instances import slot_key
 
 # The most slots one note or check names; the rest are counted.
@@ -23,21 +21,19 @@ def has_bound_texture(instance):
 
 # Returns what is wrong with one slot, or None: no material or Unreal's default one where Plynth planned its own, or a
 # Plynth instance without a picture for a material whose maps the file lists. entry is the materials file entry the
-# slot shows, None when the file names none.
-def slot_problem(ctx, mesh_name, slot, entry, defaults_count):
-    names = user_slots.slot_names(slot)
+# slot shows, None when the file names none. The slot is given as its names and the package path of its material.
+def slot_problem(ctx, mesh_name, names, path, entry, defaults_count):
     name = names[0] if names else "(no name)"
-    material = ue.try_get(slot, "material_interface")
-    if user_slots.is_user_material(ctx, material):
+    if user_slots.is_user_path(ctx, path):
         return None
-    path = user_slots.material_path(material)
-    if material is None or path.startswith("/Engine/"):
+    if not path or path.startswith("/Engine/"):
         if defaults_count:
             return "%s slot %s shows Unreal's default material" % (mesh_name, name)
         return None
-    if entry is not None and has_textures(entry) and isinstance(material, unreal.MaterialInstanceConstant) \
-            and not has_bound_texture(material):
-        return "%s slot %s shows %s without any of its pictures" % (mesh_name, name, material.get_name())
+    book = facts.book()
+    if entry is not None and has_textures(entry) and book.get(path, "kind") == "material_instance" \
+            and not book.get(path, "bound"):
+        return "%s slot %s shows %s without any of its pictures" % (mesh_name, name, path.rsplit("/", 1)[-1])
     return None
 
 
@@ -49,27 +45,20 @@ def problems(ctx):
         return []
     found = []
     for path, plan in sorted((getattr(ctx, "library_slot_plans", None) or {}).items()):
-        mesh = ue.load(path)
-        if mesh is None:
-            continue
-        for slot in ue.try_get(mesh, "static_materials", []) or []:
+        for _, names, shown in facts.book().get(path, "slots") or []:
             key = None
-            for name in user_slots.slot_names(slot):
+            for name in names:
                 key = plan["slots"].get(slot_key(name))
                 if key is not None:
                     break
-            problem = slot_problem(ctx, mesh.get_name(), slot, plan["entries"].get(key), True)
+            problem = slot_problem(ctx, path.rsplit("/", 1)[-1], names, shown, plan["entries"].get(key), True)
             if problem:
                 found.append(problem)
     entries = dict((entry["key"], entry) for entry in ((getattr(ctx, "doc", None) or {}).get("materials") or []))
     for path in ctx.all_mesh_paths(with_kit=False):
-        mesh = ue.load(path)
-        if mesh is None:
-            continue
-        for slot in ue.try_get(mesh, "static_materials", []) or []:
-            names = user_slots.slot_names(slot)
+        for _, names, shown in facts.book().get(path, "slots") or []:
             key = ctx.slot_key(names[0]) if names else None
-            problem = slot_problem(ctx, mesh.get_name(), slot, entries.get(key), False)
+            problem = slot_problem(ctx, path.rsplit("/", 1)[-1], names, shown, entries.get(key), False)
             if problem:
                 found.append(problem)
     return found

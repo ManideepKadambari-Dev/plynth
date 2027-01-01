@@ -44,6 +44,8 @@ class SlotAuditTests(unittest.TestCase):
     # Puts the planter mesh with its two slots in the store and the library plan on the context.
     def planter(self, keys):
         mesh = self.store.add(StaticMesh(MESH, [BOX, BOX_1]))
+        for made in keys.values():
+            self.store.add(made)
         library_instances.put_on_slots(self.ctx, mesh, keys, self.slots)
         self.ctx.library_slot_plans = {MESH: {"keys": keys, "slots": self.slots, "entries": self.entries}}
         return mesh

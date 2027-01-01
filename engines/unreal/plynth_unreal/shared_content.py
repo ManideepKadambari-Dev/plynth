@@ -1,4 +1,4 @@
-from . import ue
+from . import facts, ue
 
 # Where the material instances and textures that buildings can share are made once (issue 268): an instance whose
 # content equals another building's is the same asset, and so is a texture of the same picture and settings. Like the
@@ -43,8 +43,7 @@ def can_share(content_path, texture_paths):
 # still use one asset (issue 268). The folder is listed once per send.
 def find_by_content(ctx, folder, source_hash):
     for path in listing(ctx, folder).get(source_hash[:HASH_LENGTH], []):
-        asset = ue.load(path)
-        if asset is not None and ue.get_tag(asset, ue.TAG_SOURCE) == source_hash:
+        if facts.book().tag(path, ue.TAG_SOURCE) == source_hash:
             return path
     return None
 

@@ -121,6 +121,11 @@ def user_edited(ctx, instance, shared=False):
             return True
     elif ue.get_tag(instance, ue.TAG_BUILDING) != ctx.building:
         return True
+    return values_changed(instance)
+
+
+# Returns True when an instance's parameters differ from what Plynth last wrote to it, or cannot be read.
+def values_changed(instance):
     stored = ue.get_tag(instance, TAG_VALUES)
     if not stored:
         return False
