@@ -1,6 +1,7 @@
 #include "FileIo.h"
 
 #include "plynth/core/EngineLink.h"
+#include "plynth/core/LiveLink.h"
 #include "plynth/core/ProjectFiles.h"
 #include "plynth/core/UnrealLink.h"
 #include "plynth/core/UnrealPlugin.h"
@@ -10,6 +11,7 @@
 #include <chrono>
 #include <fstream>
 #include <memory>
+#include <mutex>
 #include <string>
 
 namespace plynth {
@@ -76,6 +78,18 @@ bool editorIsOpen(const UnrealEditorNode& node)
     const std::vector<UnrealProcess> running = runningUnrealProcesses();
     return std::any_of(running.begin(), running.end(), [&](const UnrealProcess& p) { return std::to_string(p.pid) == node.nodeId; });
 }
+
+// One command at a time goes to the editor, whose plugin refuses a second one.
+std::mutex& editorTurn()
+{
+    static std::mutex turn;
+    return turn;
+}
+
+// The script that takes live changes, how its answer line starts, and how long the editor may take.
+constexpr std::string_view kUnrealLiveScript = "plynth_live.py";
+constexpr std::string_view kUnrealLiveAnswer = "plynth_live: ";
+constexpr std::chrono::seconds kUnrealLiveTimeout{30};
 
 // The Unreal Engine link: finds the open editors and runs the Plynth script inside one through its Plynth Link plugin.
 class UnrealLink final : public EngineLink {
@@ -199,6 +213,7 @@ public:
         const std::string project = node.projectName.empty() ? std::string("Unreal Engine") : node.projectName;
         progress(cleaning ? "Looking for unused shared materials in " + project + "."
                          : removing ? "Taking the building out of " + project + "." : "Importing the building into " + project + ".");
+        const std::lock_guard<std::mutex> turn(editorTurn());
         const UnrealCommandResult ran = runUnrealCommand(node, command, UnrealExecMode::ExecuteFile, kUnrealDeliveryTimeout, stop);
         report.timing = timing;
 
@@ -259,6 +274,50 @@ public:
             return fail(code, result.errorMessage.empty() ? std::string(what) : result.errorMessage);
         }
         return {};
+    }
+
+    // Runs a live change in the editor that has the linked project open. The project's link file names that editor.
+    LiveReport live(const EngineTarget& target, const fs::path& message, std::stop_token stop) const override
+    {
+        LiveReport report;
+        const auto skip = [&](std::string why) {
+            report.skipped = true;
+            report.message = std::move(why);
+            return report;
+        };
+        const UnrealLinkFile link = readUnrealLinkFile(target.projectRoot);
+        UnrealEditorNode node;
+        node.nodeId = std::to_string(link.pid);
+        node.projectRoot = target.projectRoot;
+        node.projectName = target.projectName;
+        if (!link.status.ok() || !editorIsOpen(node)) return skip(std::string(kUnrealClosed));
+        node.port = link.port;
+        node.token = link.token;
+        const fs::path scripts = unrealScriptsFolder();
+        if (scripts.empty()) {
+            report.status = fail(ErrorCode::NotFound, "The Plynth scripts for Unreal Engine were not found. Install Plynth again.");
+            return report;
+        }
+        const std::string command = "\"" + pathToUtf8(scripts / pathFromUtf8(kUnrealLiveScript)) + "\" \"" + pathToUtf8(message) + "\"";
+        const std::unique_lock<std::mutex> turn(editorTurn(), std::try_to_lock);
+        if (!turn.owns_lock()) return skip("A send to Unreal Engine is running.");
+        const UnrealCommandResult ran = runUnrealCommand(node, command, UnrealExecMode::ExecuteFile, kUnrealLiveTimeout, stop);
+        if (!ran.status.ok()) {
+            report.status = ran.status;
+            return report;
+        }
+        for (const std::string& line : ran.output) {
+            const std::size_t at = line.find(kUnrealLiveAnswer);
+            if (at == std::string::npos) continue;
+            const Json answer = Json::parse(line.substr(at + kUnrealLiveAnswer.size()), nullptr, false);
+            if (!answer.is_object()) continue;
+            report.changed = answer.value("changed", 0);
+            report.needsBuild = answer.value("needs_build", false);
+            report.message = answer.value("message", std::string());
+            return report;
+        }
+        report.status = fail(ErrorCode::EngineFailed, "Unreal Engine did not answer the live change. " + lastLines(ran.output));
+        return report;
     }
 };
 

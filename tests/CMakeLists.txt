@@ -238,6 +238,7 @@ add_executable(plynth_core_tests
     core/IdTestListener.cpp
     core/UnrealConnectionTests.cpp
     core/EngineLinkTests.cpp
+    core/LiveLinkTests.cpp
     core/EngineSyncTests.cpp
     core/UnrealJobTests.cpp
     core/UnrealPluginTests.cpp

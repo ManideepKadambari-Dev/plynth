@@ -271,6 +271,8 @@ struct EngineLinkReport {
     std::optional<Timing> timing;
 };
 
+struct LiveReport;
+
 class EngineLink {
 public:
     virtual ~EngineLink() = default;
@@ -296,6 +298,9 @@ public:
     virtual Status deliver(const EngineDelivery& delivery, EngineLinkReport& report,
                            const std::function<void(const EngineLinkProgress&)>& onProgress,
                            std::stop_token stop) const = 0;
+    // Hands a live change (LiveLink.h), written to a file, to the editor the building is linked to. Only asks an editor
+    // that is open already. The default takes none.
+    virtual LiveReport live(const EngineTarget& target, const std::filesystem::path& message, std::stop_token stop) const;
 };
 
 // Adds a link. False, and it is dropped, when its id is taken or not a well formed lower case name.

@@ -6,6 +6,7 @@
 #include "plynth/core/BlenderJob.h"
 #include "plynth/core/Build.h"
 #include "plynth/core/ExportAssembly.h"
+#include "plynth/core/LiveLink.h"
 #include "plynth/core/ProjectFiles.h"
 
 #include <algorithm>
@@ -680,6 +681,7 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
         return record();
     }
     report.parts = deliveredParts(delivery.send);
+    keepLiveBase(request.projectFolder, request.link, request.project, report, sendSet.shell && sendSet.openings && sendSet.props);
     report.status = storeTarget(request.projectFolder, request.link, chosen->target);
     return record();
 }

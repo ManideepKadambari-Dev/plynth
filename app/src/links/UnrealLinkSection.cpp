@@ -40,6 +40,8 @@ namespace plynth::app {
 namespace {
 
 constexpr int kPollMs = 4000;
+// How long quick edits are gathered before they go to Unreal.
+constexpr int kLiveWaitMs = 40;
 const std::string kLinkId(plynth::kUnrealLinkId);
 
 // Turns a core text into Qt text.
@@ -125,6 +127,10 @@ UnrealLinkSection::UnrealLinkSection(plynth::ExportEditGuard& guard, QWidget* pa
         progress_ = text;
         progressLine_->setStep(text, index, count, percent);
     });
+    liveTimer_ = new QTimer(this);
+    liveTimer_->setSingleShot(true);
+    liveTimer_->setInterval(kLiveWaitMs);
+    connect(liveTimer_, &QTimer::timeout, this, &UnrealLinkSection::sendLive);
     pollTimer_ = new QTimer(this);
     pollTimer_->setInterval(kPollMs);
     connect(pollTimer_, &QTimer::timeout, this, [this]() {
@@ -1607,6 +1613,8 @@ void UnrealLinkSection::sent(const plynth::EngineLinkReport& report)
 {
     progress_.clear();
     endProgress();
+    if (livePending_)
+        liveTimer_->start();
     const int cleanStage = std::exchange(cleanStage_, 0);
     if (reportWritten(report)) {
         fresh_ = report;
@@ -1686,11 +1694,66 @@ void UnrealLinkSection::syncAfterBuild()
     rebuild();
 }
 
+// Starts the short wait before an edit goes to Unreal, so a drag sends its newest place and not every step.
+void UnrealLinkSection::planChanged()
+{
+    livePending_ = true;
+    if (!liveRunning_ && !runner_->running() && !liveTimer_->isActive())
+        liveTimer_->start();
+}
+
+// Hands the plan as it is now to the linked editor on a thread of its own. Without Auto sync nothing is sent.
+void UnrealLinkSection::sendLive()
+{
+    if (!livePending_ || liveRunning_ || runner_->running() || !context_)
+        return;
+    livePending_ = false;
+    LinkContext context = context_();
+    if (context.projectFolder.empty())
+        return;
+    liveRunning_ = true;
+    liveWorker_ = std::jthread([this, context = std::move(context)](std::stop_token stop) {
+        plynth::LiveReport report;
+        report.skipped = true;
+        const plynth::ExportOptionsRead read = plynth::readExportOptions(context.projectFolder);
+        if (read.status.ok()) {
+            const plynth::EngineLinkOptions options = plynth::engineLinkOptions(read.options, plynth::kUnrealLinkId);
+            if (options.syncAfterBuild && options.target)
+                report = plynth::runLiveLink(context.projectFolder, plynth::kUnrealLinkId, context.project, stop);
+        }
+        QMetaObject::invokeMethod(this, [this, report]() { liveDone(report); }, Qt::QueuedConnection);
+    });
+}
+
+// Takes the end of a live change, says once what still needs a build, and sends the newest edit when there is one.
+void UnrealLinkSection::liveDone(const plynth::LiveReport& report)
+{
+    liveRunning_ = false;
+    if (!report.skipped) {
+        QString text;
+        if (!report.status.ok())
+            text = tr("Not shown in Unreal yet: %1").arg(fromCore(report.status.message));
+        else if (report.needsBuild)
+            text = tr("Build to bring the rest of your changes to Unreal.");
+        else
+            text = tr("Unreal shows your latest changes.");
+        if (text != syncLine_) {
+            syncLine_ = text;
+            syncRefusal_ = !report.status.ok();
+            rebuild();
+        }
+    }
+    if (livePending_)
+        liveTimer_->start();
+}
+
 // Takes the end of the sync after a build and puts one line in the status bar and in the section.
 void UnrealLinkSection::synced(const std::vector<plynth::EngineLinkReport>& reports)
 {
     progress_.clear();
     endProgress();
+    if (livePending_)
+        liveTimer_->start();
     for (const plynth::EngineLinkReport& report : reports) {
         if (report.link != kLinkId)
             continue;

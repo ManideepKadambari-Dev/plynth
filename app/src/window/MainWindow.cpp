@@ -2801,6 +2801,8 @@ void MainWindow::onDocumentChanged(unsigned changes)
         if (!deferHeavy_)
             QTimer::singleShot(0, this, &MainWindow::syncWatcher);
     }
+    if ((changes & plynth::Change::Content) && !(changes & plynth::Change::Folder) && exportPanel_ != nullptr)
+        exportPanel_->planChanged();
     if (changes & (plynth::Change::Settings | plynth::Change::Folder))
         step([this]() { applyLighting(); });
     if (changes & (plynth::Change::History | plynth::Change::Settings | plynth::Change::Folder)) {

@@ -221,7 +221,8 @@ def holds(obj, name, value):
 @contextlib.contextmanager
 def changing_template(quiet=False):
     before = dict(_template_writes)
-    _template_writes.update(skip_equal=True, quiet=quiet and hasattr(unreal, "PropertyAccessChangeNotifyMode"))
+    _template_writes.update(skip_equal=True, quiet=before["quiet"] or
+                            (quiet and hasattr(unreal, "PropertyAccessChangeNotifyMode")))
     try:
         yield
     finally:

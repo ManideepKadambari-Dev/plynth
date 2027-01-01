@@ -561,6 +561,13 @@ void ExportPanel::syncLinksAfterBuild()
     unreal_->syncAfterBuild();
 }
 
+// Lets the Unreal Engine section show a plan edit in the linked project.
+void ExportPanel::planChanged()
+{
+    if (unreal_ != nullptr)
+        unreal_->planChanged();
+}
+
 // True while the Unreal Engine link sends or syncs.
 bool ExportPanel::linkBusy() const
 {

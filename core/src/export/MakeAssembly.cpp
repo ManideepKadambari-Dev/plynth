@@ -1,5 +1,7 @@
 #include "plynth/core/ExportAssembly.h"
 
+#include "AssemblyTransforms.h"
+
 #include "../Sha1.h"
 
 #include "plynth/core/BuildJob.h"
@@ -144,6 +146,8 @@ double turnDegrees(double degrees)
     return d;
 }
 
+}
+
 // The transform of a 4 by 4 matrix given row by row with the position in the last column, in the building's frame.
 // A matrix that turns the asset inside out has a negative X scale. Turns are the angles of R = Rz * Ry * Rx about the
 // X, Y and Z axes in degrees, so the forward axis +X goes to (cos yaw cos pitch, sin yaw cos pitch, -sin pitch).
@@ -171,6 +175,8 @@ AssemblyTransform transformOfMatrix(const std::array<double, 16>& m)
     if (std::abs(pitch) > kFlatDegrees || std::abs(roll) > kFlatDegrees) t.rotation = Vec3{roll, pitch, yaw};
     return t;
 }
+
+namespace {
 
 // The transform of something that looks along a unit direction (+X forward) from a place.
 AssemblyTransform aimedTransform(const Vec3& place, const Vec3& facing)

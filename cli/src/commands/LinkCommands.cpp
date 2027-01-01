@@ -6,6 +6,7 @@
 
 #include <plynth/core/Blender.h>
 #include <plynth/core/EngineLink.h>
+#include <plynth/core/LiveLink.h>
 #include <plynth/core/ExportGroups.h>
 #include <plynth/core/ExportJob.h>
 #include <plynth/core/Settings.h>
@@ -413,6 +414,35 @@ Answer linkSend(const EngineLink& link, const RunContext& context, const LinkArg
 // Sends only what changed to the linked project, with the send set stored for the project.
 Answer linkSync(const EngineLink& link, const RunContext& context, const LinkArgs& args) {
     return sendOrSync(link, context, args, true);
+}
+
+// Brings moved, turned, removed and repeated items and moved lights straight into the open editor, with no build.
+Answer linkLive(const EngineLink& link, const RunContext& context, const LinkArgs& args) {
+    const std::string id(link.id());
+    const std::string command = "link " + id + " live";
+    Answer failed;
+    const std::filesystem::path folder = resolveProjectFolder(context, args.project);
+    Document document;
+    if (!openProject(command, folder, document, failed, true)) {
+        return failed;
+    }
+    const LiveReport report = runLiveLink(folder, id, document.project(), stopToken(context));
+    if (!report.status.ok()) {
+        return failure(command, report.status);
+    }
+    Json result = Json::object();
+    result["link"] = id;
+    result["changed"] = report.changed;
+    result["needs_build"] = report.needsBuild;
+    result["skipped"] = report.skipped;
+    result["message"] = report.message;
+    result["ms"] = report.ms;
+    Answer answer = success(command, std::move(result));
+    if (report.needsBuild && !report.skipped) {
+        answer.warnings.push_back({"needs_build", "Some changes do not go live. Run \"plynth build\" and \"plynth link " + id +
+                                                      " sync\" to bring them to " + std::string(link.name()) + "."});
+    }
+    return answer;
 }
 
 // Reads an on or off value. Empty when the option was not given.
@@ -1234,6 +1264,11 @@ std::vector<CommandSpec> linkCommands() {
                                  "Update the project linked to " + name + ": exports, then imports only what changed. "
                                  "It sends the parts stored with 'set --send'. Needs a send first.",
                                  &linkSync, &addSyncOptions));
+        specs.push_back(linkSpec(link, "live",
+                                 "Show moved, turned, removed and repeated items and moved lights in " + name +
+                                     " at once, with no build. Everything else waits for a build and a sync. Needs a "
+                                     "send first.",
+                                 &linkLive));
         specs.push_back(linkSpec(link, "set",
                                  "Change the " + name + " link's settings: --pack-materials, --kit, --gameplay, "
                                  "--starter-level, --auto-sync, --send, --atlas, --trim-sheets, --bake-wear, --split-interior, --exterior-version, "

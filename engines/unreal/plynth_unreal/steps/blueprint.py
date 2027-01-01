@@ -2,7 +2,7 @@ import time
 
 import unreal
 
-from .. import assembly, component_state, components, light_scale, link_bundle, ue
+from .. import assembly, component_state, components, light_scale, link_bundle, live, ue
 from .. import blueprint_plan as bp
 from .. import game_classes as gc
 from .. import lights_near, room_lights
@@ -152,6 +152,7 @@ def run(ctx):
                 unreal.BlueprintEditorLibrary.compile_blueprint(blueprint)
     if ue.get_tag(blueprint, TAG_PLAN) != fingerprint:
         ue.set_tag(blueprint, TAG_PLAN, fingerprint)
+    live.remember(ctx, path, fingerprint)
     set_class_tags(ctx, blueprint)
     changed = action == "created" or bp.changes_anything(plan)
     ctx.claim(blueprint, path, action if action == "created" else ("updated" if changed else "unchanged"))
@@ -216,7 +217,8 @@ def update(ctx, blueprint, planned=None, static=None):
             "%s (%s)" % (item["name"], item["kind"]) for item in plan["change"][:12]))
     link_bundle.hold_blueprint(blueprint, True)
     try:
-        kept = write_parts(ctx, blueprint, actor_root, root, found, plan)
+        with ue.changing_template(quiet=True):
+            kept = write_parts(ctx, blueprint, actor_root, root, found, plan)
     finally:
         link_bundle.hold_blueprint(blueprint, False, bool(plan["add"] or plan["remove"]))
     plan["kept"] = kept
@@ -262,6 +264,39 @@ def write_parts(ctx, blueprint, actor_root, root, found, plan):
             kept[item["name"]] = values
     save_record(blueprint, record)
     return kept
+
+
+# Carries out a live change that adds, removes or rewrites whole components, then compiles the Blueprint. A component
+# keeps its materials, so only parts already in the building can be added. Returns the user's own values that stayed.
+def write_live(blueprint, actor_root, found, plan, static):
+    root, _ = components.root(blueprint, actor_root, found, static)
+    ctx = LiveContext(found, plan)
+    link_bundle.hold_blueprint(blueprint, True)
+    try:
+        kept = write_parts(ctx, blueprint, actor_root, root, found, plan)
+    finally:
+        link_bundle.hold_blueprint(blueprint, False, bool(plan["add"] or plan["remove"]))
+    unreal.BlueprintEditorLibrary.compile_blueprint(blueprint)
+    return kept
+
+
+# What writing a component asks a send for, in a live change: the material instances by key, taken from the components
+# that already show them.
+class LiveContext:
+    # Notes the materials of every component the change replaces or rewrites.
+    def __init__(self, found, plan):
+        self.instances = {}
+        for item in plan["add"] + plan["change"]:
+            keys = item["values"].get("materials") or []
+            if item["name"] not in found or not keys:
+                continue
+            template = found[item["name"]][1]
+            shown = list(ue.try_get(template, "override_materials", []) or [])
+            order = components.keys_by_slot(components.mesh_slot_names(ue.try_get(template, "static_mesh")),
+                                            item["values"].get("slots") or [], keys)
+            for key, material in zip(order, shown):
+                if key and material is not None:
+                    self.instances[key] = material
 
 
 # Notes on the Blueprint asset what Plynth wrote to its components, when that changed.

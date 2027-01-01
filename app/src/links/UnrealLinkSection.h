@@ -3,6 +3,7 @@
 #include <plynth/core/EngineLink.h>
 #include <plynth/core/ExportEditGuard.h>
 #include <plynth/core/Library.h>
+#include <plynth/core/LiveLink.h>
 #include <plynth/core/Project.h>
 #include <plynth/core/Settings.h>
 
@@ -17,6 +18,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 class QCheckBox;
@@ -73,6 +75,8 @@ public:
     void lookForEditors();
     // Updates the linked Unreal project after a good build, when the building has been sent before.
     void syncAfterBuild();
+    // Shows a plan edit in the linked Unreal project a moment later, with Auto sync on, as far as it goes without a build.
+    void planChanged();
     // True while a send, a clean or the sync after a build runs.
     bool busy() const;
     // Asks the running send or sync to stop.
@@ -105,6 +109,8 @@ signals:
     void busyChanged();
 
 private:
+    void sendLive();
+    void liveDone(const plynth::LiveReport& report);
     void rebuild();
     void clear();
     void addHeading();
@@ -142,6 +148,12 @@ private:
     bool needsPicker() const;
 
     plynth::ExportEditGuard& guard_;
+    // Live changes: a short wait that gathers quick edits, the thread that hands one over, and whether the plan
+    // changed again meanwhile.
+    QTimer* liveTimer_ = nullptr;
+    std::jthread liveWorker_;
+    bool liveRunning_ = false;
+    bool livePending_ = false;
     LinkRunner* runner_ = nullptr;
     LinkContextSource context_;
     UnrealSectionState state_;

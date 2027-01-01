@@ -1,0 +1,381 @@
+import hashlib
+import json
+import os
+import time
+
+import unreal
+
+from . import assembly, component_state, components, ue
+from . import blueprint_plan as bp
+from .context import value_hash
+
+FORMAT = "plynth-live"
+FORMAT_VERSION = 1
+# The tag on the Blueprint with the fingerprint of the components it holds (steps/blueprint.py).
+TAG_PLAN = "PlynthPlanHash"
+# How far apart two places may be, in centimetres, degrees and scale, and still be the same one: the files between the
+# build and the Blueprint round to different digits.
+NEAR = (0.02, 0.02, 0.0002)
+# What the last full send planned for each building, by content path, so a live change does not read its file again.
+_bases = {}
+# The specs each Blueprint holds now, by content path, with the fingerprint they were noted under.
+_current = {}
+
+
+# A live change that only a full build and send can show.
+class NeedsBuild(Exception):
+    pass
+
+
+# Returns the file that keeps what the last full send planned for a building.
+def base_file(content_path):
+    name = hashlib.sha1(content_path.encode("utf-8")).hexdigest()[:16]
+    folder = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_saved_dir())
+    return os.path.join(folder, "PlynthLink", "live", name + ".json")
+
+
+# Returns the fingerprint a Blueprint with these components is noted under, the one a full send of them gives it.
+def fingerprint_of(specs, groups, static):
+    return value_hash("blueprint-plan", [bp.spec_hash(item) for item in specs], [], sorted(groups), bool(static))
+
+
+# Keeps what a full send planned for the building's Blueprint, so later live changes start from it. A building with its
+# inside in a Blueprint of its own has no live changes. A failure only means the next change needs a full send.
+def remember(ctx, blueprint, fingerprint):
+    _bases.pop(ctx.content_path, None)
+    _current.pop(ctx.content_path, None)
+    try:
+        path = base_file(ctx.content_path)
+        if ctx.interior_components:
+            if os.path.exists(path):
+                os.remove(path)
+            return
+        base = {"format": FORMAT, "version": FORMAT_VERSION, "job": ctx.job.get("job_id"), "blueprint": blueprint,
+                "fingerprint": fingerprint,
+                "groups": sorted(ctx.groups), "static": bool(getattr(ctx, "static_mobility", False)),
+                "components": ctx.components}
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        temporary = path + ".tmp"
+        with open(temporary, "w", encoding="utf-8") as handle:
+            json.dump(base, handle, separators=(",", ":"))
+        os.replace(temporary, path)
+        _bases[ctx.content_path] = base
+    except Exception as error:
+        ue.warn("could not keep the plan for live changes: %s" % error)
+
+
+# Returns what the last full send planned for a building.
+def base_of(content_path):
+    found = _bases.get(content_path)
+    if found is None:
+        try:
+            with open(base_file(content_path), encoding="utf-8") as handle:
+                found = json.load(handle)
+        except (OSError, ValueError):
+            raise NeedsBuild("The building was not sent to this project by this version yet.")
+        if not isinstance(found, dict) or found.get("format") != FORMAT or found.get("version") != FORMAT_VERSION:
+            raise NeedsBuild("The last send was made by another version of Plynth.")
+        _bases[content_path] = found
+    return found
+
+
+# True when two planned transforms are the same place.
+def same_place(a, b):
+    for key, near in zip(("location", "rotation", "scale"), NEAR):
+        for left, right in zip(a[key], b[key]):
+            apart = abs(left - right)
+            if key == "rotation":
+                apart = min(apart % 360.0, 360.0 - apart % 360.0)
+            if apart > near:
+                return False
+    return True
+
+
+# The base components with the changes of one message on top. Only the components a change touches are copied.
+class Patch:
+    # Starts from the components of the last full send.
+    def __init__(self, specs):
+        self.specs = list(specs)
+        self.copied = set()
+        self.by_mesh = {}
+        self.by_name = {}
+        for index, item in enumerate(self.specs):
+            self.by_name[item["name"]] = index
+            mesh = item["values"].get("mesh")
+            if mesh and item["kind"] in ("mesh", "instanced"):
+                self.by_mesh.setdefault(mesh.rsplit("/", 1)[-1], []).append(index)
+
+    # Returns a component that may be changed.
+    def own(self, index):
+        if index not in self.copied:
+            self.specs[index] = json.loads(json.dumps(self.specs[index]))
+            self.copied.add(index)
+        return self.specs[index]
+
+    # Returns (index of the component, index of the copy or None) of the mesh that stands at a place in the base.
+    def find(self, base, mesh, place, taken):
+        for index in self.by_mesh.get(mesh, []):
+            item = base[index]
+            if item["kind"] == "mesh":
+                if (index, None) not in taken and same_place(item["values"]["transform"], place):
+                    return index, None
+                continue
+            for copy, at in enumerate(item["values"]["instances"]):
+                if (index, copy) not in taken and same_place(at, place):
+                    return index, copy
+        raise NeedsBuild("A moved part is not in the building as it was sent.")
+
+
+# Returns the components the Blueprint should hold: the base with every change of the message.
+def patched(base, message):
+    patch = Patch(base)
+    taken = set()
+    gone = {}
+    for move in message.get("parts") or []:
+        found = patch.find(base, move["mesh"], assembly.unreal_transform(move["from"]), taken)
+        taken.add(found)
+        index, copy = found
+        if move.get("to") is None:
+            gone.setdefault(index, set()).add(copy)
+            continue
+        place = assembly.unreal_transform(move["to"])
+        item = patch.own(index)
+        if copy is None:
+            item["values"]["transform"] = place
+        else:
+            item["values"]["instances"][copy] = place
+    for add in message.get("added") or []:
+        index, copy = patch.find(base, add["mesh"], assembly.unreal_transform(add["like"]), ())
+        add_copy(patch.own(index), base[index], copy, assembly.unreal_transform(add["to"]))
+    for light in message.get("lights") or []:
+        index = patch.by_name.get(bp.component_name(light["name"]))
+        if index is None:
+            raise NeedsBuild("The light %s is not in the building as it was sent." % light["name"])
+        if light.get("to") is None:
+            gone[index] = {None}
+            continue
+        patch.own(index)["values"]["transform"] = assembly.unreal_transform(light["to"])
+    return without(patch, gone)
+
+
+# Adds one more copy of a part to its component. A single part becomes an instanced one, as a full send makes it.
+def add_copy(item, base, copy, place):
+    values = item["values"]
+    if item["kind"] == "mesh":
+        item.update(assembly.joined([item, {"kind": "mesh", "values": dict(values, transform=place)}]))
+        return
+    values["instances"].append(place)
+    data = base["values"].get("instance_data") or []
+    if len(data) > (copy or 0):
+        values["instance_data"].append(list(data[copy or 0]))
+
+
+# Returns the components without the parts that were taken out. A component with no copies left goes too.
+def without(patch, gone):
+    drop = set()
+    for index, copies in gone.items():
+        item = patch.specs[index]
+        if None in copies and item["kind"] != "instanced":
+            drop.add(index)
+            continue
+        values = patch.own(index)["values"]
+        keep = [i for i in range(len(values["instances"])) if i not in copies]
+        if not keep:
+            drop.add(index)
+            continue
+        for key in ("instances", "instance_data"):
+            if key in values:
+                values[key] = [values[key][i] for i in keep]
+    return [item for index, item in enumerate(patch.specs) if index not in drop]
+
+
+# Returns what differs between two lists of components: (added, changed as (before, after), removed names).
+def difference(before, after):
+    old = dict((item["name"], item) for item in before)
+    added, changed = [], []
+    names = set()
+    for item in after:
+        names.add(item["name"])
+        was = old.get(item["name"])
+        if was is item:
+            continue
+        if was is None or was["kind"] != item["kind"]:
+            added.append(item)
+        elif was != item:
+            changed.append((was, item))
+    removed = [item["name"] for item in before if item["name"] not in names]
+    return added, changed, removed
+
+
+# True when two versions of a component differ in their places only, which need no compile of the Blueprint.
+def only_places(was, item):
+    moving = ("transform", "instances", "instance_data")
+    return (dict((k, v) for k, v in was["values"].items() if k not in moving) ==
+            dict((k, v) for k, v in item["values"].items() if k not in moving))
+
+
+# Runs one live message and returns its answer: {"ok", "changed", "needs_build", "message", "ms"}. Nothing is saved; the
+# Blueprint is left with unsaved changes, as after an edit by hand, and the next full send saves it.
+def run(message):
+    started = time.monotonic()
+    answer = {"ok": False, "changed": 0, "needs_build": False, "message": ""}
+    try:
+        if message.get("format") != FORMAT or message.get("version") != FORMAT_VERSION:
+            raise NeedsBuild("The live change is of another version of Plynth.")
+        answer["changed"], answer["message"] = apply(message)
+        answer["ok"] = True
+    except NeedsBuild as error:
+        answer.update(needs_build=True, message=str(error))
+    except Exception as error:
+        _current.pop(message.get("content_path"), None)
+        answer.update(needs_build=True, message="The live change failed: %s" % error)
+        ue.warn(answer["message"])
+    answer["ms"] = round((time.monotonic() - started) * 1000, 1)
+    return answer
+
+
+# Brings the building's Blueprint and its placed copies to what the message describes. Returns (how many components
+# changed, a note on places the user set that stayed).
+def apply(message):
+    content_path = message["content_path"]
+    base = base_of(content_path)
+    if message.get("base_job") != base["job"]:
+        raise NeedsBuild("The building in Unreal is not the one Plynth sent last.")
+    blueprint = ue.load(base["blueprint"])
+    if blueprint is None:
+        raise NeedsBuild("The building's Blueprint is not in this project.")
+    now = held(content_path, base, ue.get_tag(blueprint, TAG_PLAN))
+    wanted = patched(base["components"], message)
+    added, changed, removed = difference(now, wanted)
+    if not (added or changed or removed):
+        return 0, ""
+    try:
+        if added or removed or not all(only_places(was, item) for was, item in changed):
+            kept = rebuild(blueprint, base, now, added, changed, removed)
+        else:
+            kept = move(blueprint, base, changed)
+    except Exception:
+        # Some parts may be written and some not, so only a full send may go on from here.
+        ue.set_tag(blueprint, TAG_PLAN, "")
+        raise
+    ue.set_tag(blueprint, TAG_PLAN, fingerprint_of(wanted, base["groups"], base["static"]))
+    blueprint.modify()
+    _current[content_path] = wanted
+    note = component_state.kept_sentence(blueprint.get_name(), kept) if kept else ""
+    return len(added) + len(changed) + len(removed), note
+
+
+# Returns the components the Blueprint holds now: the base, or what the last live change of this session made of it.
+# A Blueprint with any other fingerprint was changed by something else, which only a full send can sort out.
+def held(content_path, base, tag):
+    if tag == base["fingerprint"]:
+        return base["components"]
+    found = _current.get(content_path)
+    if found is not None and tag == fingerprint_of(found, base["groups"], base["static"]):
+        return found
+    raise NeedsBuild("The building in Unreal is not the one Plynth sent last.")
+
+
+# Writes new places without compiling: first into every placed copy, so it moves on screen, then into the Blueprint.
+# The other way round Unreal would copy the value over without moving anything. Returns the places the user changed in
+# Unreal, which stay.
+def move(blueprint, base, changed):
+    record = component_state.parse(ue.get_tag(blueprint, component_state.TAG_VALUES))
+    copies = placed(base["blueprint"])
+    kept = {}
+    for was, item in changed:
+        template = template_of(base["blueprint"], item["name"])
+        if template is None:
+            raise NeedsBuild("The part %s is gone from the building's Blueprint." % item["name"])
+        last = record.get(item["name"].lower()) or {}
+        mine = [name for name in component_state.TRANSFORM if name in last and
+                component_state.fingerprint(ue.try_get(template, name)) != last[name]]
+        if mine and was["values"]["transform"] != item["values"]["transform"]:
+            kept[item["name"]] = mine
+        else:
+            for copy in copies:
+                write_places(copy.get(item["name"]), was, item, True)
+            write_places(template, was, item, False)
+            for name in component_state.TRANSFORM:
+                last[name] = component_state.fingerprint(ue.try_get(template, name))
+            record[item["name"].lower()] = last
+        with ue.changing_template(quiet=True):
+            ue.try_set(template, "component_tags", [unreal.Name(tag) for tag in bp.spec_tags(item)])
+    text = component_state.dump(record)
+    if ue.get_tag(blueprint, component_state.TAG_VALUES) != text:
+        ue.set_tag(blueprint, component_state.TAG_VALUES, text)
+    return kept
+
+
+# Puts one component, a placed one or the Blueprint's own, where the spec says.
+def write_places(component, was, item, is_placed):
+    if component is None:
+        return
+    values, old = item["values"], was["values"]
+    if values["transform"] != old["transform"]:
+        if is_placed:
+            component.set_relative_transform(components.engine_transform(values["transform"]), False, True)
+        else:
+            with ue.changing_template(quiet=True):
+                components.place(component, values["transform"])
+    if item["kind"] != "instanced":
+        return
+    before, after = old["instances"], values["instances"]
+    for index in range(len(before) - 1, len(after) - 1, -1):
+        component.remove_instance(index)
+    for index, place in enumerate(after):
+        if index >= len(before):
+            component.add_instance(components.engine_transform(place), False)
+        elif place != before[index]:
+            component.update_instance_transform(index, components.engine_transform(place), False, is_placed, True)
+    new, known = values.get("instance_data") or [], old.get("instance_data") or []
+    for index, numbers in enumerate(new):
+        if index < len(known) and known[index] == numbers:
+            continue
+        for slot, number in enumerate(numbers):
+            component.set_custom_data_value(index, slot, float(number), slot == len(numbers) - 1)
+
+
+# Adds, removes and changes whole components the way a full send does, then compiles the Blueprint once, which updates
+# every placed copy.
+def rebuild(blueprint, base, now, added, changed, removed):
+    from .steps import blueprint as full
+
+    for item in added + [item for _, item in changed]:
+        if not ready(item):
+            raise NeedsBuild("A new part needs something that was not sent yet.")
+    names = set(item["name"] for item in now)
+    actor_root, found = components.read(blueprint)
+    gone = list(removed) + [item["name"] for item in added if item["name"] in names]
+    plan = {"add": added, "change": [item for _, item in changed], "remove": gone}
+    if any(name not in found for name in gone):
+        raise NeedsBuild("A part is gone from the building's Blueprint.")
+    return full.write_live(blueprint, actor_root, found, plan, base["static"])
+
+
+# True when everything a component points to is in the project.
+def ready(item):
+    mesh = item["values"].get("mesh")
+    return not mesh or ue.load(mesh) is not None
+
+
+# Returns the Blueprint's own copy of a component by name, or None.
+def template_of(blueprint, name):
+    short = blueprint.rsplit("/", 1)[-1]
+    return unreal.load_object(None, "%s.%s_C:%s_GEN_VARIABLE" % (blueprint, short, name))
+
+
+# Returns the parts of every placed copy of the building in the open level, each copy as name to component.
+def placed(blueprint):
+    actor_class = unreal.EditorAssetLibrary.load_blueprint_class(blueprint)
+    return [dict((part.get_name(), part) for part in actor.get_components_by_class(unreal.SceneComponent))
+            for actor in ue.actors().get_all_level_actors() if actor.get_class() == actor_class]
+
+
+# Reads the message file, applies it and prints the answer as one line. Returns 0 when the change shows.
+def run_file(path):
+    with open(path, encoding="utf-8") as handle:
+        message = json.load(handle)
+    answer = run(message)
+    print("plynth_live: " + json.dumps(answer))
+    return 0 if answer["ok"] else 1
