@@ -3,7 +3,7 @@ import re
 
 import unreal
 
-from .. import link_bundle, ue
+from .. import facts, link_bundle, ue
 from ..errors import LinkError
 from ..registry import step
 
@@ -109,6 +109,10 @@ def use_bundle_pieces(ctx, data):
     link_bundle.prepare(ctx, names)
     paths = [ctx.meshes_folder + "/" + name for name in names]
     for name, path in zip(names, paths):
+        if facts.book().knows(path, "kind"):
+            if path not in ctx.expected:
+                ctx.keep(path, facts.book().get(path, "kind"))
+            continue
         mesh = ue.load(path)
         if mesh is None:
             raise LinkError("import_failed", "The moving piece %s was not built from the link bundle at %s." % (name, path))

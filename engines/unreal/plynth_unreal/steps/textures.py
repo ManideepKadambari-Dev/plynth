@@ -1,7 +1,7 @@
 import json
 import os
 
-from .. import importing, link_bundle, shared_content, texture_settings, ue
+from .. import facts, importing, link_bundle, shared_content, texture_settings, ue
 from ..context import file_hash
 from ..errors import LinkError
 from ..registry import step
@@ -111,6 +111,10 @@ def run(ctx):
             continue
         remembered = old_map.get(map_key)
         if isinstance(remembered, str) and not ctx.changed("textures", texture_key(texture["file"])):
+            if facts.book().knows(folder + "/" + remembered, "kind"):
+                texture["asset"] = new_map[map_key] = remembered
+                ctx.keep(folder + "/" + remembered, facts.book().get(folder + "/" + remembered, "kind"))
+                continue
             asset = ue.load(folder + "/" + remembered)
             if asset is not None:
                 texture["asset"] = new_map[map_key] = remembered
@@ -119,6 +123,9 @@ def run(ctx):
         source_hash = file_hash(filename, *extra)
         texture["asset"] = new_map[map_key] = shared_name(ctx, folder, texture["asset"], source_hash)
         path = folder + "/" + texture["asset"]
+        if ctx.still_holds(path, source_hash):
+            ctx.keep(path, facts.book().get(path, "kind"))
+            continue
         asset = ue.load(path)
         if ctx.unchanged(asset, source_hash):
             ctx.claim_shared(asset, path, "unchanged", shared_content.TAG)

@@ -1,4 +1,4 @@
-from .. import link_bundle, mesh_settings, ue
+from .. import facts, link_bundle, mesh_settings, ue
 from .. import openings_near as near
 from ..errors import LinkError
 from ..registry import step
@@ -49,14 +49,35 @@ def claim_built(ctx, names, translucent, flagged, counts):
     for name in names:
         path = ctx.mesh_path(name)
         built = link_bundle.mesh_state(ctx, name) == "built"
-        asset = ue.load(path)
         if counts is not None:
             counts[0 if built else 1] += 1
+        if not built and flagged and settled(ctx, path, name in translucent):
+            ctx.keep(path, "static_mesh")
+            ctx.mesh_assets[name] = path
+            continue
+        asset = ue.load(path)
         ctx.claim(asset, path, "updated" if built else "unchanged", link_bundle.mesh_hash(ctx, name) if built else None)
         mark_leaf_glass(ctx, asset, path)
         # A mesh the plugin found unchanged is set too, since the quality target or the link's Nanite switch may have changed.
         finish(ctx, asset, path, name in translucent, flagged)
         ctx.mesh_assets[name] = path
+
+
+# True when what is known of an unchanged mesh says it has the Nanite, the collision and the pane marks this send wants,
+# so it need not be loaded. Notes the Nanite choice as finish does.
+def settled(ctx, path, translucent):
+    book = facts.book()
+    if not book.knows(path, "slots", "trace"):
+        return False
+    wanted = mesh_settings.slots_want_nanite(ctx, [slot[1] for slot in book.get(path, "slots")], translucent)
+    name = path.rsplit("/", 1)[-1]
+    marks = "1" if link_bundle.pane_marks(ctx, name) else "0"
+    if (not mesh_settings.nanite_settled(book, path, wanted)
+            or book.get(path, "trace") != mesh_settings.wanted_flag_name(ctx)
+            or near.GLASS_MESH.search(name) and book.tag(path, near.LEAF_MARKS_TAG) != marks):
+        return False
+    ctx.nanite_wanted[path] = wanted
+    return True
 
 
 # Tags a building glass mesh with whether this send's bundle marks the leaves' panes in it (openings_near), so the tag an

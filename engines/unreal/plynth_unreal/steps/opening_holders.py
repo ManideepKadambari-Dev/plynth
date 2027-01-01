@@ -2,7 +2,7 @@ import time
 
 import unreal
 
-from .. import components, ue
+from .. import components, facts, ue
 from .. import blueprint_plan as bp
 from .. import game_classes as gc
 from .. import openings_near as near
@@ -72,8 +72,7 @@ def convert(ctx, specs, blueprint_name, leaf_glass_apart=True):
 
 # True when a building glass mesh carries the leaf marks: the meshes step tagged it so on import.
 def has_leaf_marks(path):
-    mesh = ue.load(path)
-    return mesh is not None and ue.get_tag(mesh, near.LEAF_MARKS_TAG) == "1"
+    return facts.book().tag(path, near.LEAF_MARKS_TAG) == "1"
 
 
 # Returns the names of the kept leaves (real actors everywhere) whose panes are also in the building's glass mesh:

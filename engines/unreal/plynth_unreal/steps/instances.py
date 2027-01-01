@@ -1,7 +1,7 @@
 import time
 import unreal
 
-from .. import accent_glow, instance_plan, instance_state, link_bundle, shared_content, ue
+from .. import accent_glow, facts, instance_plan, instance_state, kept, library_manifest, link_bundle, shared_content, ue
 from ..context import value_hash
 from ..errors import LinkError
 from ..master import GRAPH_VERSION, MODE_EXPRESSION, TAG_SHADING_MODE
@@ -47,9 +47,9 @@ def build(ctx, entry, wanted, parent, mode, owner=None):
         name = instance_plan.instance_name(entry)
         folder, tag = owner[0], owner[1]
     elif shareable(ctx, wanted):
-        kept = kept_own(ctx, entry)
-        if kept is not None:
-            return kept
+        own = kept_own(ctx, entry)
+        if own is not None:
+            return own
         source_hash = shared_hash(ctx, wanted, mode, stamps)
         folder, tag = shared_content.MATERIALS_FOLDER, shared_content.TAG
         name = shared_name(ctx, entry, source_hash)
@@ -62,6 +62,9 @@ def build(ctx, entry, wanted, parent, mode, owner=None):
         ctx.result.not_exact(name, wanted["not_exact"])
     claim = ctx.claim if tag is None else (lambda asset, where, action, stamp=None:
                                            ctx.claim_shared(asset, where, action, tag, stamp))
+    if settled(ctx, path, source_hash, tag is not None):
+        ctx.keep(path, "material_instance")
+        return note(ctx, path, kept.Kept(path), wanted)
     instance = ue.load(path)
     if instance is not None:
         if instance_state.user_edited(ctx, instance, tag is not None):
@@ -85,6 +88,17 @@ def build(ctx, entry, wanted, parent, mode, owner=None):
     claim(instance, path, action, source_hash)
     instance_state.record(instance)
     return note(ctx, path, instance, wanted)
+
+
+# True when what is known of an instance says it is Plynth's, untouched by the user and of this content, so it need not be
+# loaded.
+def settled(ctx, path, source_hash, shared):
+    book = facts.book()
+    if not book.knows(path, "kind", "edited") or book.get(path, "edited") or not ctx.still_holds(path, source_hash):
+        return False
+    if shared:
+        return book.tag(path, library_manifest.TAG_LIBRARY) != ""
+    return book.tag(path, ue.TAG_BUILDING) == ctx.building
 
 
 # Returns True when a building's own material can go to the shared folder: every texture it binds is outside the
@@ -117,6 +131,9 @@ def shared_hash(ctx, wanted, mode, stamps):
 # (listed in ctx.edited), or None. One Plynth made and left alone is no longer used, and the cleanup step deletes it.
 def kept_own(ctx, entry):
     path = ctx.materials_folder + "/" + instance_plan.instance_name(entry)
+    book = facts.book()
+    if book.knows(path, "edited") and not book.get(path, "edited") and book.tag(path, ue.TAG_BUILDING) == ctx.building:
+        return None
     instance = ue.load(path)
     if instance is None or not instance_state.user_edited(ctx, instance):
         return None
@@ -166,8 +183,7 @@ def texture_path(ctx, asset_name):
 def texture_stamps(ctx, wanted):
     stamps = {}
     for parameter, asset_name in wanted["textures"].items():
-        texture = load_texture(ctx, texture_path(ctx, asset_name))
-        stamps[parameter] = ue.get_tag(texture, ue.TAG_SOURCE) if texture is not None else ""
+        stamps[parameter] = facts.book().tag(texture_path(ctx, asset_name), ue.TAG_SOURCE) or ""
     return stamps
 
 

@@ -1,7 +1,7 @@
 import gc
 import os
 
-from .. import importing, library_manifest, link_bundle, materials_file, texture_settings, ue
+from .. import facts, importing, library_manifest, link_bundle, materials_file, texture_settings, ue
 from ..errors import LinkError
 from ..registry import step
 
@@ -59,11 +59,16 @@ def finish(ctx, plan):
                             (len(batch), sum(entry["bytes"] for entry in batch) // (1024 * 1024)))
         textures = bring_in_batch(ctx, plugin, batch)
         read_ahead(plugin, batches[number:number + BATCHES_AHEAD])
+        book = facts.book()
+        for entry in batch:
+            book.change(entry["path"])
+        held = book.before_save([entry["path"] for entry in batch]) if plugin is not None else {}
         # Python must let go of the textures first, or the engine cannot unload them and their source data stays.
         textures = asset = None
         gc.collect()
         if plugin is not None:
             summary = plugin.finish_texture_batch([entry["path"] for entry in batch])
+            book.saved(held)
             ctx.result.note("Library texture batch %d: %s" % (number, summary))
             ue.log("library texture batch %d of %d: %s" % (number, len(batches), summary))
     for entry in plan:
@@ -178,11 +183,11 @@ def bring_in(ctx, made, present, index, filename, channel, plan):
     if any(other[0] == content for other in made):
         name += "_" + role
     path = ctx.library_textures_folder + "/" + name
-    asset = ue.load(path)
-    if asset is not None and ue.get_tag(asset, ue.TAG_SOURCE) == source:
-        plan.append({"import": False, "path": path, "kind": ue.kind_of(asset), "action": "unchanged"})
+    there = facts.book().tag(path, ue.TAG_SOURCE)
+    if there == source:
+        plan.append({"import": False, "path": path, "kind": facts.book().get(path, "kind"), "action": "unchanged"})
     else:
-        plan.append({"import": True, "path": path, "kind": None, "action": "created" if asset is None else "updated",
+        plan.append({"import": True, "path": path, "kind": None, "action": "created" if there is None else "updated",
                      "file": filename, "name": name, "role": role, "content": content, "source": source,
                      "bytes": estimate_bytes(listed)})
     made[key] = name
@@ -195,8 +200,7 @@ def bring_in(ctx, made, present, index, filename, channel, plan):
 def present_textures(ctx):
     found = {}
     for path in ue.list_folder(ctx.library_textures_folder, False):
-        asset = ue.load(path)
-        source = ue.get_tag(asset, ue.TAG_SOURCE) if asset is not None else ""
+        source = facts.book().tag(path, ue.TAG_SOURCE) or ""
         if source.startswith(SOURCE_PREFIX):
             found.setdefault(source, path.rsplit("/", 1)[-1])
     return found

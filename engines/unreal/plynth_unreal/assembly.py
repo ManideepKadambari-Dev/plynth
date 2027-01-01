@@ -7,7 +7,7 @@ import unreal
 
 from . import blueprint_plan as bp
 from . import game_classes as gc
-from . import components, ies_profiles, jobfile, kit_shared, link_bundle, looks, mesh_settings, openings_near, placements_file, project_settings, ue, user_slots
+from . import facts, ies_profiles, jobfile, kit_shared, link_bundle, looks, mesh_settings, openings_near, placements_file, project_settings
 from .errors import LinkError
 from .materials_file import description_of
 from .parameters import CUSTOM_DATA_DEFAULT
@@ -483,7 +483,7 @@ def is_prop(ctx, item):
 # when the mesh or its size is not known.
 def largest_side(item):
     values = item["values"]
-    side = mesh_settings.largest_side_m(ue.load(values.get("mesh"))) if values.get("mesh") else None
+    side = facts.book().get(values["mesh"], "side_m") if values.get("mesh") else None
     if side is None:
         return None
     places = values.get("instances") or [values.get("transform") or bp.transform()]
@@ -556,6 +556,7 @@ def static_lighting_off():
 def add_draw_settings(ctx, specs):
     distance = (getattr(ctx, "job", None) or {}).get("light_distance", DEFAULT_LIGHT_DISTANCE_M)
     glow_from = window_glow_from_cm(ctx, specs)
+    glowing = {}  # a mesh and its materials to whether they glow, which many components share
     for item in specs:
         values = item["values"]
         if item["kind"] in ("mesh", "instanced"):
@@ -567,7 +568,10 @@ def add_draw_settings(ctx, specs):
                 if side is not None and side <= SMALL_SHADOW_SIDE_M:
                     values["cast_shadow"] = False
             add_piece_settings(ctx, item)
-            if is_emissive(ctx, item):
+            shows = (values.get("mesh"), tuple(str(key) for key in values.get("materials") or []))
+            if shows not in glowing:
+                glowing[shows] = is_emissive(ctx, item)
+            if glowing[shows]:
                 side = largest_side(item)
                 if side is not None and side <= SMALL_EMISSIVE_SIDE_M:
                     values["emissive_light_source"] = True
@@ -599,10 +603,8 @@ def window_glow_from_cm(ctx, specs=()):
 # Returns how far a single mesh component goes from its own middle in metres, 0 when that is not known.
 def glass_reach_m(item):
     values = item["values"]
-    mesh = ue.load(values.get("mesh")) if item["kind"] == "mesh" and values.get("mesh") else None
-    try:
-        radius = float(mesh.get_bounds().sphere_radius)
-    except Exception:
+    radius = facts.book().get(values["mesh"], "radius_cm") if item["kind"] == "mesh" and values.get("mesh") else None
+    if radius is None:
         return 0.0
     scale = (values.get("transform") or {}).get("scale") or [1.0]
     return round(radius * max(abs(float(n)) for n in scale) / CM, 2)
@@ -648,7 +650,7 @@ def is_nanite(ctx, path):
     for found in (getattr(ctx, "nanite_wanted", None), getattr(ctx, "library_nanite", None)):
         if isinstance(found, dict) and path in found:
             return bool(found[path])
-    return mesh_settings.nanite_enabled(ue.load(path)) is True
+    return facts.book().get(path, "nanite") is True
 
 
 # Returns the materials file entries a mesh component shows: those of the keys it names, else those of its mesh's slots.
@@ -659,9 +661,8 @@ def material_entries(ctx, item):
         return []
     keys = [str(key) for key in item["values"].get("materials") or [] if key]
     path = item["values"].get("mesh")
-    mesh = ue.load(path) if path and not keys else None
-    for slot in (ue.try_get(mesh, "static_materials", []) or []) if mesh is not None else []:
-        for name in user_slots.slot_names(slot):
+    for _, names, _ in (facts.book().get(path, "slots") if path and not keys else None) or []:
+        for name in names:
             key = ctx.slot_key(name)
             if key:
                 keys.append(key)
@@ -676,11 +677,7 @@ def library_entries(ctx, item):
     path = item["values"].get("mesh")
     if not docs or not path:
         return []
-    mesh = ue.load(path)
-    names = set()
-    for slot in (ue.try_get(mesh, "static_materials", []) or []) if mesh is not None else []:
-        for name in user_slots.slot_names(slot):
-            names.add(str(name).lower())
+    names = set(name.lower() for slot in facts.book().get(path, "slots") or [] for name in slot[1])
     found = []
     for entry in docs:
         doc = entry.get("doc") or {}
@@ -784,8 +781,7 @@ def drop_missing_slots(specs):
         names = values.get("slots") or []
         if item["kind"] not in ("mesh", "instanced") or not names or not values.get("mesh"):
             continue
-        mesh = ue.load(values["mesh"])
-        have = set(components.mesh_slot_names(mesh)) if mesh is not None else set()
+        have = set(slot[0] for slot in facts.book().get(values["mesh"], "slots") or [])
         if not have or all(name in have for name in names):
             continue
         keys = list(values.get("materials") or [])

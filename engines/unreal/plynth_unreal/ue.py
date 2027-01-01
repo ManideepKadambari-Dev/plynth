@@ -108,6 +108,14 @@ def load(path):
     return assets().load_asset(path)
 
 
+# Returns the asset at a package path when it is loaded already, or None. Never loads anything.
+def loaded(path):
+    try:
+        return unreal.find_object(None, path + "." + path.rsplit("/", 1)[-1])
+    except Exception:
+        return None
+
+
 # Makes a content folder when it is missing.
 def make_folder(path):
     tool = assets()
@@ -148,14 +156,19 @@ def dirty_packages():
     return set(str(package.get_name()) for package in unreal.EditorLoadingAndSavingUtils.get_dirty_content_packages())
 
 
+# Returns the package paths of the levels with unsaved changes in the editor.
+def dirty_maps():
+    return set(str(package.get_name()) for package in unreal.EditorLoadingAndSavingUtils.get_dirty_map_packages())
+
+
 # Returns the size and change time of an asset's saved package file, so an edit saved in the editor is noticed.
-# Returns None when the asset has unsaved changes or the file cannot be read.
-def package_state(path, dirty):
+# Returns None when the asset has unsaved changes or the file cannot be read. A level's file ends in .umap.
+def package_state(path, dirty, ending=".uasset"):
     path = package_path(path)
     if path in dirty or not path.startswith("/Game/"):
         return None
     try:
-        stat = os.stat(disk_path(path) + ".uasset")
+        stat = os.stat(disk_path(path) + ending)
     except Exception:
         return None
     return "%d:%d" % (stat.st_size, stat.st_mtime_ns)

@@ -14,8 +14,10 @@ class Result:
         self.project_name = ""
         self.content_path = ""
         self.assets = []
+        self.asset_places = {}          # package path to its entry in assets
         self.actors = []
         self.user_slots = []
+        self.slot_places = {}           # (mesh, slot) to the index of its entry in user_slots
         self.checks = []
         self.material_not_exact = []
         self.notes = []
@@ -44,28 +46,28 @@ class Result:
 
     # Records what happened to one asset. A later record of the same path replaces the earlier one.
     def asset(self, path, kind, action):
-        for entry in self.assets:
-            if entry["path"] == path:
-                entry["kind"] = kind
-                entry["action"] = action
-                return
-        self.assets.append({"path": path, "kind": kind, "action": action})
+        entry = self.asset_places.get(path)
+        if entry is not None:
+            entry["kind"] = kind
+            entry["action"] = action
+            return
+        self.asset_places[path] = {"path": path, "kind": kind, "action": action}
+        self.assets.append(self.asset_places[path])
 
     # Returns the action recorded for an asset path, or None.
     def asset_action(self, path):
-        for entry in self.assets:
-            if entry["path"] == path:
-                return entry["action"]
-        return None
+        entry = self.asset_places.get(path)
+        return entry["action"] if entry is not None else None
 
     # Records a slot that holds the user's own material, kept or gone. A later record of the same mesh and slot
     # replaces the earlier one.
     def user_slot(self, mesh, slot, material, state):
         entry = {"mesh": mesh, "slot": slot, "material": material, "state": state}
-        for index, old in enumerate(self.user_slots):
-            if old["mesh"] == mesh and old["slot"] == slot:
-                self.user_slots[index] = entry
-                return
+        place = self.slot_places.get((mesh, slot))
+        if place is not None:
+            self.user_slots[place] = entry
+            return
+        self.slot_places[(mesh, slot)] = len(self.user_slots)
         self.user_slots.append(entry)
 
     # Records what happened to one actor.

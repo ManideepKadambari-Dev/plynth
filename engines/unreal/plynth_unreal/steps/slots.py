@@ -1,4 +1,4 @@
-from .. import link_bundle, ue, user_slots
+from .. import facts, kept, link_bundle, ue, user_slots
 from ..registry import step
 
 # The material the headless swap probe puts on a slot, as a user would.
@@ -38,23 +38,48 @@ def run(ctx):
     meshes = []
     present = {}
     for path in ctx.all_mesh_paths(with_kit=False):
-        mesh = ue.load(path)
-        if mesh is None:
+        slots = facts.book().get(path, "slots")
+        if slots is None:
             continue
-        meshes.append((path, mesh))
-        for index, slot in enumerate(mesh.get_editor_property("static_materials")):
-            for name in user_slots.slot_names(slot):
+        meshes.append((path, slots))
+        for index, (_, names, _) in enumerate(slots):
+            for name in names:
                 present.setdefault(name.lower(), []).append((path, index))
     targets, gone = user_slots.restore_targets(ctx, present)
     for entry in gone:
         ctx.result.user_slot(entry["mesh"], entry["slot"], entry["material"], "gone")
-    for path, mesh in meshes:
+    for path, slots in meshes:
+        own = settled(ctx, slots) if not any((path, index) in targets for index in range(len(slots))) else None
+        if own is not None:
+            for name, material in own:
+                ctx.result.user_slot(path, name, material, "kept")
+            continue
+        mesh = ue.load(path)
         changed = False
         for index, slot in enumerate(mesh.get_editor_property("static_materials")):
             if settle(ctx, mesh, path, index, slot, targets.get((path, index))):
                 changed = True
         if changed:
             ctx.touched(mesh, path)
+
+
+# Returns the slots of a mesh that hold the user's own material, as (slot name, material path), when every other slot
+# already shows what it should, or None when the mesh has to be looked at.
+def settled(ctx, slots):
+    own = []
+    for _, names, current in slots:
+        if user_slots.is_user_path(ctx, current):
+            own.append((names[0] if names else "", current))
+            continue
+        wanted = ""
+        if ctx.pack:
+            key = key_for(ctx, names)
+            if key is None:
+                return None
+            wanted = kept.path_of(ctx.instances, key)
+        if current != wanted:
+            return None
+    return own
 
 
 # Puts a material on a slot, without building the mesh again when the plugin can.
@@ -96,8 +121,14 @@ def slot_name(slot):
 
 # Returns the material instance for a mesh slot, by its slot name or the name it was imported with.
 def instance_for(ctx, slot):
-    for name in user_slots.slot_names(slot):
+    key = key_for(ctx, user_slots.slot_names(slot))
+    return ctx.instances[key] if key is not None else None
+
+
+# Returns the key of the material instance a slot known by these names shows, or None.
+def key_for(ctx, names):
+    for name in names:
         key = ctx.slot_key(name)
         if key is not None and key in ctx.instances:
-            return ctx.instances[key]
+            return key
     return None
