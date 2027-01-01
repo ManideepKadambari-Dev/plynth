@@ -1,7 +1,7 @@
 import re
 import time
 
-from .. import facts, instance_plan, kept, library_manifest, light_scale, link_bundle, mesh_settings, ue
+from .. import facts, instance_plan, kept, library_manifest, light_scale, link_bundle, mesh_settings, stand_ins, ue
 from ..master import TAG_SHADING_MODE
 from ..registry import step
 from . import instances
@@ -18,7 +18,7 @@ def make_materials(ctx):
     made = {}
     for entry in ctx.library_docs:
         item = entry["item"]
-        if item not in ctx.library["assets"]:
+        if item not in ctx.library["assets"] or stand_ins.item_waits(ctx, item):
             continue
         folder = asset_folder(ctx, item)
         keys = kept.Assets()
@@ -47,6 +47,8 @@ def run(ctx):
     ctx.library_slot_plans = {}
     done = []
     for (asset_id, variant, mesh_name), path in ctx.library_meshes.items():
+        if path in stand_ins.paths(ctx):
+            continue
         keys, slots, entries = made.get((asset_id, variant), ({}, {}, {}))
         ctx.library_slot_plans[path] = {"keys": keys, "slots": slots, "entries": entries}
         if settled(path, keys, slots, waiting):

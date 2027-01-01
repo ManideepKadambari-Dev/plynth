@@ -2503,6 +2503,8 @@ The building lands in your Unreal project under `Content/Plynth/<building name>/
 
 The meshes are named `SM_<building name>`, with collision shapes Unreal reads. What several buildings share goes into `Content/Plynth/Library/` instead (see "The shared library in Unreal"). Plynth does not save your level. Unreal marks it as changed, so save it when you are happy.
 
+The first time you send a building with much furniture that the Unreal project does not have yet, the building shows first, with a plain box for each of those pieces. Plynth then builds the real furniture in the same send and puts it in place of the boxes, so there is nothing for you to do. The status line says "The building is in <project>. The furniture is still coming." until it is done. If you stop the send or close Unreal in between, send the building again and the furniture comes in.
+
 ### One Blueprint per building
 
 The whole building is one Blueprint, `BP_<building name>`, in the building's folder. Its components hold everything: a mesh component for each floor mesh, one instanced mesh component for each mesh placed more than once (ten chairs cost one), the door leaves and window sashes as still mesh components with the component that makes them real near the player (or a child actor for each with **Doors and windows open only near the player** off), and a light component for each light strip piece and downlight. All of them hang from a scene component called `Root`.

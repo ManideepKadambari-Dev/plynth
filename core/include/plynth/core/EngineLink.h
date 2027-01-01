@@ -171,6 +171,7 @@ struct EngineLinkProgress {
     EngineLinkStage stage = EngineLinkStage::Finding;
     BlenderProgress blender;
     std::string message; // one plain sentence
+    bool buildingShown = false; // the building is in the engine and its furniture is still coming
 };
 
 // One material the engine could not show exactly, with the neutral feature names it left out.
@@ -264,6 +265,8 @@ struct EngineLinkReport {
         long long libraryMs = 0;  // the shared library step inside the delivery
         long long editorMs = 0;   // what the editor script reports for its own work (UnrealResult::ms)
         long long deliverMs = 0;  // the whole delivery: library, job file, the editor run
+        long long buildingMs = 0; // from the start of the run until the building was in the engine with plain boxes for its
+                                  // furniture; 0 when everything came at once. A link counts it from the start of deliver.
 
         bool operator==(const Timing&) const = default;
     };

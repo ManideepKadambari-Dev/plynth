@@ -1108,13 +1108,13 @@ void UnrealLinkSection::addLastSend()
     if (r.timing) {
         const plynth::EngineLinkReport::Timing& tm = *r.timing;
         const QString worker = tm.workerMs > 0 ? tr(" (export %1 s)").arg(tm.workerMs / 1000.0, 0, 'f', 1) : tr(" (kept)");
-        addRow(grid, tr("Time"),
-               tr("Export %1 s%2, Unreal import %3 s, whole send %4 s")
-                   .arg(tm.exportMs / 1000.0, 0, 'f', 1)
-                   .arg(worker)
-                   .arg(tm.editorMs / 1000.0, 0, 'f', 1)
-                   .arg(r.elapsedMs / 1000.0, 0, 'f', 1),
-               true);
+        QString time = tr("Export %1 s%2, Unreal import %3 s, whole send %4 s")
+                           .arg(tm.exportMs / 1000.0, 0, 'f', 1)
+                           .arg(worker)
+                           .arg(tm.editorMs / 1000.0, 0, 'f', 1)
+                           .arg(r.elapsedMs / 1000.0, 0, 'f', 1);
+        if (tm.buildingMs > 0) time += tr(", building in Unreal after %1 s").arg(tm.buildingMs / 1000.0, 0, 'f', 1);
+        addRow(grid, tr("Time"), time, true);
     }
     if (!r.exported.materialsFile.empty())
         addRow(grid, tr("Materials file"), nativePath(r.exported.materialsFile), true);

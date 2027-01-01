@@ -21,6 +21,7 @@
 #include <memory>
 #include <mutex>
 #include <set>
+#include <stop_token>
 #include <string>
 #include <utility>
 #include <vector>
@@ -55,6 +56,9 @@ struct FakeLinkScript {
     std::set<std::string> actors;
     std::string schemaProblem;
     int runs = 0;
+    int boxes = 0;              // the next send answers that it left this many library meshes as plain boxes
+    std::string modeAfterBoxes; // the mode from the job after that one on, empty to keep it
+    std::vector<Json> jobs;     // every job it read, in order
 
     // Runs one command and returns the lines the editor prints.
     std::vector<std::pair<std::string, std::string>> run(const std::string& command)
@@ -65,6 +69,7 @@ struct FakeLinkScript {
         if (parts.size() != 2) return {{"Error", "plynth_link: error bad_job"}};
         const Json job = Json::parse(readTextFile(pathFromUtf8(parts[1])), nullptr, false);
         if (job.is_discarded()) return {{"Error", "plynth_link: error bad_job"}};
+        jobs.push_back(job);
         schemaProblem = plynth::test::schemaProblem("unreal-job.schema.json", nlohmann::json::parse(job.dump()));
         if (mode == "no_result") return {{"Info", "starting"}, {"Error", "plynth_link: error import_failed"}};
 
@@ -135,6 +140,11 @@ struct FakeLinkScript {
                                                          {"slot", job["checks"]["swap_probe"]},
                                                          {"material", "/Engine/BasicShapes/BasicShapeMaterial"},
                                                          {"state", "kept"}}});
+            }
+            if (boxes > 0) {
+                result["stand_ins"] = boxes;
+                boxes = 0;
+                if (!modeAfterBoxes.empty()) mode = modeAfterBoxes;
             }
             if (job["checks"].is_object()) {
                 result["checks"].push_back(Json{{"id", "scale"}, {"status", "pass"}, {"message", "The building has the size of its walls."}});
@@ -1188,4 +1198,118 @@ TEST_CASE("a send that failed does not replace the record of the last good one",
     f.script.mode = "ok";
     requireOk(runEngineLink(f.request).status);
     CHECK(readSentRecord(f.projectFolder, kUnrealLinkId, good.target->projectRoot) != before);
+}
+
+TEST_CASE("a send whose furniture waits runs a second job and reads like one send", "[core][link][standins]")
+{
+    LinkFixture f("link-building-first", 6994);
+    f.openEditor("Cottage");
+    f.script.boxes = 3;
+    std::vector<EngineLinkProgress> steps;
+    const EngineLinkReport report = runEngineLink(f.request, [&](const EngineLinkProgress& p) { steps.push_back(p); });
+    requireOk(report.status);
+    CHECK(f.editor->commands() == 2);
+
+    std::vector<std::string> shown;
+    for (const EngineLinkProgress& p : steps) {
+        if (p.buildingShown) shown.push_back(p.message);
+    }
+    CHECK(shown == std::vector<std::string>{"The building is in Cottage. The furniture is still coming."});
+    CHECK(steps.back().stage == EngineLinkStage::Done);
+
+    // What the first job made counts as made, though the second one found it there.
+    REQUIRE_FALSE(report.assets.empty());
+    for (const EngineAssetResult& asset : report.assets) CHECK(asset.action == "created");
+    REQUIRE(report.actors.size() == 1);
+    CHECK(report.actors[0].action == "spawned");
+
+    REQUIRE(report.timing);
+    CHECK(report.timing->editorMs == 2400);
+    CHECK(report.timing->buildingMs >= report.timing->exportMs);
+    CHECK(report.timing->buildingMs < report.elapsedMs);
+    CHECK(LinkFixture::fileProblem("link-report.schema.json", f.reportFile()) == "");
+    const EngineLinkReportRead written = readEngineLinkReport(f.projectFolder, kUnrealLinkId);
+    requireOk(written.status);
+    CHECK(written.report.timing == report.timing);
+    REQUIRE(report.target);
+    CHECK_FALSE(readSentRecord(f.projectFolder, kUnrealLinkId, report.target->projectRoot).empty());
+
+    // The next send has nothing that waits, so it is one job and its report has no time for the building alone.
+    const EngineLinkReport next = runEngineLink(f.request);
+    requireOk(next.status);
+    CHECK(f.editor->commands() == 3);
+    REQUIRE(next.timing);
+    CHECK(next.timing->buildingMs == 0);
+    CHECK_FALSE(nlohmann::json::parse(readTextFile(f.reportFile()))["timing"].contains("building_ms"));
+}
+
+TEST_CASE("the job after the quick one is the same job without quick_first", "[core][link][standins]")
+{
+    LinkFixture f("link-building-first-job", 6995);
+    f.openEditor("Cottage");
+    const EngineLinkReport made = runEngineLink(f.request);
+    requireOk(made.status);
+    f.script.jobs.clear();
+    f.script.assets.clear();
+    f.script.actors.clear();
+    f.script.boxes = 1;
+
+    ExportReport exported = made.exported;
+    exported.libraryManifestFile = f.work() / "out" / "Square_library.json";
+    std::ofstream(exported.libraryManifestFile)
+        << R"({"format": "plynth-library-manifest", "version": 1, "assets": [], "materials": [], "textures": []})";
+    EngineDelivery delivery;
+    delivery.projectFolder = f.projectFolder;
+    delivery.project = f.request.project;
+    const EngineLink* unreal = findEngineLink(kUnrealLinkId);
+    REQUIRE(unreal);
+    const EngineEditorSearch search = unreal->findEditors(std::chrono::seconds(5), {});
+    REQUIRE(search.editors.size() == 1);
+    delivery.editor = search.editors[0];
+    delivery.exported = &exported;
+    delivery.workFolder = f.work();
+    delivery.jobId = "link-3f9a07c1";
+    EngineLinkReport report;
+    requireOk(unreal->deliver(delivery, report, {}, {}));
+
+    CHECK(f.script.schemaProblem.empty());
+    REQUIRE(f.script.jobs.size() == 2);
+    Json first = f.script.jobs[0];
+    CHECK(first["quick_first"] == true);
+    first.erase("quick_first");
+    CHECK(first == f.script.jobs[1]);
+}
+
+TEST_CASE("a send stopped after the building came in says so and is not recorded as sent", "[core][link][standins]")
+{
+    LinkFixture f("link-building-first-stop", 6996);
+    f.openEditor("Cottage");
+    f.script.boxes = 3;
+    std::stop_source stop;
+    const EngineLinkReport report = runEngineLink(
+        f.request, [&](const EngineLinkProgress& p) { if (p.buildingShown) stop.request_stop(); }, stop.get_token());
+    CHECK(report.status.code == ErrorCode::Cancelled);
+    CHECK(report.status.message.find("plain boxes in place of its furniture. Send it again") != std::string::npos);
+    CHECK(f.editor->commands() == 1);
+    CHECK_FALSE(f.storedOptions().target);
+    CHECK_FALSE(fs::exists(f.lockFile()));
+
+    // The next send finishes the building.
+    requireOk(runEngineLink(f.request).status);
+    CHECK(f.editor->commands() == 2);
+}
+
+TEST_CASE("a send whose second job fails is a failed send that says what is in Unreal", "[core][link][standins]")
+{
+    LinkFixture f("link-building-first-fail", 6997);
+    f.openEditor("Cottage");
+    f.script.boxes = 3;
+    f.script.modeAfterBoxes = "no_result";
+    const EngineLinkReport report = runEngineLink(f.request);
+    CHECK(report.status.code == ErrorCode::EngineFailed);
+    CHECK(report.status.message.find("plain boxes in place of its furniture") != std::string::npos);
+    REQUIRE(report.timing);
+    CHECK(report.timing->buildingMs > 0);
+    CHECK(f.editor->commands() == 2);
+    CHECK_FALSE(f.storedOptions().target);
 }

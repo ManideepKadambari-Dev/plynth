@@ -429,6 +429,7 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
     if (!delivery.options.openingsNear) job["openings"] = "always";
     if (delivery.options.openingsRadius != kDefaultOpeningsRadius) job["openings_radius"] = delivery.options.openingsRadius;
     if (delivery.options.packedLevel) job["packed_level"] = true;
+    if (delivery.action == EngineAction::Send && !exported.libraryManifestFile.empty()) job["quick_first"] = true;
     // A fixed light scale replaces the editor side's sun rule; without it the lights follow the level's sun or moon.
     if (delivery.options.lightScale) job["light_scale"] = *delivery.options.lightScale;
     job["changed"] = changesToJson(delivery.changes);
@@ -531,6 +532,11 @@ UnrealResult readUnrealResult(const Json& json, std::string_view jobId)
             const Json& used = json["shader_permutations"];
             if (!used.is_number_integer() || used.get<long long>() < 0) throw std::string("/shader_permutations");
             result.shaderPermutations = static_cast<int>(used.get<long long>());
+        }
+        if (json.contains("stand_ins")) {
+            const Json& boxes = json["stand_ins"];
+            if (!boxes.is_number_integer() || boxes.get<long long>() < 0) throw std::string("/stand_ins");
+            result.standIns = static_cast<int>(boxes.get<long long>());
         }
         if (json.contains("blueprint")) result.blueprint = text(json, "blueprint", "");
         for (const auto& [key, field] : {std::pair<const char*, int*>{"components_added", &result.componentsAdded},

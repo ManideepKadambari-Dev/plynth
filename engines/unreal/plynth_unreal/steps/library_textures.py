@@ -1,7 +1,7 @@
 import gc
 import os
 
-from .. import facts, importing, library_manifest, link_bundle, materials_file, texture_settings, ue
+from .. import facts, importing, library_manifest, link_bundle, materials_file, stand_ins, texture_settings, ue
 from ..errors import LinkError
 from ..registry import step
 
@@ -35,6 +35,9 @@ def run(ctx):
     ctx.texture_folder = ctx.library_textures_folder
     for item in ctx.library["assets"] + ctx.library["materials"]:
         doc = materials_file.read(os.path.join(item["folder"], item["materials_file"]))
+        if item in ctx.library["assets"] and stand_ins.item_waits(ctx, item):
+            ctx.library_docs.append({"item": item, "doc": doc, "texture_assets": {}})
+            continue
         textures = materials_file.texture_list(doc)
         for texture in textures:
             texture["asset"] = bring_in(ctx, made, present, index, os.path.join(item["folder"], texture["file"]),

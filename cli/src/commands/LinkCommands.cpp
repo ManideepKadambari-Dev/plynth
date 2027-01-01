@@ -108,7 +108,8 @@ void writeLinkProgress(std::ostream& out, const std::string& stage, const Blende
 }
 
 // Makes the progress function of a link run. Each stage gets one line, and each Blender step of the prepare
-// stage one more. prefix goes in front of the stage names, so the sync after a build can tell its lines apart.
+// stage one more, and so does the moment the building is in the engine before its furniture. prefix goes in front
+// of the stage names, so the sync after a build can tell its lines apart.
 std::function<void(const EngineLinkProgress&)> linkProgress(std::ostream* out, const std::string& prefix) {
     if (out == nullptr) {
         return {};
@@ -118,7 +119,7 @@ std::function<void(const EngineLinkProgress&)> linkProgress(std::ostream* out, c
         const std::string stage = prefix + std::string(engineLinkStageName(step.stage));
         if (step.stage == EngineLinkStage::Preparing && step.blender.index >= 1) {
             writeLinkProgress(*out, stage, step.blender, step.blender.message);
-        } else if (!*last || **last != step.stage) {
+        } else if (!*last || **last != step.stage || step.buildingShown) {
             writeLinkProgress(*out, stage, BlenderProgress{}, step.message);
         }
         *last = step.stage;

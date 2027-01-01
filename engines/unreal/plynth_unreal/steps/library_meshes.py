@@ -1,4 +1,4 @@
-from .. import facts, library_manifest, link_bundle, mesh_settings, ue
+from .. import facts, library_manifest, link_bundle, mesh_settings, stand_ins, ue
 from ..errors import LinkError
 from ..registry import step
 
@@ -29,13 +29,19 @@ def run(ctx):
         for entry in item["meshes"]:
             ctx.library_meshes[(item["id"], item["variant"], entry["name"])] = folder + "/" + entry["name"]
         bundled.append(item)
-    link_bundle.prepare(ctx, [], bundled)
+    with stand_ins.room(ctx):
+        link_bundle.prepare(ctx, [], bundled)
     take_built(ctx, bundled)
     done = []
     for item in bundled:
         folder = asset_folder(ctx, item)
         for mesh_entry in item["meshes"]:
             path = folder + "/" + mesh_entry["name"]
+            if path in stand_ins.paths(ctx):
+                # Planned as the real mesh, so the building's parts come out the same.
+                ctx.library_nanite[path] = mesh_settings.slots_want_nanite(
+                    ctx, [[slot] for slot in stand_ins.paths(ctx)[path]["slots"]], mesh_entry["translucent"])
+                continue
             if settled(ctx, path, mesh_entry["translucent"]):
                 continue
             mesh = ue.load(path)
@@ -92,6 +98,9 @@ def take_built(ctx, items):
         folder = asset_folder(ctx, item)
         for entry in item["meshes"]:
             path = folder + "/" + entry["name"]
+            if path in stand_ins.paths(ctx):
+                ctx.result.asset(path, "static_mesh", "created")
+                continue
             state = link_bundle.library_state(ctx, path)
             if state is None:
                 missing.append(path)
