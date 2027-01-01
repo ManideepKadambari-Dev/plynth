@@ -3,6 +3,7 @@
 #include "CheckShapes.h"
 #include "ExportGroupOf.h"
 #include "KeptWork.h"
+#include "steps/InteriorFloors.h"
 
 #include "plynth/core/catalog/MaterialClass.h"
 #include "plynth/core/native/SceneMaterials.h"
@@ -601,9 +602,10 @@ std::vector<QualityCheckResult> runNativeQualityChecks(const NativeScene& scene,
         Collector c;
         std::set<std::size_t> done;
         // An asset of several parts can carry its collision on one of them, so an object counts as a whole.
+        // The same goes for the faces of a shaft that were cut from a floor sent apart, which keeps their collision.
         std::set<std::pair<std::string, Id>> solid;
         for (const auto& instance : scene.instances) {
-            if (instance.library && instance.mesh < scene.meshes.size() && scene.meshes[instance.mesh].collision != AssemblyCollision::None)
+            if ((instance.library || !nativefloors::floorTagOf(instance).empty()) && instance.mesh < scene.meshes.size() && scene.meshes[instance.mesh].collision != AssemblyCollision::None)
                 solid.insert({instance.kind, instance.id});
         }
         for (const auto& instance : scene.instances) {
@@ -612,7 +614,7 @@ std::vector<QualityCheckResult> runNativeQualityChecks(const NativeScene& scene,
             const NativeMesh& mesh = scene.meshes[instance.mesh];
             const std::string name = label(scene, instance);
             if (needsCollision(instance.kind) && mesh.collision == AssemblyCollision::None &&
-                !(instance.library && solid.count({instance.kind, instance.id}) != 0)) {
+                !((instance.library || instance.group == "shell_inside") && solid.count({instance.kind, instance.id}) != 0)) {
                 c.add(name + " has no collision mesh.", name, instance.id);
                 continue;
             }

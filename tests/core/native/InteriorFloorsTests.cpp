@@ -7,6 +7,7 @@
 #include "native/steps/JoinMeshes.h"
 
 #include <plynth/core/ExportAssembly.h>
+#include <plynth/core/native/NativeChecks.h>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -174,6 +175,22 @@ TEST_CASE("the walls of a shaft and what stands at its edge stay with the buildi
     CHECK(std::all_of(shaft.positions.begin(), shaft.positions.end(), [](const Float3& p) { return p.x < 2.0f; }));
     CHECK(tagOf(scene, "f2_Rail") == "");
     CHECK(tagOf(scene, "f3_Rail") == "Plynth.Floor:f3");
+}
+
+TEST_CASE("the faces of a shaft need no collision of their own while their floor holds it", "[core][native][floors]") {
+    NativeScene scene = towerOf(4);
+    add(scene, "f1_Floors_Inside", "floor", "shell_inside", "Oak", {0, 0, 0}, {8, 6, 0.02}, "f1").id = "f1";
+    add(scene, "f1_Floors_Through_Inside", "floor", "shell_inside", "Oak", {2, 2, 0}, {2, 3, 0.02}, "f1").id = "f1";
+    scene.meshes[scene.instances.back().mesh].collision = AssemblyCollision::None;
+    const auto collision = [&] {
+        for (const QualityCheckResult& result : runNativeQualityChecks(scene)) {
+            if (result.id == "collision") return result.status;
+        }
+        return QualityStatus::Skipped;
+    };
+    CHECK(collision() == QualityStatus::Fail);
+    scene.instances.front().tags = {"Plynth.Floor:f1"};
+    CHECK(collision() == QualityStatus::Pass);
 }
 
 TEST_CASE("joined meshes keep the floors apart, and what runs through them has a name of its own", "[core][native][floors][join]") {
