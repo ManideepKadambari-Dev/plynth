@@ -5,6 +5,9 @@
 
 #include "Sha1.h"
 
+#include <tbb/blocked_range.h>
+#include <tbb/parallel_for.h>
+
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -59,17 +62,6 @@ std::vector<World> worldTriangles(const NativeScene& scene, const NativeInstance
         out.push_back(w);
     }
     return out;
-}
-
-nativefar::SourceTri sourceOf(const World& w, bool reversed)
-{
-    nativefar::SourceTri t;
-    const int order[3] = {0, reversed ? 2 : 1, reversed ? 1 : 2};
-    for (int c = 0; c < 3; ++c) {
-        const auto& p = w.p[order[c]];
-        t.p[c] = Float3{static_cast<float>(p[0]), static_cast<float>(p[1]), static_cast<float>(p[2])};
-    }
-    return t;
 }
 
 // The faces that cut an opening through a wall (the jambs, the head and the sill) are outside faces even though they look
@@ -173,36 +165,30 @@ Zones classifyZones(const NativeScene& scene)
 {
     Zones out;
     out.instances.resize(scene.instances.size());
-    std::vector<nativefar::SourceTri> all;
-    struct Owner {
-        std::size_t instance;
-        std::size_t triangle;
-        bool reversed;
-    };
-    std::vector<Owner> owners;
+    // A door or window used all over a tower is held once by the view, so its copies need no memory of their own.
+    std::vector<nativefar::OpenView::Place> places;
+    std::vector<std::size_t> owners;
+    std::vector<std::vector<char>> outside(scene.instances.size());
     for (std::size_t i = 0; i < scene.instances.size(); ++i) {
         const NativeInstance& inst = scene.instances[i];
         if (!takesPart(scene, inst)) continue;
         out.instances[i].sorted = true;
+        outside[i].assign(scene.meshes[inst.mesh].indices.size() / 3, 0);
         if (!blocks(inst.kind)) continue;
-        const std::vector<World> triangles = worldTriangles(scene, inst);
-        for (std::size_t t = 0; t < triangles.size(); ++t) {
-            all.push_back(sourceOf(triangles[t], false));
-            owners.push_back({i, t, false});
-            if (bothSides(inst.kind)) {
-                all.push_back(sourceOf(triangles[t], true));
-                owners.push_back({i, t, true});
+        places.push_back({&scene.meshes[inst.mesh], inst.transform});
+        owners.push_back(i);
+    }
+    const nativefar::OpenView view(places, {}, {});
+    tbb::parallel_for(std::size_t(0), places.size(), [&](std::size_t k) {
+        std::vector<char>& seen = outside[owners[k]];
+        const bool both = bothSides(scene.instances[owners[k]].kind);
+        tbb::parallel_for(tbb::blocked_range<std::size_t>(0, seen.size(), 256), [&](const tbb::blocked_range<std::size_t>& range) {
+            for (std::size_t t = range.begin(); t < range.end(); ++t) {
+                const std::array<Float3, 3> p = nativefar::OpenView::placed(*places[k].mesh, places[k].transform, t);
+                if (view.sees(p) || (both && view.sees({p[0], p[2], p[1]}))) seen[t] = 1;
             }
-        }
-    }
-    const std::vector<char> seen = nativefar::visibleFromOutside(all);
-    std::vector<std::vector<char>> outside(scene.instances.size());
-    for (std::size_t i = 0; i < scene.instances.size(); ++i) {
-        if (out.instances[i].sorted) outside[i].assign(scene.meshes[scene.instances[i].mesh].indices.size() / 3, 0);
-    }
-    for (std::size_t k = 0; k < owners.size(); ++k) {
-        if (seen[k]) outside[owners[k].instance][owners[k].triangle] = 1;
-    }
+        });
+    });
     for (std::size_t i = 0; i < scene.instances.size(); ++i) {
         InstanceZone& zone = out.instances[i];
         if (!zone.sorted) continue;
