@@ -247,6 +247,21 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(bp.spec_hash(one), bp.spec_hash(same))
         self.assertNotEqual(bp.spec_hash(one), bp.spec_hash(moved))
 
+    # New paint under the same slot key gives the slot another material instance, so the part counts as changed.
+    def test_new_paint_changes_the_part(self):
+        from plynth_unreal import kept
+        from plynth_unreal.steps import blueprint as step
+        ctx = mock.Mock(instances=kept.Assets({"Wall@copy0": kept.Kept("/Game/M/MI_Wall_Copy_1")}))
+        item = bp.spec("Shell", "mesh", "shell", mesh="/Game/A", materials=["Wall@copy0", ""])
+        step.note_shown(ctx, [item])
+        self.assertEqual(item["values"]["shown"], ["/Game/M/MI_Wall_Copy_1", ""])
+        before = bp.spec_hash(item)
+        step.note_shown(ctx, [item])
+        self.assertEqual(bp.spec_hash(item), before)
+        ctx.instances["Wall@copy0"] = kept.Kept("/Game/M/MI_Wall_Copy_2")
+        step.note_shown(ctx, [item])
+        self.assertNotEqual(bp.spec_hash(item), before)
+
     # An unknown kind, group or light type is refused.
     def test_spec_refuses_unknown_values(self):
         with self.assertRaises(ValueError):

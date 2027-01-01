@@ -208,5 +208,47 @@ class ChangingTemplateTests(unittest.TestCase):
         self.assertEqual(calls, [4000.0, "chair"])
 
 
+class EngineList:
+    # A list as the engine gives it, which is no Python list.
+    def __init__(self, items):
+        self.items = items
+
+    def __iter__(self):
+        return iter(self.items)
+
+    def __len__(self):
+        return len(self.items)
+
+    def __getitem__(self, index):
+        return self.items[index]
+
+    def __str__(self):
+        return str([item and item.path for item in self.items])
+
+
+class LostMaterials(unittest.TestCase):
+    # A slot the plan leaves empty is not lost, and a repaired part is not reported as changed by the user.
+    def test_the_engines_own_list_is_compared(self):
+        old, new = Material("/Game/Plynth/Old"), Material("/Game/Plynth/New")
+        before = {"override_materials": EngineList([None, old])}
+        same = state.without_lost_materials(before, {"override_materials": EngineList([None, new])})
+        self.assertIs(same, before)
+        after = {"override_materials": EngineList([new, new])}
+        filled = state.without_lost_materials(before, after)
+        self.assertEqual(state.decide(filled, after, {"override_materials": "x"})[0], [])
+
+    # A slot whose material was deleted is filled from the plan, and a slot with the user's own material keeps it.
+    def test_an_empty_slot_is_no_choice_of_the_user(self):
+        old, new, mine = Material("/Game/Plynth/Old"), Material("/Game/Plynth/New"), Material("/Game/Mine")
+        last = {"override_materials": state.fingerprint([old, old])}
+        for held, stays in (([None, old], []), ([None, None], []), ([None, mine], ["override_materials"])):
+            template = Template(override_materials=held)
+            with mock.patch.object(components, "write",
+                                   lambda ctx, made, item: made.set_editor_property("override_materials", [new, new])):
+                _, kept = components.guarded_write(None, template, {"name": "Shell"}, last)
+            self.assertEqual(kept, stays)
+            self.assertEqual(template.props["override_materials"], [new, mine if stays else new])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -201,7 +201,9 @@ def snapshot(template):
 def guarded_write(ctx, template, item, last, before=None, skip=()):
     before = snapshot(template) if before is None else before
     write(ctx, template, item)
-    kept, wrote = component_state.decide(before, snapshot(template), last, skip)
+    after = snapshot(template)
+    before = component_state.without_lost_materials(before, after)
+    kept, wrote = component_state.decide(before, after, last, skip)
     for name in kept:
         ue.try_set(template, name, before[name])
     return wrote, kept

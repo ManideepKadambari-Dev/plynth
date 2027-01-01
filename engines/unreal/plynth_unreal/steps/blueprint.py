@@ -5,6 +5,7 @@ import unreal
 from .. import assembly, component_state, components, light_scale, link_bundle, live, ue
 from .. import blueprint_plan as bp
 from .. import game_classes as gc
+from .. import kept as instance_paths
 from .. import lights_near, room_lights
 from ..context import value_hash
 from ..errors import LinkError
@@ -133,6 +134,8 @@ def run(ctx):
     ctx.interior_components = opening_holders.convert(ctx, ctx.interior_components,
                                                       bp.interior_blueprint_name(ctx.building))
     ctx.components = add_near_lights(ctx, ctx.components)
+    note_shown(ctx, ctx.components)
+    note_shown(ctx, ctx.interior_components)
     fingerprint = plan_fingerprint(ctx)
     made_at = time.monotonic()
     blueprint, action, plan = load_or_make(ctx, ctx.content_path, bp.blueprint_name(ctx.building),
@@ -169,6 +172,15 @@ def run(ctx):
                                if item["kind"] == "instanced")
     if ctx.job["level"]["place_actors"]:
         place(ctx, blueprint)
+
+
+# Notes in each planned component which material instances its slots show. A slot keeps its key when its paint changes, but
+# the instance then has another name, and without the note the part would count as unchanged and keep the old one.
+def note_shown(ctx, specs):
+    for item in specs:
+        keys = item["values"].get("materials")
+        if keys:
+            item["values"]["shown"] = [instance_paths.path_of(ctx.instances, key) if key else "" for key in keys]
 
 
 # Returns the names of the planned components the Blueprint no longer has, such as one the user deleted. Only the names
@@ -210,7 +222,9 @@ def update(ctx, blueprint, planned=None, static=None):
     actor_root, found = components.read(blueprint)
     static = getattr(ctx, "static_mobility", False) if static is None else static
     root, moved = components.root(blueprint, actor_root, found, static)
-    plan = bp.diff(components.notes(found), ctx.components if planned is None else planned, ctx.groups)
+    planned = ctx.components if planned is None else planned
+    note_shown(ctx, planned)
+    plan = bp.diff(components.notes(found), planned, ctx.groups)
     plan["root"] = moved
     if plan["change"]:
         ue.log("components changed since the last send: %s" % ", ".join(
