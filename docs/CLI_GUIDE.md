@@ -6577,7 +6577,7 @@ The same errors as `send` apply. `engine_not_found` is also given when the linke
 
 ### link unreal live
 
-Shows the saved plan's furniture and light changes in the linked editor at once, without a build. It needs one good `link unreal send` of the whole building first, and the editor open with that project.
+Shows the saved plan's furniture, light and paint changes in the linked editor at once, without a build. It needs one good `link unreal send` of the whole building first, and the editor open with that project.
 
 ```
 plynth link unreal live
@@ -6588,9 +6588,11 @@ plynth link unreal live
 ```
 
 - What goes live: items moved, turned or removed, another copy of an item that was already sent, and light markers moved or removed. Each call compares the plan with the last full send, so it can be repeated, and undone changes go back too.
-- `changed` is how many parts changed in the editor. `needs_build` is true, with a `needs_build` warning, when the plan also holds changes that do not go live (walls, openings, materials, sizes, new assets, new lights, settings): run `plynth build` and `plynth link unreal sync`.
+- Paint goes live too: another library material on the walls, floor or ceiling of a room, on the outside walls, or as a project default. The material must have been in an earlier send of this project with the same settings, and every surface that shares its material slot must change with it (all rooms of one type share a slot). Glass and see-through materials, a wall painted on its own, surfaces with a texture size of their own, and materials picked by variation wait for a build. A material the user put on the part in Unreal stays.
+- New paint shows near the building only. The version seen from far away keeps the old paint until the next sync, so `needs_build` stays true after a paint, and the warning says when that is all that is left.
+- `changed` is how many parts changed in the editor. `needs_build` is true, with a `needs_build` warning, when the plan also holds changes that do not go live (walls, openings, paint that has to wait, the far version after a paint, sizes, new assets, new lights, settings): run `plynth build` and `plynth link unreal sync`.
 - `skipped` is true when nothing was done: no full send yet, or the editor is not open.
-- The changes are not saved in the editor. The next `link unreal sync` sets everything exactly.
+- The building is not saved in the editor; only a material instance made for new paint is. The next `link unreal sync` sets everything exactly.
 
 ### link unreal set
 
@@ -6613,7 +6615,7 @@ plynth link unreal set --building-type "Corner shop"
 | `--kit on\|off` | Send the building as a modular kit too. On unless the project turned it off. The same switch as `export kit`. |
 | `--gameplay on\|off` | Send the gameplay data file. The same switch as `export gameplay`. |
 | `--auto-sync on\|off` | On (the default): every good build syncs the linked project when its editor is open, sending only what changed. |
-| `--live-sync on\|off` | On (the default): while the plan is edited in the app, furniture and light changes show in the linked editor at once, without a build. Off: nothing changes there while the plan is edited. It has no effect on `link unreal live`, which runs when you ask for it. |
+| `--live-sync on\|off` | On (the default): while the plan is edited in the app, furniture, light and paint changes show in the linked editor at once, without a build. Off: nothing changes there while the plan is edited. It has no effect on `link unreal live`, which runs when you ask for it. |
 | `--send <list>` | What `send`, `sync` and the sync after a build deliver: a comma separated list of `shell`, `openings` (doors and windows) and `props` (furniture and everything else). Default: all three. At least one name is needed; an unknown name is `bad_arguments`. The same three boxes as in the app's Send options. |
 | `--split-interior on\|off` | Off by default. On: the rooms of the building are separate meshes, `SM_<Name>_<floor>_Inside`, so the engine can hide them while the player is outside. The same cut as `export --split-interior`. Saved as a shared export choice of the project (see "export options"), so plain exports use it too. In Unreal the inside is also put into `BP_<Name>_Interior`, with one interior copy for each placed copy of the building (see the `interior` entry of the send answer). |
 | `--exterior-version on\|off` | Off by default. On: a send also makes `BP_<Name>_Exterior` next to `BP_<Name>`, the outside only version of the building for buildings the player never enters. It holds one mesh with every window closed by a back plane (slot `Window_Back`), the doors and windows and parts made for the outside, the footprint line and the front door marker, shares the kit pieces, materials and door and window Blueprints of the full building, and is never placed in the level. The full building is not changed. Switching it off removes the Blueprint and its mesh at the next send. Saved as a shared export choice of the project (see "export options"). |

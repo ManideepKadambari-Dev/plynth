@@ -12,8 +12,10 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <exception>
 #include <fstream>
 #include <functional>
+#include <future>
 #include <map>
 #include <mutex>
 #include <sstream>
@@ -647,6 +649,18 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
     delivery.reuse = request.reuse;
     report.jobId = delivery.jobId;
     progress(EngineLinkStage::Delivering, "Sending the building to " + name + ".");
+    // What live paint needs is worked out while the editor is busy, so the send does not wait for it.
+    const bool complete = sendSet.shell && sendSet.openings && sendSet.props;
+    std::future<LivePaintFacts> paint;
+    if (complete && !report.exported.materialsFile.empty()) {
+        paint = std::async(std::launch::async, [&request, file = report.exported.materialsFile]() -> LivePaintFacts {
+            try {
+                return livePaintFacts(request.project, file, request.library);
+            } catch (const std::exception&) {
+                return {};
+            }
+        });
+    }
     const auto deliverStart = std::chrono::steady_clock::now();
     const Status delivered = link->deliver(delivery, report, [&](const EngineLinkProgress& p) {
         if (onProgress) onProgress(p);
@@ -681,7 +695,7 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
         return record();
     }
     report.parts = deliveredParts(delivery.send);
-    keepLiveBase(request.projectFolder, request.link, request.project, report, sendSet.shell && sendSet.openings && sendSet.props);
+    keepLiveBase(request.projectFolder, request.link, request.project, report, complete, paint.valid() ? paint.get() : LivePaintFacts{});
     report.status = storeTarget(request.projectFolder, request.link, chosen->target);
     return record();
 }

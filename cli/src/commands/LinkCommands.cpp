@@ -418,7 +418,7 @@ Answer linkSync(const EngineLink& link, const RunContext& context, const LinkArg
     return sendOrSync(link, context, args, true);
 }
 
-// Brings moved, turned, removed and repeated items and moved lights straight into the open editor, with no build.
+// Brings moved, turned, removed and repeated items, moved lights and new paint straight into the open editor, with no build.
 Answer linkLive(const EngineLink& link, const RunContext& context, const LinkArgs& args) {
     const std::string id(link.id());
     const std::string command = "link " + id + " live";
@@ -441,8 +441,11 @@ Answer linkLive(const EngineLink& link, const RunContext& context, const LinkArg
     result["ms"] = report.ms;
     Answer answer = success(command, std::move(result));
     if (report.needsBuild && !report.skipped) {
-        answer.warnings.push_back({"needs_build", "Some changes do not go live. Run \"plynth build\" and \"plynth link " + id +
-                                                      " sync\" to bring them to " + std::string(link.name()) + "."});
+        const std::string run = " Run \"plynth build\" and \"plynth link " + id + " sync\" to bring ";
+        answer.warnings.push_back(
+            {"needs_build", report.onlyFar
+                                ? "The new paint shows, but the building seen from far away keeps its old one." + run + "it up to date."
+                                : "Some changes do not go live." + run + "them to " + std::string(link.name()) + "."});
     }
     return answer;
 }
@@ -1164,7 +1167,7 @@ void addSetOptions(CLI::App& sub, LinkArgs& args) {
     sub.add_option("--auto-sync", args.autoSync, "Sync the linked editor after every good build.")
         ->check(CLI::IsMember({"on", "off"}));
     sub.add_option("--live-sync", args.liveSync,
-                   "Show furniture and light changes made in the app in the linked editor at once, without a build.")
+                   "Show furniture, light and paint changes made in the app in the linked editor at once, without a build.")
         ->check(CLI::IsMember({"on", "off"}));
     sub.add_option("--sync", args.sync, "The older form of --auto-sync, kept for one more release.")
         ->check(CLI::IsMember({"on", "off"}));
@@ -1273,7 +1276,8 @@ std::vector<CommandSpec> linkCommands() {
                                  "It sends the parts stored with 'set --send'. Needs a send first.",
                                  &linkSync, &addSyncOptions));
         specs.push_back(linkSpec(link, "live",
-                                 "Show moved, turned, removed and repeated items and moved lights in " + name +
+                                 "Show moved, turned, removed and repeated items, moved lights and new paint on walls, "
+                                 "floors and ceilings in " + name +
                                      " at once, with no build. Everything else waits for a build and a sync. Needs a "
                                      "send first.",
                                  &linkLive));
