@@ -500,16 +500,17 @@ NativeKitAdded addKitToScene(NativeScene& scene, const ModularKit& kit, const Na
         if (!isAssetMaterial(m)) tileOf.emplace(m.slot, m.tileSize);
     }
     if (options.mergeParts) {
+        std::map<std::string, std::vector<const KitPlacement*>> placementsOf;
+        for (const KitPlacement& placement : kit.placements) placementsOf[placement.piece].push_back(&placement);
         for (const KitPiece& piece : kit.pieces) {
             if (surfaceOf(piece.kind).empty()) continue;
             const NativeMesh& mesh = scene.meshes[meshOf[piece.id]];
             bool all = true;
-            for (const KitPlacement& placement : kit.placements) {
-                if (placement.piece != piece.id) continue;
+            for (const KitPlacement* placement : placementsOf[piece.id]) {
                 for (const NativeSubmesh& sub : mesh.submeshes) {
                     const auto at = std::find(piece.slotNames.begin(), piece.slotNames.end(), sub.slot);
-                    const std::size_t i = at == piece.slotNames.end() ? placement.slotNames.size() : static_cast<std::size_t>(at - piece.slotNames.begin());
-                    if (i >= placement.slotNames.size() || keyOfSlot.count(placement.slotNames[i]) == 0) all = false;
+                    const std::size_t i = at == piece.slotNames.end() ? placement->slotNames.size() : static_cast<std::size_t>(at - piece.slotNames.begin());
+                    if (i >= placement->slotNames.size() || keyOfSlot.count(placement->slotNames[i]) == 0) all = false;
                 }
             }
             if (all) merged.insert(piece.id);

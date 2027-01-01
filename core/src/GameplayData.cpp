@@ -53,6 +53,23 @@ bool spawnFits(Vec2 p, const std::vector<WorldPolygon>& polygons, const std::vec
     return true;
 }
 
+// The item shapes close enough to a room's bounds to keep a position inside them from being clear.
+std::vector<std::vector<Vec2>> shapesNear(const std::vector<std::vector<Vec2>>& items, Vec2 low, Vec2 high)
+{
+    constexpr double kReach = kSpawnClearance + 1e-3;
+    std::vector<std::vector<Vec2>> out;
+    for (const std::vector<Vec2>& item : items) {
+        Vec2 from{std::numeric_limits<double>::infinity(), std::numeric_limits<double>::infinity()};
+        Vec2 to{-from.x, -from.y};
+        for (const Vec2& p : item) {
+            from = {std::min(from.x, p.x), std::min(from.y, p.y)};
+            to = {std::max(to.x, p.x), std::max(to.y, p.y)};
+        }
+        if (to.x >= low.x - kReach && from.x <= high.x + kReach && to.y >= low.y - kReach && from.y <= high.y + kReach) out.push_back(item);
+    }
+    return out;
+}
+
 // Finds the spawn point of a room: the label point when it is clear, otherwise the nearest clear grid point.
 std::optional<Vec2> findSpawn(Vec2 label, const std::vector<WorldPolygon>& polygons,
                               const std::vector<std::vector<Vec2>>& items, Vec2 low, Vec2 high)
@@ -121,6 +138,7 @@ GameplayData gameplayData(std::string_view projectName, const Plan& plan, const 
         const auto found = std::find_if(builds.begin(), builds.end(), [&](const FloorBuild& b) { return b.id == floor.id; });
         if (found == builds.end()) continue;
         const FloorBuild& build = *found;
+        const RoomShapeScope roomShapes(floor);
         data.floors.push_back({floor.id, floor.name, build.elevation, floor.ceilingHeight});
 
         std::vector<std::vector<Vec2>> itemShapes;
@@ -154,7 +172,7 @@ GameplayData gameplayData(std::string_view projectName, const Plan& plan, const 
             room.boundsMax = {high.x, high.y, rb.ceilingZ};
             if (const Room* marked = findRoom(floor, rb.id)) {
                 const Vec2 label = planToWorld(roomShape(floor, *marked).labelPoint);
-                if (const auto spawn = findSpawn(label, rb.polygons, itemShapes, low, high)) {
+                if (const auto spawn = findSpawn(label, rb.polygons, shapesNear(itemShapes, low, high), low, high)) {
                     room.spawn = Vec3{spawn->x, spawn->y, rb.floorZ};
                 }
             }
@@ -207,6 +225,7 @@ std::vector<GameplayLight> planStripLights(const Plan& plan, const std::vector<s
     std::vector<GameplayLight> out;
     for (std::size_t i = 0; i < plan.floors.size() && i < lights.size(); ++i) {
         const Floor& floor = plan.floors[i];
+        const RoomShapeScope roomShapes(floor);
         for (const StripLight& l : lights[i]) {
             GameplayLight light;
             light.id = l.id;
@@ -226,6 +245,7 @@ std::vector<GameplayLight> planSpotLights(const Plan& plan, const std::vector<st
     std::vector<GameplayLight> out;
     for (std::size_t i = 0; i < plan.floors.size() && i < lights.size(); ++i) {
         const Floor& floor = plan.floors[i];
+        const RoomShapeScope roomShapes(floor);
         for (const SpotLight& l : lights[i]) {
             GameplayLight light;
             light.id = l.id;

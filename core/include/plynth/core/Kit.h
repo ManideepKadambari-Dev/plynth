@@ -10,6 +10,7 @@
 
 #include <array>
 #include <cstddef>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -296,5 +297,8 @@ Json kitLayoutToJson(const ModularKit& kit, std::string_view projectName, std::s
 // The same layout as the text of the file: kitLayoutToJson dumped with two spaces, byte for byte. A tower has a quarter of
 // a million placements, so they are written side by side and never held as one tree.
 std::string kitLayoutText(const ModularKit& kit, std::string_view projectName, std::string_view kitFile);
+
+// Reads a layout file without its placements, which are a hundred megabytes for a tower. Null when it cannot be read.
+Json readKitLayoutHead(const std::filesystem::path& file);
 
 }

@@ -8,6 +8,7 @@
 #include "plynth/core/ExportGroups.h"
 #include "plynth/core/Exporter.h"
 #include "plynth/core/GameplayData.h"
+#include "plynth/core/Storeys.h"
 #include "plynth/core/LightBudgetPlan.h"
 #include "plynth/core/LightOutput.h"
 #include "plynth/core/LightReach.h"
@@ -1131,6 +1132,7 @@ AssemblyExtras makeAssemblyExtras(const Project& project, const BuildPlan& plan,
     ExportAssembly out;
     Names names;
     MaterialFacts facts;
+    const FloorFootprintScope footprints(project.plan);
     if (!stripMaterialKey.empty()) facts.keyOfSlot["Light_Strip"] = stripMaterialKey;
     const GameplayData rooms = gameplayData(project.settings.name, project.plan, plan.floors, {});
     addLights(project.plan, plan, rooms, lights, facts, names, out);

@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
+#include <fstream>
 #include <map>
 #include <numbers>
 #include <optional>
@@ -1867,10 +1868,9 @@ ModularKit modularKit(const Project& project, const BuildPlan& plan, const KitKi
     }
     kit.pieces = std::move(builder.pieces);
     kit.placements = std::move(builder.placements);
-    for (KitPiece& piece : kit.pieces) {
-        piece.count = static_cast<int>(std::count_if(kit.placements.begin(), kit.placements.end(),
-                                                     [&](const KitPlacement& p) { return p.piece == piece.id; }));
-    }
+    std::map<std::string, int> counts;
+    for (const KitPlacement& p : kit.placements) ++counts[p.piece];
+    for (KitPiece& piece : kit.pieces) piece.count = counts[piece.id];
     std::sort(kit.pieces.begin(), kit.pieces.end(), [](const KitPiece& a, const KitPiece& b) { return a.id < b.id; });
     return kit;
 }
@@ -2052,6 +2052,31 @@ std::string kitLayoutText(const ModularKit& kit, std::string_view projectName, s
     }
     text += kClose;
     return text;
+}
+
+Json readKitLayoutHead(const std::filesystem::path& file)
+{
+    std::ifstream in(file, std::ios::binary);
+    if (!in) return nullptr;
+    std::string head;
+    for (std::string line; std::getline(in, line);) {
+        if (!line.starts_with("  \"placements\": [")) {
+            head += line + "\n";
+            continue;
+        }
+        const std::size_t last = head.find_last_not_of(" \r\n");
+        if (last == std::string::npos || head[last] != ',') break;
+        Json json = Json::parse(head.substr(0, last) + "}", nullptr, false);
+        if (!json.is_discarded()) return json;
+        break;
+    }
+    // A layout that is not written as Plynth does is read whole.
+    in.clear();
+    in.seekg(0);
+    Json whole = Json::parse(in, nullptr, false);
+    if (!whole.is_object()) return nullptr;
+    whole.erase("placements");
+    return whole;
 }
 
 }

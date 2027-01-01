@@ -108,12 +108,9 @@ std::string folderText(const fs::path& folder)
 }
 
 // The asset names of the meshes a link bundle holds. Empty when the file cannot be read.
-std::set<std::string> bundledMeshes(const fs::path& bundleFile)
+std::set<std::string> bundledMeshes(const Json& bundle)
 {
     std::set<std::string> out;
-    std::ifstream in(bundleFile, std::ios::binary);
-    if (!in) return out;
-    const Json bundle = Json::parse(in, nullptr, false);
     if (bundle.is_discarded() || !bundle.is_object() || !bundle.contains("meshes") || !bundle["meshes"].is_array()) return out;
     for (const Json& mesh : bundle["meshes"]) {
         if (mesh.is_object() && mesh.contains("asset") && mesh["asset"].is_string()) out.insert(mesh["asset"].get<std::string>());
@@ -123,14 +120,12 @@ std::set<std::string> bundledMeshes(const fs::path& bundleFile)
 
 // The mesh names of the kit pieces the send places, from the kit's layout file. The layout also lists the pieces whose
 // copies joined the building's own meshes; those are no meshes of the bundle and the engine must not ask for them.
-std::vector<std::string> kitPieces(const fs::path& layoutFile, const fs::path& bundleFile)
+std::vector<std::string> kitPieces(const fs::path& layoutFile, const Json& bundle)
 {
     std::vector<std::string> out;
-    const std::set<std::string> bundled = bundledMeshes(bundleFile);
-    std::ifstream in(layoutFile, std::ios::binary);
-    if (!in) return out;
-    const Json layout = Json::parse(in, nullptr, false);
-    if (layout.is_discarded() || !layout.is_object() || !layout.contains("pieces") || !layout["pieces"].is_array()) return out;
+    const std::set<std::string> bundled = bundledMeshes(bundle);
+    const Json layout = readKitLayoutHead(layoutFile);
+    if (!layout.is_object() || !layout.contains("pieces") || !layout["pieces"].is_array()) return out;
     for (const Json& piece : layout["pieces"]) {
         if (piece.is_object() && piece.contains("mesh") && piece["mesh"].is_string() && isAssetName(piece["mesh"].get<std::string>()) &&
             bundled.count(piece["mesh"].get<std::string>()) != 0) {
@@ -227,15 +222,13 @@ Json libraryJob(const EngineDelivery& delivery)
 }
 
 // The job's mesh entries of the export's group files: the shell's files, or the files of Plynth-made parts.
-Json meshList(const ExportReport& exported, const fs::path&, bool parts, std::set<std::string>& takenAssets, std::set<std::string>& takenActors)
+Json meshList(const ExportReport& exported, const Json& bundle, bool parts, std::set<std::string>& takenAssets, std::set<std::string>& takenActors)
 {
     Json meshes = Json::array();
     // A native export has no group files. Its building meshes are in the link bundle, which the Plynth Link plugin
     // builds, so they form one entry whose file is the bundle.
     if (!exported.linkBundleFile.empty()) {
         if (parts) return meshes;
-        std::ifstream in(exported.linkBundleFile, std::ios::binary);
-        const Json bundle = in ? Json::parse(in, nullptr, false) : Json(nullptr);
         const std::string file = pathToUtf8(exported.linkBundleFile.filename());
         const std::string stem = pathToUtf8(exported.linkBundleFile.stem());
         if (bundle.is_discarded() || !bundle.is_object() || !bundle.contains("meshes") || !bundle["meshes"].is_array()) return meshes;
@@ -243,7 +236,7 @@ Json meshList(const ExportReport& exported, const fs::path&, bool parts, std::se
         // are not the building's own meshes.
         std::set<std::string> apart;
         if (exported.kit.written && exported.kit.bundle) {
-            for (const std::string& piece : kitPieces(exported.kit.layoutFile, exported.linkBundleFile)) apart.insert(lowered(piece));
+            for (const std::string& piece : kitPieces(exported.kit.layoutFile, bundle)) apart.insert(lowered(piece));
         }
         // The far version is no part of the building either: the far step takes it from the bundle by its own entry of the job.
         if (exported.budget.farOutput) apart.insert(lowered(farMeshName(*exported.budget.farOutput)));
@@ -266,12 +259,12 @@ Json meshList(const ExportReport& exported, const fs::path&, bool parts, std::se
 }
 
 // The job's "parts" section (issue 169): null until the export separates the parts.
-Json partsJob(const EngineDelivery& delivery, const fs::path& source, std::set<std::string>& takenAssets, std::set<std::string>& takenActors)
+Json partsJob(const EngineDelivery& delivery, const Json& bundle, const fs::path& source, std::set<std::string>& takenAssets, std::set<std::string>& takenActors)
 {
     if (!delivery.exported) return nullptr;
     const std::string placements = fileInside(delivery.exported->partsData, source);
     if (placements.empty()) return nullptr;
-    return Json{{"placements_file", placements}, {"meshes", meshList(*delivery.exported, source, true, takenAssets, takenActors)}};
+    return Json{{"placements_file", placements}, {"meshes", meshList(*delivery.exported, bundle, true, takenAssets, takenActors)}};
 }
 
 }
@@ -339,16 +332,19 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
 
     std::set<std::string> takenAssets;
     std::set<std::string> takenActors;
-    job["meshes"] = meshList(exported, source, false, takenAssets, takenActors);
+    // The bundle's list is long for a big building, so it is read once for everything below.
+    Json bundle = nullptr;
+    if (std::ifstream in(exported.linkBundleFile, std::ios::binary); !exported.linkBundleFile.empty() && in) bundle = Json::parse(in, nullptr, false);
+    job["meshes"] = meshList(exported, bundle, false, takenAssets, takenActors);
 
     job["library"] = libraryJob(delivery);
-    job["parts"] = partsJob(delivery, source, takenAssets, takenActors);
+    job["parts"] = partsJob(delivery, bundle, source, takenAssets, takenActors);
 
     Json kit = nullptr;
     if (exported.kit.written) {
         kit = Json{{"content_path", std::string(kUnrealKitContentPath)}};
         // The pieces are meshes of the link bundle.
-        kit["pieces"] = kitPieces(exported.kit.layoutFile, exported.linkBundleFile);
+        kit["pieces"] = kitPieces(exported.kit.layoutFile, bundle);
         kit["bundle"] = true;
     }
     job["kit"] = std::move(kit);

@@ -1,4 +1,6 @@
 #include "plynth/core/PartSlots.h"
+#include "plynth/core/Storeys.h"
+#include "plynth/core/Rooms.h"
 
 #include "FileIo.h"
 #include "plynth/core/BuildGeometry.h"
@@ -652,9 +654,11 @@ std::vector<PartSlot> partSlots(const Plan& builtPlan, const std::vector<BuiltMa
                                 const std::vector<BuiltObjectSlots>& objects)
 {
     Collector collector(materials, objects);
+    const FloorFootprintScope footprints(builtPlan);
     const RoofSource roofSource(builtPlan);
     for (std::size_t i = 0; i < builtPlan.floors.size(); ++i) {
         const Floor& floor = builtPlan.floors[i];
+        const RoomShapeScope roomShapes(floor);
         addWalls(collector, floor);
         addThresholds(collector, floor);
         addRooms(collector, floor);

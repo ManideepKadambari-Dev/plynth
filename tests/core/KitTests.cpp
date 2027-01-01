@@ -1045,6 +1045,22 @@ TEST_CASE("the text of a layout is its JSON byte for byte", "[kit]") {
     REQUIRE(same(kit));
 }
 
+TEST_CASE("the head of a layout file is the layout without its placements", "[kit]") {
+    const ModularKit kit = kitOf(squareRoom());
+    const TempDir dir("kit-layout-head");
+    const std::filesystem::path file = dir.path() / "Flat_Kit_layout.json";
+    const Json whole = kitLayoutToJson(kit, "Flat", "Flat_Kit.fbx");
+    Json head = whole;
+    head.erase("placements");
+    for (const std::string& text : {kitLayoutText(kit, "Flat", "Flat_Kit.fbx") + "\n", whole.dump()}) {
+        std::ofstream(file, std::ios::binary | std::ios::trunc) << text;
+        REQUIRE(readKitLayoutHead(file) == head);
+    }
+    std::ofstream(file, std::ios::binary | std::ios::trunc) << "{ broken";
+    REQUIRE(readKitLayoutHead(file).is_null());
+    REQUIRE(readKitLayoutHead(dir.path() / "gone.json").is_null());
+}
+
 TEST_CASE("a plan without walls gives an empty kit", "[kit]") {
     const Project p = makeNewProject();
     const ModularKit kit = kitOf(p);

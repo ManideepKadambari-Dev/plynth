@@ -412,25 +412,35 @@ long long gatherSeen(FarMesh& far, const NativeScene& scene, const BuildPlan* pl
         run.materials.push_back(material);
         ++total;
     };
-    std::vector<char> seen;
+    // The triangles of each place that can be seen, in the order of their submeshes.
+    std::vector<std::vector<std::uint32_t>> seenOf(places.size());
+    tbb::parallel_for(std::size_t(0), places.size(), [&](std::size_t i) {
+        const NativeMesh& mesh = *places[i].mesh;
+        std::vector<char> seen(mesh.indices.size() / 3, 0);
+        tbb::parallel_for(tbb::blocked_range<std::size_t>(0, seen.size(), 256), [&](const tbb::blocked_range<std::size_t>& range) {
+            for (std::size_t t = range.begin(); t < range.end(); ++t) {
+                const std::array<Float3, 3> p = nativefar::OpenView::placed(mesh, places[i].transform, t);
+                seen[t] = !underside(p) && view.sees(p) ? 1 : 0;
+            }
+        });
+        for (const NativeSubmesh& sub : mesh.submeshes) {
+            for (std::uint32_t k = sub.firstIndex; k + 2 < sub.firstIndex + sub.indexCount; k += 3) {
+                if (seen[k / 3]) seenOf[i].push_back(k);
+            }
+        }
+    });
     for (std::size_t i = 0; i < places.size(); ++i) {
         const NativeMesh& mesh = *places[i].mesh;
         const NativeMatrix& transform = places[i].transform;
         const std::size_t mirrored = determinant(transform) < 0.0 ? 1 : 0;
         const bool hasUv = !mesh.uvs.empty() && mesh.uvs[0].size() == mesh.positions.size();
-        seen.assign(mesh.indices.size() / 3, 0);
-        tbb::parallel_for(tbb::blocked_range<std::size_t>(0, seen.size(), 256), [&](const tbb::blocked_range<std::size_t>& range) {
-            for (std::size_t t = range.begin(); t < range.end(); ++t) {
-                const std::array<Float3, 3> p = nativefar::OpenView::placed(mesh, transform, t);
-                seen[t] = !underside(p) && view.sees(p) ? 1 : 0;
-            }
-        });
+        std::size_t next = 0;
         for (std::size_t submesh = 0; submesh < mesh.submeshes.size(); ++submesh) {
             const NativeSubmesh& sub = mesh.submeshes[submesh];
             FarRun& run = far.run(sub.slot);
             const std::int32_t material = materials.of(*used[i], submesh, sub.slot);
-            for (std::uint32_t k = sub.firstIndex; k + 2 < sub.firstIndex + sub.indexCount; k += 3) {
-                if (!seen[k / 3]) continue;
+            for (; next < seenOf[i].size() && seenOf[i][next] >= sub.firstIndex && seenOf[i][next] + 2 < sub.firstIndex + sub.indexCount; ++next) {
+                const std::uint32_t k = seenOf[i][next];
                 const std::uint32_t order[3] = {k, k + 1 + static_cast<std::uint32_t>(mirrored), k + 2 - static_cast<std::uint32_t>(mirrored)};
                 Vec3 p[3];
                 std::array<Float2, 3> uv{};
