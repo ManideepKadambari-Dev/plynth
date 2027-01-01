@@ -67,6 +67,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Plynth Link")
 	static void HoldBlueprint(UBlueprint* Blueprint, bool bHold, bool bChanged);
 
+	// Adds many parts under one part of a Blueprint at once and returns them in the same order. Unreal's own way looks through
+	// the whole Blueprint several times for each part. Returns nothing, and adds nothing, when a name is taken or not allowed.
+	UFUNCTION(BlueprintCallable, Category = "Plynth Link")
+	static TArray<UActorComponent*> AddParts(UBlueprint* Blueprint, const FString& Parent, const TArray<FString>& Names, const TArray<UClass*>& Classes);
+
 	// Brings parts of the placed copies of a Blueprint in line with the Blueprint's own, by name, without compiling it: a new
 	// part is made, one that is gone is taken out and any other is drawn again. Compiling makes the whole building again,
 	// which takes seconds for a tower. Returns false when a part could not be placed, for the caller to compile.

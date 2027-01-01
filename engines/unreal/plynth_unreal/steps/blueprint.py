@@ -271,10 +271,17 @@ def write_parts(ctx, blueprint, actor_root, root, found, plan):
             kept[item["name"]] = values
     if (plan["change"] or plan["add"]) and hasattr(blueprint, "modify"):
         blueprint.modify()  # a quiet write does not mark the Blueprint as changed, and it must be saved
+    loose = ("switch", "openings", "near_lights")
+    under_root = [item for item in plan["add"] if item["kind"] not in loose]
+    made = link_bundle.add_parts(blueprint, bp.ROOT, [item["name"] for item in under_root],
+                                 [components.engine_class(bp.class_key(item)) for item in under_root])
+    made = dict(zip((item["name"] for item in under_root), made or ()))
     for item in plan["add"]:
         key = item["name"].lower()
-        parent = actor_root if item["kind"] in ("switch", "openings", "near_lights") else root
-        _, template = components.add(blueprint, parent, bp.class_key(item), item["name"])
+        template = made.get(item["name"])
+        if template is None:
+            parent = actor_root if item["kind"] in loose else root
+            _, template = components.add(blueprint, parent, bp.class_key(item), item["name"])
         with ue.changing_template(quiet=True, copies=(), hide=hide):
             if key in remade:
                 record[key], values = components.guarded_write(ctx, template, item, record.get(key), remade[key],

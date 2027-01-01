@@ -18,6 +18,7 @@
 #include "Engine/Texture.h"
 #include "FileHelpers.h"
 #include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/Kismet2NameValidators.h"
 #include "PackageTools.h"
 #include "StaticMeshResources.h"
 #include "StaticMeshCompiler.h"
@@ -292,6 +293,43 @@ void UPlynthLinkLibrary::HoldBlueprint(UBlueprint* Blueprint, bool bHold, bool b
 	{
 		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
 	}
+}
+
+TArray<UActorComponent*> UPlynthLinkLibrary::AddParts(UBlueprint* Blueprint, const FString& Parent, const TArray<FString>& Names, const TArray<UClass*>& Classes)
+{
+	TArray<UActorComponent*> Added;
+	USimpleConstructionScript* Parts = Blueprint ? Blueprint->SimpleConstructionScript.Get() : nullptr;
+	USCS_Node* Root = Parts ? Parts->FindSCSNode(FName(*Parent)) : nullptr;
+	if (!Root || Root->GetSCS() != Parts || Names.Num() != Classes.Num() || !Cast<UBlueprintGeneratedClass>(Blueprint->GeneratedClass))
+	{
+		return Added;
+	}
+	// The names are all checked first, so a refusal leaves the Blueprint as it was.
+	FKismetNameValidator Allowed(Blueprint);
+	TSet<FName> Taken;
+	for (int32 Index = 0; Index < Names.Num(); ++Index)
+	{
+		bool bTwice = false;
+		Taken.Add(FName(*Names[Index]), &bTwice);
+		if (bTwice || !Classes[Index] || !Classes[Index]->IsChildOf(USceneComponent::StaticClass()) || Allowed.IsValid(Names[Index]) != EValidatorResult::Ok)
+		{
+			return Added;
+		}
+	}
+	Blueprint->Modify();
+	Parts->SaveToTransactionBuffer();
+	Added.Reserve(Names.Num());
+	for (int32 Index = 0; Index < Names.Num(); ++Index)
+	{
+		const FName Name(*Names[Index]);
+		FBlueprintEditorUtils::ValidateBlueprintChildVariables(Blueprint, Name);
+		USCS_Node* Node = Parts->CreateNode(Classes[Index], Name);
+		Node->Modify();
+		Root->AddChildNode(Node);
+		Added.Add(Node->ComponentTemplate);
+	}
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
+	return Added;
 }
 
 bool UPlynthLinkLibrary::UpdatePlacedParts(UBlueprint* Blueprint, const TArray<FString>& Names)

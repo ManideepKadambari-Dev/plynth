@@ -136,6 +136,16 @@ def hold_blueprint(blueprint, hold, changed=False):
         library.hold_blueprint(blueprint, hold, changed)
 
 
+# Adds many parts under the named part of a Blueprint at once. Returns the new parts in order, or None when the plugin is
+# not there, too old or refused a name, for the caller to add them one by one.
+def add_parts(blueprint, parent, names, classes):
+    library = plugin_library()
+    if library is None or not hasattr(library, "add_parts") or not names:
+        return None
+    added = list(library.add_parts(blueprint, parent, names, classes) or [])
+    return added if len(added) == len(names) else None
+
+
 # Shows changed, new and removed parts in the placed buildings without compiling the Blueprint. Returns False when the
 # plugin is not there, too old or could not do it, for the caller to compile.
 def update_placed(blueprint, names):

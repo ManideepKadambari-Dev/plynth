@@ -426,6 +426,21 @@ class LinkBundleTests(unittest.TestCase):
 
 
 class PlacedParts(unittest.TestCase):
+    # Parts come back in order. A refusal or an older plugin leaves them to be added one by one.
+    def test_add_parts(self):
+        library = mock.Mock(spec=["add_parts"])
+        with mock.patch.object(link_bundle, "plugin_library", lambda: library):
+            library.add_parts.return_value = ["a", "b"]
+            self.assertEqual(["a", "b"], link_bundle.add_parts("bp", "Root", ["Wall", "Lamp"], ["mesh", "light"]))
+            library.add_parts.return_value = []
+            self.assertIsNone(link_bundle.add_parts("bp", "Root", ["Wall", "Lamp"], ["mesh", "light"]))
+            library.add_parts.reset_mock()
+            self.assertIsNone(link_bundle.add_parts("bp", "Root", [], []))
+            library.add_parts.assert_not_called()
+        for old in (None, mock.Mock(spec=["run_bundle"])):
+            with mock.patch.object(link_bundle, "plugin_library", lambda: old):
+                self.assertIsNone(link_bundle.add_parts("bp", "Root", ["Wall"], ["mesh"]))
+
     # The parts that follow come by lower case name. An older plugin cannot tell, so the caller does it the slow way.
     def test_followers(self):
         library = mock.Mock(spec=["find_followers", "hide_pattern", "update_placed_parts", "needs_compile"])

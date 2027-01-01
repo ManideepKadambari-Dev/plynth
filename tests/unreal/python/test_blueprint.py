@@ -644,6 +644,23 @@ class StepTests(unittest.TestCase):
             step.write_parts(self.context(), blueprint, None, None, {"Lamp": (None, None)}, plan)
         self.assertEqual(calls, ["remove", (False, True), (True, False), "add"])
 
+    # Parts under the root are written to the ones the plugin made at once; only the loose ones are added one by one.
+    def test_parts_made_at_once_are_written(self):
+        singles, written = [], []
+        plan = {"remove": [], "change": [], "add": [{"name": "Lamp", "kind": "light"}, {"name": "Switch", "kind": "switch"},
+                                                    {"name": "Wall", "kind": "mesh"}]}
+        with mock.patch.object(step.link_bundle, "add_parts", lambda blueprint, parent, names, classes: [n + "_part" for n in names]), \
+                mock.patch.object(step.ue, "get_tag", return_value=""), \
+                mock.patch.object(step.components, "engine_class", return_value=None), \
+                mock.patch.object(step.components, "add", lambda _, parent, key, name: singles.append((parent, name)) or (None, "one")), \
+                mock.patch.object(step.components, "guarded_write",
+                                  lambda ctx, part, item, *_: written.append((part, item["name"])) or ({}, {})), \
+                mock.patch.object(step.bp, "class_key", return_value="mesh"), \
+                mock.patch.object(step, "save_record"):
+            step.write_parts(self.context(), mock.Mock(), "actor", "root", {}, plan)
+        self.assertEqual([("actor", "Switch")], singles)
+        self.assertEqual([("Lamp_part", "Lamp"), ("one", "Switch"), ("Wall_part", "Wall")], written)
+
     # A second send of the same job changes nothing: no compile, no new copy, the asset unchanged.
     def test_same_send_changes_nothing(self):
         self.send(self.context())
