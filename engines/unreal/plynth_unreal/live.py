@@ -20,6 +20,8 @@ NEAR = (0.02, 0.02, 0.0002)
 _bases = {}
 # The specs each Blueprint holds now, by content path, with the fingerprint they were noted under.
 _current = {}
+# How many of a building's newest live changes are kept on disk.
+KEPT_CHANGES = 50
 
 
 # A live change that only a full build and send can show.
@@ -34,6 +36,39 @@ def base_file(content_path):
     return os.path.join(folder, "PlynthLink", "live", name + ".json")
 
 
+# Returns the file that keeps the live changes made since the last full send, by the fingerprint each one gave.
+def changes_file(content_path):
+    return base_file(content_path)[:-len(".json")] + "-changes.json"
+
+
+# Returns the live changes kept for a building since its last full send.
+def kept_changes(content_path, job):
+    try:
+        with open(changes_file(content_path), encoding="utf-8") as handle:
+            found = json.load(handle)
+        if found.get("version") == FORMAT_VERSION and found.get("job") == job:
+            return dict(found["changes"])
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+    return {}
+
+
+# Keeps a live change on disk, so the next one can go on from it after another building was sent or Unreal started again.
+def keep_change(content_path, job, fingerprint, message):
+    changes = kept_changes(content_path, job)
+    changes.pop(fingerprint, None)
+    changes[fingerprint] = message
+    for old in list(changes)[:-KEPT_CHANGES]:
+        del changes[old]
+    path = changes_file(content_path)
+    try:
+        with open(path + ".tmp", "w", encoding="utf-8") as handle:
+            json.dump({"version": FORMAT_VERSION, "job": job, "changes": changes}, handle, separators=(",", ":"))
+        os.replace(path + ".tmp", path)
+    except OSError as error:
+        ue.warn("could not keep the live change: %s" % error)
+
+
 # Returns the fingerprint a Blueprint with these components is noted under, the one a full send of them gives it.
 def fingerprint_of(specs, groups, static):
     return value_hash("blueprint-plan", [bp.spec_hash(item) for item in specs], [], sorted(groups), bool(static))
@@ -46,6 +81,8 @@ def remember(ctx, blueprint, fingerprint):
     _current.pop(ctx.content_path, None)
     try:
         path = base_file(ctx.content_path)
+        if os.path.exists(changes_file(ctx.content_path)):
+            os.remove(changes_file(ctx.content_path))
         if ctx.interior_components:
             if os.path.exists(path):
                 os.remove(path)
@@ -258,14 +295,17 @@ def apply(message):
         # Some parts may be written and some not, so only a full send may go on from here.
         ue.set_tag(blueprint, TAG_PLAN, "")
         raise
-    ue.set_tag(blueprint, TAG_PLAN, fingerprint_of(wanted, base["groups"], base["static"]))
+    fingerprint = fingerprint_of(wanted, base["groups"], base["static"])
+    if fingerprint != base["fingerprint"]:
+        keep_change(content_path, base["job"], fingerprint, message)
+    ue.set_tag(blueprint, TAG_PLAN, fingerprint)
     blueprint.modify()
     _current[content_path] = wanted
     note = component_state.kept_sentence(blueprint.get_name(), kept) if kept else ""
     return len(added) + len(changed) + len(removed), note
 
 
-# Returns the components the Blueprint holds now: the base, or what the last live change of this session made of it.
+# Returns the components the Blueprint holds now: the base, or what a live change since the last full send made of it.
 # A Blueprint with any other fingerprint was changed by something else, which only a full send can sort out.
 def held(content_path, base, tag):
     if tag == base["fingerprint"]:
@@ -273,6 +313,11 @@ def held(content_path, base, tag):
     found = _current.get(content_path)
     if found is not None and tag == fingerprint_of(found, base["groups"], base["static"]):
         return found
+    message = kept_changes(content_path, base["job"]).get(tag)
+    if message is not None:
+        found = patched(base["components"], message)
+        if tag == fingerprint_of(found, base["groups"], base["static"]):
+            return found
     raise NeedsBuild("The building in Unreal is not the one Plynth sent last.")
 
 

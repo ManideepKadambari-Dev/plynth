@@ -1,7 +1,9 @@
 import copy
 import os
 import sys
+import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fake_unreal  # noqa: E402
@@ -69,6 +71,24 @@ class LiveTest(unittest.TestCase):
     def test_unknown(self):
         with self.assertRaises(live.NeedsBuild):
             live.patched(self.base, {"parts": [{"mesh": "SM_chair", "from": at(7.0), "to": at(8.0)}]})
+
+    # A live change is known again when nothing of it is left in memory, as after a restart or the send of another building.
+    def test_kept(self):
+        message = {"parts": [{"mesh": "SM_chair", "from": at(2.0), "to": at(2.5)}]}
+        now = live.patched(self.base, message)
+        tag = live.fingerprint_of(now, ["props"], True)
+        base = {"job": "one", "fingerprint": "sent", "components": self.base, "groups": ["props"], "static": True}
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(live, "base_file", lambda path: os.path.join(folder, "a.json")):
+            with self.assertRaises(live.NeedsBuild):
+                live.held("/Game/A", base, tag)
+            live.keep_change("/Game/A", "one", tag, message)
+            self.assertEqual(now, live.held("/Game/A", base, tag))
+            with self.assertRaises(live.NeedsBuild):
+                live.held("/Game/A", dict(base, job="two"), tag)
+            for number in range(live.KEPT_CHANGES + 5):
+                live.keep_change("/Game/A", "one", str(number), {})
+            self.assertEqual(live.KEPT_CHANGES, len(live.kept_changes("/Game/A", "one")))
 
 
 if __name__ == "__main__":

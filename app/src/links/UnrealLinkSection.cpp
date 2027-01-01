@@ -526,7 +526,7 @@ void UnrealLinkSection::addSwitches()
         t.setText(box, TextRole::Body);
         box->setChecked(on);
         box->setToolTip(tip);
-        connect(box, &QCheckBox::clicked, this, [onClick](bool now) { onClick(now); }, Qt::QueuedConnection);
+        connect(box, &QCheckBox::toggled, this, [onClick](bool now) { onClick(now); }, Qt::QueuedConnection);
         switches_.append(box);
         return box;
     };
