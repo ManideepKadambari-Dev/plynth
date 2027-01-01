@@ -89,6 +89,35 @@ class PlacedParts(unittest.TestCase):
             self.assertTrue(components.set_custom_data(Part("Shell_Glass"), [0.5]))
         self.assertEqual(written, ["custom_primitive_data"])
 
+    def test_placed_parts_that_hold_the_old_colour_data_follow_and_others_keep_theirs(self):
+        class Data:
+            def __init__(self, numbers):
+                self.numbers = numbers
+
+            def get_editor_property(self, name):
+                return self.numbers
+
+            # The engine never calls two of these equal.
+            def __eq__(self, other):
+                return False
+
+        class Holder:
+            def __init__(self, numbers):
+                self.value = Data(numbers)
+
+            def get_editor_property(self, name):
+                return self.value
+
+        template, follows, own = Holder([1.0, 0.0]), Holder([1.0, 0.0]), Holder([0.5, 0.0])
+        written = []
+        writes = dict(ue._template_writes, quiet=True, skip_equal=True, copies=[follows, own])
+        with mock.patch.dict(ue._template_writes, writes), \
+                mock.patch.object(ue, "set_quietly", lambda part, name, value: written.append(part)):
+            ue.set_value(template, "custom_primitive_data", Data([1.0, 1.0]))
+            self.assertEqual(written, [template, follows])
+            ue.set_value(template, "custom_primitive_data", Data([1.0, 0.0]))
+        self.assertEqual(written, [template, follows], "a value that is already there is not written")
+
 
 if __name__ == "__main__":
     unittest.main()

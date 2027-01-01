@@ -244,10 +244,19 @@ def save_folder(path):
 _template_writes = {"skip_equal": False, "quiet": False, "copies": (), "hide": None}
 
 
+# Values the engine hands out as a struct that never counts as equal to another one, with the list inside that says what
+# they hold.
+LISTS_INSIDE = {"custom_primitive_data": "data"}
+
+
 # Says whether a property already holds a value.
 def holds(obj, name, value):
     try:
-        return bool(obj.get_editor_property(name) == value)
+        found = obj.get_editor_property(name)
+        inside = LISTS_INSIDE.get(name)
+        if inside is not None:
+            return list(found.get_editor_property(inside)) == list(value.get_editor_property(inside))
+        return bool(found == value)
     except Exception:
         return False
 
