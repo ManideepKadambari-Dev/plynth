@@ -142,14 +142,14 @@ TEST_CASE("the walls of a shaft and what stands at its edge stay with the buildi
     NativeScene scene = towerOf(4);
     // One mesh of a floor's inside walls: the wall beside the hole and one far from it.
     NativeMesh walls = boxMesh({1.8, 2.0, 0.0}, {1.9, 5.0, 2.8}, "Paint");
-    const NativeMesh far = boxMesh({9.0, 2.0, 0.0}, {9.1, 5.0, 2.8}, "Oak");
+    const NativeMesh distant = boxMesh({9.0, 2.0, 0.0}, {9.1, 5.0, 2.8}, "Oak");
     const auto base = static_cast<std::uint32_t>(walls.positions.size());
     const auto first = static_cast<std::uint32_t>(walls.indices.size());
-    walls.positions.insert(walls.positions.end(), far.positions.begin(), far.positions.end());
-    walls.normals.insert(walls.normals.end(), far.normals.begin(), far.normals.end());
-    for (std::size_t s = 0; s < walls.uvs.size(); ++s) walls.uvs[s].insert(walls.uvs[s].end(), far.uvs[s].begin(), far.uvs[s].end());
-    for (const std::uint32_t i : far.indices) walls.indices.push_back(base + i);
-    walls.submeshes.push_back(NativeSubmesh{first, static_cast<std::uint32_t>(far.indices.size()), "Oak"});
+    walls.positions.insert(walls.positions.end(), distant.positions.begin(), distant.positions.end());
+    walls.normals.insert(walls.normals.end(), distant.normals.begin(), distant.normals.end());
+    for (std::size_t s = 0; s < walls.uvs.size(); ++s) walls.uvs[s].insert(walls.uvs[s].end(), distant.uvs[s].begin(), distant.uvs[s].end());
+    for (const std::uint32_t i : distant.indices) walls.indices.push_back(base + i);
+    walls.submeshes.push_back(NativeSubmesh{first, static_cast<std::uint32_t>(distant.indices.size()), "Oak"});
     walls.name = "SM_Tower_f1_Walls_Inside";
     setMeshHash(walls);
     NativeInstance inst;

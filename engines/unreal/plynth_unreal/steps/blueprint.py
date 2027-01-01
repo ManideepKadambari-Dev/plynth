@@ -275,6 +275,8 @@ def write_parts(ctx, blueprint, actor_root, root, found, plan):
         placed = placed_parts(blueprint) if plan["change"] else {}
     for item in plan["change"]:
         key = item["name"].lower()
+        if any(thrown_away(part) for part in placed.get(key, ())):
+            placed = link_bundle.followers(blueprint) if hide is not None else placed_parts(blueprint)
         with ue.changing_template(quiet=True, copies=placed.get(key, ()), hide=hide):
             record[key], values = components.guarded_write(ctx, found_template(found, item["name"]), item, record.get(key))
         if values:
@@ -309,6 +311,15 @@ def write_parts(ctx, blueprint, actor_root, root, found, plan):
     save_record(blueprint, record)
     save_tag(blueprint, set_aside.TAG, set_aside.dump(aside))
     return kept
+
+
+# True when the engine has made a placed building again since its parts were looked up, which leaves the old ones behind
+# under another name. A value written to those would never show.
+def thrown_away(part):
+    try:
+        return str(part.get_name()).startswith("TRASH_")
+    except Exception:
+        return True
 
 
 # Returns the asset an object path names, or None when it is gone.

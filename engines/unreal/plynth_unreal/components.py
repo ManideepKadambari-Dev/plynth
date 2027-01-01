@@ -422,11 +422,9 @@ def instance_count(template, values):
 def set_custom_data(component, data):
     numbers = [float(value) for value in data]
     try:
-        found = ue.try_get(component, "custom_primitive_data")
-        if found is None:
-            found = unreal.CustomPrimitiveData()
+        found = unreal.CustomPrimitiveData()
         found.set_editor_property("data", numbers)
-        component.set_editor_property("custom_primitive_data", found)
+        ue.set_value(component, "custom_primitive_data", found)
         return True
     except Exception as error:
         first = error

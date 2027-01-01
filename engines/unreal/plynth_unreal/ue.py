@@ -280,21 +280,26 @@ OWN_CALLS = {"ld_max_draw_distance": "set_cull_distance", "static_mesh": "set_st
 # Sets an editor property and returns True, or logs and returns False when this engine has no such property.
 def try_set(obj, name, value):
     try:
-        if _template_writes["skip_equal"] and holds(obj, name, value):
-            return True
-        if not _template_writes["quiet"]:
-            obj.set_editor_property(name, value)
-            return True
-        following = []
-        if _template_writes["copies"]:
-            old = obj.get_editor_property(name)
-            following = [copy for copy in _template_writes["copies"] if holds(copy, name, old)]
-        for part in [obj] + following:
-            set_quietly(part, name, value)
+        set_value(obj, name, value)
         return True
     except Exception as error:
         warn("could not set %s on %s: %s" % (name, type(obj).__name__, error))
         return False
+
+
+# Sets an editor property the way changing_template asks for, on the copies that follow it too.
+def set_value(obj, name, value):
+    if _template_writes["skip_equal"] and holds(obj, name, value):
+        return
+    if not _template_writes["quiet"]:
+        obj.set_editor_property(name, value)
+        return
+    following = []
+    if _template_writes["copies"]:
+        old = obj.get_editor_property(name)
+        following = [copy for copy in _template_writes["copies"] if holds(copy, name, old)]
+    for part in [obj] + following:
+        set_quietly(part, name, value)
 
 
 # Sets an editor property without telling the engine about it.

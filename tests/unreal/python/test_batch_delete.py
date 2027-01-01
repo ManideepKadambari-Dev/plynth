@@ -12,7 +12,8 @@ import fake_unreal  # noqa: E402
 
 fake_unreal.install()
 
-from plynth_unreal import link_bundle, ue  # noqa: E402
+from plynth_unreal import components, link_bundle, ue  # noqa: E402
+from plynth_unreal.steps import blueprint as blueprint_step  # noqa: E402
 
 
 # An asset tool that counts how often it is asked, and refuses one path when many are deleted at once.
@@ -67,6 +68,26 @@ class BatchRemove(unittest.TestCase):
         for library in (None, types.SimpleNamespace()):
             with mock.patch.object(link_bundle, "plugin_library", lambda found=library: found):
                 self.assertEqual(link_bundle.remove_parts(None, ["Wall"]), set())
+
+
+class Part:
+    def __init__(self, name):
+        self.name = name
+
+    def get_name(self):
+        return self.name
+
+
+class PlacedParts(unittest.TestCase):
+    def test_a_part_of_a_building_made_again_is_told(self):
+        self.assertTrue(blueprint_step.thrown_away(Part("TRASH_StaticMeshComponent_165")))
+        self.assertFalse(blueprint_step.thrown_away(Part("Shell_Glass")))
+
+    def test_the_colour_data_goes_through_the_quiet_way(self):
+        written = []
+        with mock.patch.object(ue, "set_value", lambda part, name, value: written.append(name)):
+            self.assertTrue(components.set_custom_data(Part("Shell_Glass"), [0.5]))
+        self.assertEqual(written, ["custom_primitive_data"])
 
 
 if __name__ == "__main__":
