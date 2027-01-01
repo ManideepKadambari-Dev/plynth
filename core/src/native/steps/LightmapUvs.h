@@ -31,4 +31,7 @@ bool addLightmapUvs(NativeMesh& mesh);
 void writeLightmapLayout(const std::filesystem::path& file, const LightmapLayout& layout);
 std::optional<LightmapLayout> readLightmapLayout(const std::filesystem::path& file);
 
+// Where the sends of a project keep the layouts of its large meshes, inside the build folder.
+std::filesystem::path sentLightmapFolder(const std::filesystem::path& build);
+
 }

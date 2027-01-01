@@ -61,6 +61,7 @@ struct State {
     std::vector<BuildStepTime> steps;       // the steps done so far, for the link bundle
     std::optional<ModularKit> kit;          // link: the kit to put in the scene (NativeKit.h); empty for none
     NativeKitOptions kitOptions;
+    std::filesystem::path sentLightmaps;    // a live change: the light map layouts the last send kept
     std::optional<GlassFrame> wholeGlass;   // the frame of the whole building, for a scene that holds only a part of it
     std::string projectName;
     const Project* built = nullptr;         // the project with the plan of the last build, for the part slots; null when unknown

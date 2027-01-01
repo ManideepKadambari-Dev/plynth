@@ -4,6 +4,7 @@
 #include "BandOutline.h"
 #include "ClipperInclude.h"
 #include "Fnv.h"
+#include "KitPieces.h"
 
 #include "plynth/core/WallGeometry.h"
 #include "plynth/core/WallSlope.h"
@@ -1416,6 +1417,21 @@ struct Builder {
         placements.push_back(std::move(p));
     }
 
+    // The frame a piece of the whole building was found in, when this is the place it was found at.
+    static std::optional<std::size_t> foundAt(const std::string& id, const Cand& c, const FloorCtx& ctx, const std::vector<Frame>& frames)
+    {
+        const KitPieces* whole = KitPieceScope::known();
+        if (!whole) return std::nullopt;
+        const auto first = whole->first.find(id);
+        if (first == whole->first.end() || first->second.floor != ctx.floor->id) return std::nullopt;
+        if (first->second.point != c.point || (c.kind != KitPieceKind::Corner && first->second.wall != c.wall)) return std::nullopt;
+        for (std::size_t v = 0; v < frames.size(); ++v) {
+            const Vec3& at = first->second.location;
+            if (at.x == frames[v].origin.x && at.y == frames[v].origin.y && first->second.rotationZ == wrappedAngle(frames[v].theta)) return v;
+        }
+        return std::nullopt;
+    }
+
     // Rule 9: a placement of a piece found before, or a new piece in the frame whose data sorts first, so the
     // name and shape do not depend on which wall or direction found it. The piece keeps generic slots and no
     // materials; the placement keeps what the building puts on them.
@@ -1445,7 +1461,8 @@ struct Builder {
         for (const KitPiece& existing : pieces) {
             for (std::size_t v = 0; v < locals.size(); ++v) {
                 if (nearlySame(locals[v], existing)) {
-                    record(existing.id, c, ctx, frames[v], walkSlots(locals[v]));
+                    const std::size_t at = foundAt(existing.id, c, ctx, frames).value_or(v);
+                    record(existing.id, c, ctx, frames[at], walkSlots(locals[at]));
                     return;
                 }
             }
@@ -1854,6 +1871,8 @@ ModularKit modularKit(const Project& project, const BuildPlan& plan, const KitKi
 {
     ModularKit kit;
     Builder builder;
+    const KitPieces* whole = KitPieceScope::known();
+    if (whole) builder.pieces = whole->pieces;
     for (std::size_t i = 0; i < plan.floors.size(); ++i) {
         const FloorBuild& build = plan.floors[i];
         const Floor* floor = findFloor(project.plan, build.id);
@@ -1866,11 +1885,16 @@ ModularKit modularKit(const Project& project, const BuildPlan& plan, const KitKi
         if (kinds.surfaces && i < plan.floorMaterials.size()) cutSurfaces(build, plan.floorMaterials[i], ctx.grid, floor->id, builder);
         if (kinds.stairs && i < plan.floorMaterials.size()) cutStairs(build, plan.floorMaterials[i], floor->id, builder, kit.coveredStairs);
     }
+    if (KitPieces* note = KitPieceScope::note()) {
+        note->pieces = builder.pieces;
+        for (const KitPlacement& p : builder.placements) note->first.emplace(p.piece, p);
+    }
     kit.pieces = std::move(builder.pieces);
     kit.placements = std::move(builder.placements);
     std::map<std::string, int> counts;
     for (const KitPlacement& p : kit.placements) ++counts[p.piece];
     for (KitPiece& piece : kit.pieces) piece.count = counts[piece.id];
+    if (whole) std::erase_if(kit.pieces, [](const KitPiece& piece) { return piece.count == 0; });
     std::sort(kit.pieces.begin(), kit.pieces.end(), [](const KitPiece& a, const KitPiece& b) { return a.id < b.id; });
     return kit;
 }

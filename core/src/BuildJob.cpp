@@ -25,6 +25,7 @@
 #include "plynth/core/catalog/StairAssetInfo.h"
 
 #include "PlanRingClean.h"
+#include "FaceLines.h"
 #include "SlotNames.h"
 #include "catalog/MapExtras.h"
 #include "parts/RoofCuts.h"
@@ -319,6 +320,35 @@ std::optional<Vec2> edgeDirection(Vec2 a, Vec2 b)
 // its points: u = along . p + offset (issue 159). Faces on one line share their u wherever they stand, on any floor.
 class SurfaceLines {
 public:
+    // Starts with the lines of the whole building when this is a part of it.
+    SurfaceLines()
+    {
+        if (const FaceLines* whole = FaceLineScope::known()) lines_ = whole->lines;
+    }
+
+    // Notes the lines when someone asks for them.
+    void note() const
+    {
+        if (FaceLines* note = FaceLineScope::note()) note->lines = lines_;
+    }
+
+    // Returns the u of a ring at a place. One the whole building has too keeps the u it has there.
+    std::vector<double> ringU(const std::string& place, const std::vector<Vec2>& points)
+    {
+        const FaceLines* whole = FaceLineScope::known();
+        FaceLines* note = FaceLineScope::note();
+        if (!whole && !note) return ringU(points);
+        std::pair<std::string, std::vector<double>> key{place, {}};
+        for (const Vec2& p : points) key.second.insert(key.second.end(), {p.x, p.y});
+        if (whole) {
+            if (const auto found = whole->rings.find(key); found != whole->rings.end()) return found->second;
+        }
+        std::vector<double> u = ringU(points);
+        if (note) note->rings.emplace(std::move(key), u);
+        return u;
+    }
+
+private:
     // Returns the u at the start of every edge of a closed ring. An edge on a line that already has its offset takes
     // it; an edge on a new line, or too short for one, carries on the u of the edge before it, so u runs on round
     // corners. The walk starts at the first edge whose line is known, or at the ring's first point with u 0.
@@ -338,7 +368,7 @@ public:
             const std::size_t i = (start + k) % n;
             const Vec2 a = points[i];
             if (on[i]) {
-                Line& line = lines_[*on[i]];
+                FaceLine& line = lines_[*on[i]];
                 const double along = line.along.x * a.x + line.along.y * a.y;
                 if (!line.known) {
                     line.offset = end - along;
@@ -353,14 +383,6 @@ public:
         return u;
     }
 
-private:
-    struct Line {
-        Vec2 along;
-        double across = 0.0;
-        double offset = 0.0;
-        bool known = false;
-    };
-
     // The index of the line the edge a to b stands on, added when new, or nothing for an edge too short for one.
     std::optional<std::size_t> lineOf(Vec2 a, Vec2 b)
     {
@@ -368,17 +390,17 @@ private:
         if (!along) return std::nullopt;
         const double across = along->y * a.x - along->x * a.y;
         for (std::size_t i = 0; i < lines_.size(); ++i) {
-            const Line& line = lines_[i];
+            const FaceLine& line = lines_[i];
             if (std::hypot(line.along.x - along->x, line.along.y - along->y) <= kSurfaceTurnTolerance &&
                 std::fabs(line.across - across) <= kSurfaceLineTolerance) {
                 return i;
             }
         }
-        lines_.push_back(Line{*along, across, 0.0, false});
+        lines_.push_back(FaceLine{*along, across, 0.0, false});
         return lines_.size() - 1;
     }
 
-    std::vector<Line> lines_;
+    std::vector<FaceLine> lines_;
 };
 
 // Walks every wall ring of the floors through lines in plan order (floors, solids, outline then holes) and returns
@@ -388,8 +410,8 @@ std::vector<std::vector<double>> wallRingsU(SurfaceLines& lines, const std::vect
     std::vector<std::vector<double>> out;
     for (const FloorBuild& floor : floors) {
         for (const WallSolid& solid : floor.wallSolids) {
-            out.push_back(lines.ringU(solid.outline.points));
-            for (const WallRing& hole : solid.holes) out.push_back(lines.ringU(hole.points));
+            out.push_back(lines.ringU(floor.id + " walls", solid.outline.points));
+            for (const WallRing& hole : solid.holes) out.push_back(lines.ringU(floor.id + " walls", hole.points));
         }
     }
     return out;
@@ -401,6 +423,7 @@ void assignWallU(std::vector<FloorBuild>& floors)
 {
     SurfaceLines lines;
     const std::vector<std::vector<double>> found = wallRingsU(lines, floors);
+    lines.note();
     std::size_t next = 0;
     const auto set = [&](WallRing& ring) {
         const std::vector<double>& u = found[next++];
@@ -475,7 +498,7 @@ std::vector<SlabPolygonJoins> slabJoins(const BuildPlan& plan, std::size_t index
     const FloorMaterials* aboveMaterials = above ? materialsOf(plan, above->id) : nullptr;
     const auto ringJoins = [&](const std::vector<Vec2>& ring, const std::vector<SlabSide>& sides) {
         std::vector<SlabFaceJoin> out(ring.size());
-        const std::vector<double> u = lines.ringU(ring);
+        const std::vector<double> u = lines.ringU(floor.id + " slab", ring);
         for (std::size_t i = 0; i < ring.size(); ++i) out[i].u = u[i];
         for (std::size_t i = 0; i < ring.size() && i < sides.size(); ++i) {
             if (sides[i] != SlabSide::Edge) continue;
@@ -2581,13 +2604,6 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
     return plan;
 }
 
-// Each thread has scopes of its own.
-SlotNameScope*& SlotNameScope::open()
-{
-    thread_local SlotNameScope* scope = nullptr;
-    return scope;
-}
-
 // A problem in its file form.
 Json buildProblemToJson(const BuildProblem& problem)
 {
@@ -2631,6 +2647,7 @@ std::vector<std::vector<SlabPolygonJoinInfo>> slabFaceJoins(const BuildPlan& pla
         }
         all.push_back(std::move(floor));
     }
+    lines.note();
     return all;
 }
 

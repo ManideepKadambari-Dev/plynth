@@ -2,6 +2,7 @@
 
 #include "GlbInternal.h"
 #include "KeptWork.h"
+#include "steps/LightmapUvs.h"
 
 #include "plynth/core/Build.h"
 #include "plynth/core/BuildResolve.h"
@@ -109,6 +110,7 @@ void fillState(nativeexport::State& state, const FloorsRequest& request, const P
     state.bundleSettings.nanite = request.send.settings.shaping.nanite;
     state.projectName = settings.name;
     state.wholeGlass = request.glass;
+    state.sentLightmaps = nativekit::sentLightmapFolder(buildFolder(request.send.projectFolder));
 }
 
 // Plans the kit of the floors as an export does. Nothing when the send has none or it cannot be made.
@@ -116,6 +118,7 @@ void planKit(nativeexport::State& state, const FloorsRequest& request, const Pro
 {
     if (!request.send.kit) return;
     const SlotNameScope names(request.names->kit);
+    const KitPieceScope pieces(request.names->pieces);
     NativeKitPlan planned = planNativeKit(built, request.send.library);
     if (!planned.kit) return;
     const LookSettings& look = request.send.project.settings.look;
@@ -138,13 +141,15 @@ WholeNames wholeNames(const Project& project, const std::optional<LibraryPaths>&
     const Project resolved = resolveBuild(project, library.choices).project;
     {
         const SlotNameScope note(&out.build);
-        library.planOf(resolved);
+        const FaceLineScope lines(&out.lines);
+        slabFaceJoins(library.planOf(resolved));
     }
     Project built = project;
     built.plan = builtPlanOf(resolved.plan);
     {
         const SlotNameScope note(&out.kit);
-        kitBuildPlan(built, library.assetSource, library.materialSource);
+        const KitPieceScope pieces(&out.pieces);
+        modularKit(built, kitBuildPlan(built, library.assetSource, library.materialSource), KitKinds{true, true});
     }
     {
         const SlotNameScope note(&out.parts);
@@ -170,6 +175,7 @@ FloorsMade makeFloors(const FloorsRequest& request, std::stop_token stop)
         return out;
     }
 
+    const FaceLineScope lines(request.names->lines);
     const Library library(request.send.library);
     const ResolvedBuild resolved = resolveBuild(request.send.project, library.choices);
     Project built = request.send.project;
@@ -248,6 +254,7 @@ FloorsMade makeFloors(const FloorsRequest& request, std::stop_token stop)
     }
     out.scene = std::move(context.scene);
     out.openings = std::move(state.openingsGlass);
+    out.glass = std::move(state.glassFrame);
     return out;
 }
 

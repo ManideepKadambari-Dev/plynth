@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../FaceLines.h"
+#include "../KitPieces.h"
 #include "../SlotNames.h"
 #include "steps/ExportState.h"
 
@@ -19,11 +21,14 @@
 // the lights, the checks and every file of the send.
 namespace plynth::livefloors {
 
-// The slot names of the whole building in each of the plans a build and an export make of it (SlotNames.h).
+// The slot names of the whole building in each of the plans a build and an export make of it (SlotNames.h), and where the
+// patterns of its faces start (FaceLines.h), and the pieces of its kit (KitPieces.h).
 struct WholeNames {
     SlotNames build;
     SlotNames kit;
     SlotNames parts;
+    FaceLines lines;
+    KitPieces pieces;
 };
 
 // Works the slot names out from the whole project as it was sent.
@@ -40,6 +45,7 @@ struct FloorsMade {
     Status status;
     NativeScene scene;
     NativeOpeningsGlass openings;
+    std::optional<nativeexport::GlassFrame> glass; // where the one mesh of the glass stands, as a send keeps it
     std::set<std::string> problems; // what could not be built, each as its code and the object
     bool kit = false;               // the kit's pieces are in the scene
 };
