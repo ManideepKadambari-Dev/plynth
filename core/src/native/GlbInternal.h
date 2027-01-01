@@ -104,6 +104,9 @@ inline void decomposeMatrix(const NativeMatrix& m, std::array<double, 3>& t, std
     }
 }
 
+// What buildMeshGlb gives for a mesh and the size of its file, without putting the file's bytes together.
+GlbMeshFile planMeshGlb(const NativeMesh& mesh, std::uint64_t& size);
+
 // Base64 of bytes.
 inline std::string base64Encode(const unsigned char* data, std::size_t size)
 {

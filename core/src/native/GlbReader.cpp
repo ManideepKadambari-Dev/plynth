@@ -8,6 +8,7 @@
 #include "plynth/core/native/GlbWriter.h"
 
 #include <algorithm>
+#include <atomic>
 #include <nlohmann/json.hpp>
 
 #include <cstring>
@@ -18,7 +19,10 @@
 #include <iterator>
 #include <limits>
 #include <map>
+#include <memory>
 #include <set>
+#include <span>
+#include <type_traits>
 
 namespace plynth {
 
@@ -36,14 +40,16 @@ struct Bad {
     ErrorCode code = ErrorCode::BadFile;
 };
 
-// The parsed document with its buffers.
+// The parsed document with its buffers. A GLB's own buffer is a part of the file's bytes, never a copy of them.
 struct Doc {
     Json json;
-    std::vector<std::vector<std::byte>> buffers;
+    std::vector<std::span<const std::byte>> buffers;
+    std::vector<std::vector<std::byte>> owned; // the buffers that came from elsewhere
     fs::path base;
     fs::path imageFolder;
     std::map<int, fs::path> imageFiles;
     const std::map<std::string, std::string>* textureHashes = nullptr;
+    std::map<std::string, std::string> madeHashes; // the texture hashes worked out for this file
 };
 
 // Reads 4 bytes as a number.
@@ -55,7 +61,7 @@ std::uint32_t get32(const std::byte* p)
 }
 
 // The document of a GLB or a text glTF.
-void parseContainer(std::span<const std::byte> bytes, Doc& doc, std::vector<std::byte>& bin)
+void parseContainer(std::span<const std::byte> bytes, Doc& doc, std::span<const std::byte>& bin)
 {
     if (bytes.size() >= 12 && get32(bytes.data()) == 0x46546C67) {
         if (get32(bytes.data() + 4) != 2) throw Bad{"This GLB is not version 2.", ErrorCode::UnsupportedVersion};
@@ -72,7 +78,7 @@ void parseContainer(std::span<const std::byte> bytes, Doc& doc, std::vector<std:
                 doc.json = Json::parse(begin, begin + size, nullptr, false);
                 haveJson = true;
             } else if (type == 0x004E4942 && bin.empty()) {
-                bin.assign(bytes.begin() + static_cast<std::ptrdiff_t>(at), bytes.begin() + static_cast<std::ptrdiff_t>(at + size));
+                bin = bytes.subspan(static_cast<std::size_t>(at), size);
             }
             at += (static_cast<std::uint64_t>(size) + 3) & ~3ull;
         }
@@ -96,7 +102,7 @@ void parseContainer(std::span<const std::byte> bytes, Doc& doc, std::vector<std:
 }
 
 // Loads every buffer.
-void loadBuffers(Doc& doc, std::vector<std::byte>& bin)
+void loadBuffers(Doc& doc, std::span<const std::byte> bin)
 {
     if (!doc.json.contains("buffers")) return;
     std::size_t index = 0;
@@ -118,9 +124,13 @@ void loadBuffers(Doc& doc, std::vector<std::byte>& bin)
                 if (!raw.empty()) std::memcpy(data.data(), raw.data(), raw.size());
             }
         } else if (index == 0) {
-            data = std::move(bin);
+            doc.buffers.push_back(bin);
+            ++index;
+            continue;
         }
-        doc.buffers.push_back(std::move(data));
+        // Moving the list around later never moves the bytes a span points at.
+        doc.owned.push_back(std::move(data));
+        doc.buffers.push_back(doc.owned.back());
         ++index;
     }
 }
@@ -182,7 +192,7 @@ AccessorView accessorView(const Doc& doc, int index)
     const Json& view = doc.json["bufferViews"][static_cast<std::size_t>(viewIndex)];
     const std::size_t bufferIndex = view.value("buffer", std::size_t(0));
     if (bufferIndex >= doc.buffers.size()) throw Bad{"A buffer index is out of range."};
-    const std::vector<std::byte>& buffer = doc.buffers[bufferIndex];
+    const std::span<const std::byte> buffer = doc.buffers[bufferIndex];
     const std::size_t byteStride = view.value("byteStride", std::size_t(0));
     if (byteStride != 0) v.stride = byteStride;
     const std::size_t offset = view.value("byteOffset", std::size_t(0)) + a.value("byteOffset", std::size_t(0));
@@ -228,6 +238,14 @@ double readComponent(const std::byte* p, int type, bool normalized)
     }
 }
 
+// The bytes of an accessor whose values lie one after another as plain 4 byte numbers of a type, or null when they must be
+// turned one by one.
+const std::byte* packedBytes(const AccessorView& v, int componentType)
+{
+    if (!v.data || v.componentType != componentType || v.stride != 4 * static_cast<std::size_t>(v.components)) return nullptr;
+    return v.data;
+}
+
 // The values of an accessor as floats, count times components of them.
 std::vector<float> readFloats(const Doc& doc, int index, int expected)
 {
@@ -235,6 +253,10 @@ std::vector<float> readFloats(const Doc& doc, int index, int expected)
     if (v.components != expected) throw Bad{"An accessor has the wrong number of components."};
     std::vector<float> out(v.count * static_cast<std::size_t>(v.components), 0.0f);
     if (!v.data) return out;
+    if (const std::byte* packed = packedBytes(v, 5126)) {
+        if (!out.empty()) std::memcpy(out.data(), packed, out.size() * sizeof(float));
+        return out;
+    }
     const std::size_t size = componentBytes(v.componentType);
     for (std::size_t i = 0; i < v.count; ++i) {
         for (std::size_t c = 0; c < static_cast<std::size_t>(v.components); ++c) {
@@ -251,6 +273,10 @@ std::vector<std::uint32_t> readIndices(const Doc& doc, int index)
     const AccessorView v = accessorView(doc, index);
     std::vector<std::uint32_t> out(v.count, 0);
     if (!v.data) return out;
+    if (const std::byte* packed = v.components == 1 ? packedBytes(v, 5125) : nullptr) {
+        if (!out.empty()) std::memcpy(out.data(), packed, out.size() * sizeof(std::uint32_t));
+        return out;
+    }
     for (std::size_t i = 0; i < v.count; ++i) {
         out[i] = static_cast<std::uint32_t>(readComponent(v.data + i * v.stride, v.componentType, false));
     }
@@ -264,6 +290,40 @@ std::vector<Float3> fromGltf3(const std::vector<float>& data)
     out.reserve(data.size() / 3);
     for (std::size_t i = 0; i + 2 < data.size(); i += 3) out.push_back(Float3{data[i], -data[i + 2], data[i + 1]});
     return out;
+}
+
+// Adds the points of an accessor to a list, turned to Plynth's axes, and gives how many they were.
+std::size_t addPoints(const Doc& doc, int index, std::vector<Float3>& list)
+{
+    const AccessorView v = accessorView(doc, index);
+    const std::byte* packed = v.components == 3 ? packedBytes(v, 5126) : nullptr;
+    if (!packed) {
+        const std::vector<Float3> points = fromGltf3(readFloats(doc, index, 3));
+        list.insert(list.end(), points.begin(), points.end());
+        return points.size();
+    }
+    const std::size_t base = list.size();
+    list.resize(base + v.count);
+    for (std::size_t i = 0; i < v.count; ++i) {
+        float c[3];
+        std::memcpy(c, packed + i * sizeof c, sizeof c);
+        list[base + i] = Float3{c[0], -c[2], c[1]};
+    }
+    return v.count;
+}
+
+// Adds the values of an accessor of 2 or 4 floats to a list as they are, and gives how many they were.
+template <typename T>
+std::size_t addPlain(const Doc& doc, int index, std::vector<T>& list)
+{
+    static_assert(std::is_trivially_copyable_v<T> && sizeof(T) % sizeof(float) == 0);
+    constexpr std::size_t parts = sizeof(T) / sizeof(float);
+    const std::vector<float> values = readFloats(doc, index, static_cast<int>(parts));
+    const std::size_t count = values.size() / parts;
+    const std::size_t base = list.size();
+    list.resize(base + count);
+    if (count > 0) std::memcpy(static_cast<void*>(list.data() + base), values.data(), count * sizeof(T));
+    return count;
 }
 
 // A number array of fixed size from JSON, or false when it is not one.
@@ -380,10 +440,36 @@ struct MaterialRead {
     std::vector<std::string> slotOf;       // for each glTF material, its slot name
 };
 
+// Works out the hashes of the textures the materials name without one, each file once and side by side.
+void hashTextures(Doc& doc)
+{
+    std::map<std::string, fs::path> files;
+    for (const Json& m : doc.json["materials"]) {
+        const Json& x = extrasOf(m);
+        if (!x.contains("plynth_textures") || !x["plynth_textures"].is_array()) continue;
+        for (const Json& t : x["plynth_textures"]) {
+            if (!t.is_object() || !t.value("hash", std::string()).empty()) continue;
+            const fs::path file = glbi::resolvePlainPath(t.value("file", std::string()), doc.base);
+            if (file.empty()) continue;
+            const std::string name = file.lexically_normal().generic_string();
+            if (doc.textureHashes && doc.textureHashes->count(name) != 0) continue;
+            files.emplace(name, file);
+        }
+    }
+    std::vector<std::pair<std::string, fs::path>> list(files.begin(), files.end());
+    std::vector<std::string> hashes(list.size());
+    tbb::parallel_for(std::size_t(0), list.size(), [&](std::size_t i) {
+        const FileHash hash = sha256OfFile(list[i].second);
+        if (hash.status.ok() && hash.sha256.size() >= 16) hashes[i] = hash.sha256.substr(0, 16);
+    });
+    for (std::size_t i = 0; i < list.size(); ++i) doc.madeHashes[list[i].first] = hashes[i];
+}
+
 MaterialRead readMaterials(Doc& doc)
 {
     MaterialRead out;
     if (!doc.json.contains("materials") || !doc.json["materials"].is_array()) return out;
+    hashTextures(doc);
     std::set<std::string> keys;
     std::size_t number = 0;
     for (const Json& m : doc.json["materials"]) {
@@ -437,14 +523,10 @@ MaterialRead readMaterials(Doc& doc)
                 // A texture the build wrote without its hash (the native build does not hash its files) gets it here, since
                 // the export names, links and de-duplicates every texture by content hash.
                 if (lt.hash.empty() && !lt.file.empty()) {
-                    const auto known = doc.textureHashes ? doc.textureHashes->find(lt.file.lexically_normal().generic_string())
-                                                         : std::map<std::string, std::string>::const_iterator{};
-                    if (doc.textureHashes && known != doc.textureHashes->end()) {
-                        lt.hash = known->second;
-                    } else {
-                        const FileHash hash = sha256OfFile(lt.file);
-                        if (hash.status.ok() && hash.sha256.size() >= 16) lt.hash = hash.sha256.substr(0, 16);
-                    }
+                    const std::string name = lt.file.lexically_normal().generic_string();
+                    const auto known = doc.textureHashes ? doc.textureHashes->find(name) : std::map<std::string, std::string>::const_iterator{};
+                    if (doc.textureHashes && known != doc.textureHashes->end()) lt.hash = known->second;
+                    else lt.hash = doc.madeHashes[name];
                 }
                 if ((lt.width < 1 || lt.height < 1) && !lt.file.empty()) {
                     const glbi::ImageFacts facts = glbi::imageFactsOf(lt.file);
@@ -578,45 +660,38 @@ bool readMesh(const Doc& doc, const Json& gm, std::size_t number, const std::vec
             pointCount = accessorView(doc, key[0]).count;
         } else {
             base = mesh.positions.size();
-            const std::vector<Float3> pos = fromGltf3(readFloats(doc, key[0], 3));
-            pointCount = pos.size();
-            mesh.positions.insert(mesh.positions.end(), pos.begin(), pos.end());
+            pointCount = addPoints(doc, key[0], mesh.positions);
             if (key[1] >= 0) {
-                const std::vector<Float3> n = fromGltf3(readFloats(doc, key[1], 3));
-                if (n.size() != pos.size()) throw Bad{"The normals of " + mesh.name + " do not match its points."};
-                normals.insert(normals.end(), n.begin(), n.end());
+                if (addPoints(doc, key[1], normals) != pointCount) throw Bad{"The normals of " + mesh.name + " do not match its points."};
             } else {
                 allNormals = false;
-                normals.insert(normals.end(), pos.size(), Float3{});
+                normals.insert(normals.end(), pointCount, Float3{});
             }
             if (key[2] >= 0) {
                 const std::vector<float> t = readFloats(doc, key[2], 4);
-                if (t.size() / 4 != pos.size()) throw Bad{"The tangents of " + mesh.name + " do not match its points."};
+                if (t.size() / 4 != pointCount) throw Bad{"The tangents of " + mesh.name + " do not match its points."};
+                tangents.reserve(tangents.size() + pointCount);
                 for (std::size_t i = 0; i + 3 < t.size(); i += 4) tangents.push_back(Float4{t[i], -t[i + 2], t[i + 1], t[i + 3]});
             } else {
                 allTangents = false;
-                tangents.insert(tangents.end(), pos.size(), Float4{});
+                tangents.insert(tangents.end(), pointCount, Float4{});
             }
             for (std::size_t s = 0; s < 8; ++s) {
                 if (key[3 + s] < 0) continue;
-                const std::vector<float> t = readFloats(doc, key[3 + s], 2);
-                if (t.size() / 2 != pos.size()) throw Bad{"The UVs of " + mesh.name + " do not match its points."};
                 usedSet[s] = true;
                 uv[s].resize(base, Float2{});
-                for (std::size_t i = 0; i + 1 < t.size(); i += 2) uv[s].push_back(Float2{t[i], t[i + 1]});
+                if (addPlain(doc, key[3 + s], uv[s]) != pointCount) throw Bad{"The UVs of " + mesh.name + " do not match its points."};
             }
             for (std::size_t s = 0; s < 8; ++s) {
                 if (usedSet[s]) uv[s].resize(mesh.positions.size(), Float2{});
             }
             for (Layer& layer : layers) {
                 if (key[layer.key] < 0) {
-                    layer.values.insert(layer.values.end(), pos.size(), layer.clean);
+                    layer.values.insert(layer.values.end(), pointCount, layer.clean);
                     continue;
                 }
-                const std::vector<float> c = readFloats(doc, key[layer.key], 4);
-                if (c.size() / 4 != pos.size()) throw Bad{"The colours of " + mesh.name + " do not match its points."};
+                if (addPlain(doc, key[layer.key], layer.values) != pointCount) throw Bad{"The colours of " + mesh.name + " do not match its points."};
                 layer.used = true;
-                for (std::size_t i = 0; i + 3 < c.size(); i += 4) layer.values.push_back(Float4{c[i], c[i + 1], c[i + 2], c[i + 3]});
             }
             blocks[key] = base;
         }
@@ -627,8 +702,10 @@ bool readMesh(const Doc& doc, const Json& gm, std::size_t number, const std::vec
             indices.resize(pointCount);
             for (std::size_t i = 0; i < pointCount; ++i) indices[i] = static_cast<std::uint32_t>(i);
         }
-        indices = triangulate(indices, mode);
-        for (std::uint32_t& index : indices) index += static_cast<std::uint32_t>(base);
+        if (mode != 4 || indices.size() % 3 != 0) indices = triangulate(indices, mode);
+        if (base != 0) {
+            for (std::uint32_t& index : indices) index += static_cast<std::uint32_t>(base);
+        }
         NativeSubmesh sub;
         sub.firstIndex = static_cast<std::uint32_t>(mesh.indices.size());
         sub.indexCount = static_cast<std::uint32_t>(indices.size());
@@ -639,7 +716,8 @@ bool readMesh(const Doc& doc, const Json& gm, std::size_t number, const std::vec
             const int mi = prim["material"].get<int>();
             if (mi >= 0 && static_cast<std::size_t>(mi) < slotOf.size()) sub.slot = slotOf[static_cast<std::size_t>(mi)];
         }
-        mesh.indices.insert(mesh.indices.end(), indices.begin(), indices.end());
+        if (mesh.indices.empty()) mesh.indices = std::move(indices);
+        else mesh.indices.insert(mesh.indices.end(), indices.begin(), indices.end());
         if (sub.indexCount > 0) mesh.submeshes.push_back(std::move(sub));
     }
     if (mesh.positions.empty() || mesh.indices.empty()) throw Bad{"The mesh " + mesh.name + " has no triangles."};
@@ -748,7 +826,7 @@ void applyInstanceExtras(const Json& x, NativeInstance& inst)
     }
 }
 
-GlbRead readDoc(Doc& doc, std::vector<std::byte>& bin, const GlbReadOptions& options, const std::string& fallbackName)
+GlbRead readDoc(Doc& doc, std::span<const std::byte> bin, const GlbReadOptions& options, const std::string& fallbackName)
 {
     GlbRead result;
     try {
@@ -937,7 +1015,7 @@ GlbRead readBytes(std::span<const std::byte> bytes, const fs::path& base, const 
     doc.base = base;
     doc.imageFolder = options.imageFolder;
     doc.textureHashes = options.textureHashes;
-    std::vector<std::byte> bin;
+    std::span<const std::byte> bin;
     try {
         parseContainer(bytes, doc, bin);
     } catch (const Bad& bad) {
@@ -950,6 +1028,28 @@ GlbRead readBytes(std::span<const std::byte> bytes, const fs::path& base, const 
         return result;
     }
     return readDoc(doc, bin, options, name);
+}
+
+}
+
+namespace {
+
+// Reads a whole file into memory, a big one in pieces side by side. False when a piece could not be read.
+bool readWhole(const fs::path& file, std::byte* out, std::uint64_t size)
+{
+    constexpr std::uint64_t piece = 16ull * 1024 * 1024;
+    const std::uint64_t pieces = (size + piece - 1) / piece;
+    std::atomic<bool> good{true};
+    tbb::parallel_for(std::uint64_t(0), pieces, [&](std::uint64_t i) {
+        const std::uint64_t at = i * piece;
+        const std::uint64_t length = std::min(piece, size - at);
+        std::ifstream in(file, std::ios::binary);
+        if (!in || !in.seekg(static_cast<std::streamoff>(at)) ||
+            !in.read(reinterpret_cast<char*>(out + at), static_cast<std::streamsize>(length))) {
+            good = false;
+        }
+    });
+    return good;
 }
 
 }
@@ -974,14 +1074,14 @@ GlbRead readGlb(const fs::path& file, const GlbReadOptions& options)
     }
     in.seekg(0, std::ios::end);
     const std::streamsize size = in.tellg();
-    in.seekg(0, std::ios::beg);
-    std::vector<std::byte> bytes(size > 0 ? static_cast<std::size_t>(size) : 0);
-    if (!bytes.empty()) in.read(reinterpret_cast<char*>(bytes.data()), size);
-    if (!in && !bytes.empty()) {
+    const std::size_t length = size > 0 ? static_cast<std::size_t>(size) : 0;
+    // The bytes are not cleared first, which for a big building takes as long as reading it.
+    const std::unique_ptr<std::byte[]> bytes = std::make_unique_for_overwrite<std::byte[]>(length);
+    if (length > 0 && !readWhole(file, bytes.get(), length)) {
         result.status = fail(ErrorCode::CannotRead, "The file " + pathToUtf8(file) + " could not be read.");
         return result;
     }
-    return readBytes(bytes, file.parent_path(), options, pathToUtf8(file.stem()));
+    return readBytes({bytes.get(), length}, file.parent_path(), options, pathToUtf8(file.stem()));
 }
 
 }

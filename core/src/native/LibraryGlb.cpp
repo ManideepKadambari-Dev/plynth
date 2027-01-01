@@ -761,9 +761,9 @@ GlbMeshFile libraryMeshFile(const LibraryPaths& library, const NativeMesh& mesh)
     const fs::path file = library.root / pathFromUtf8(kLibraryGlbCacheFolder) / (mesh.hash + ".glb");
     std::error_code ec;
     if (fs::is_regular_file(file, ec)) {
-        std::string bytes;
-        GlbMeshFile planned = buildMeshGlb(mesh, &bytes);
-        if (planned.status.ok() && fs::file_size(file, ec) == bytes.size()) return planned;
+        std::uint64_t size = 0;
+        GlbMeshFile planned = glbi::planMeshGlb(mesh, size);
+        if (planned.status.ok() && fs::file_size(file, ec) == size) return planned;
     }
     return writeMeshGlb(mesh, file);
 }

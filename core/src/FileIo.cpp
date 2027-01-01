@@ -44,7 +44,7 @@ fs::path uniqueTempName(const fs::path& path)
 }
 
 // Writes the bytes to a new file and asks the system to put them on the disk before returning.
-bool writeAndFlush(const fs::path& file, const std::string& text)
+bool writeAndFlush(const fs::path& file, std::string_view text)
 {
 #ifdef _WIN32
     const HANDLE handle = CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -84,7 +84,7 @@ bool moveOver(const fs::path& tmp, const fs::path& target)
 }
 
 // Writes text to a new temporary file next to path, named so that no other writer can pick the same name.
-Status writeTemp(const fs::path& path, const std::string& text, fs::path& tmp)
+Status writeTemp(const fs::path& path, std::string_view text, fs::path& tmp)
 {
     const std::string name = pathToUtf8(path.filename());
     tmp = uniqueTempName(path);
@@ -109,7 +109,7 @@ Status renameOver(const fs::path& tmp, const fs::path& target)
 }
 
 // Writes text to a temporary file and renames it over the target.
-Status writeAtomic(const fs::path& path, const std::string& text)
+Status writeAtomic(const fs::path& path, std::string_view text)
 {
     fs::path tmp;
     if (Status s = writeTemp(path, text, tmp); !s.ok()) return s;
