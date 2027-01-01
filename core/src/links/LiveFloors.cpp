@@ -461,6 +461,7 @@ private:
         const SentPlace& place = sent_.part(was);
         LiveSwap s;
         s.mesh = place.mesh->asset;
+        s.wasSlots = place.mesh->slotNames;
         s.from = place.at;
         s.to = samePlace(was.instance->transform, now.instance->transform) ? place.at : transformOf(now.instance->transform);
         s.keys = looks_.named(now.keys);
@@ -601,10 +602,7 @@ private:
         if (!swapped.mesh) throw Waits{std::string(kWaitsSent)};
         NativeMesh& mesh = *swapped.mesh;
         mesh.translucent = true;
-        if (mesh.indices.empty()) {
-            out.parts.push_back({place->mesh->asset, place->at, std::nullopt});
-            return;
-        }
+        if (mesh.indices.empty()) throw Waits{std::string(kWaitsNew)};
         // A slot of a floor that was not made keeps what it shows.
         std::map<std::string, std::string> keyOf;
         if (now) {
@@ -615,6 +613,7 @@ private:
         for (const NativeSubmesh& sub : mesh.submeshes) shown.push_back(keyOf.count(sub.slot) ? keyOf[sub.slot] : std::string());
         LiveSwap s;
         s.mesh = place->mesh->asset;
+        s.wasSlots = place->mesh->slotNames;
         s.from = place->at;
         s.to = place->at;
         s.keys = looks_.named(shown);
@@ -722,6 +721,8 @@ void join(LiveChange& change, const LiveChange& floors)
     change.parts.insert(change.parts.end(), floors.parts.begin(), floors.parts.end());
     change.copies.insert(change.copies.end(), floors.copies.begin(), floors.copies.end());
     change.floors = floors.floors;
+    change.floors.moved = static_cast<int>(floors.parts.size());
+    change.floors.copied = static_cast<int>(floors.copies.size());
 }
 
 }

@@ -52,7 +52,8 @@ def remember(ctx, old):
             "weathering": ctx.doc.get("weathering") is not None,
             "shape_wear": bool((ctx.job.get("looks") or {}).get("shape_wear")),
             "glowing": sorted(accent_glow.glow_by_material(accent_glow.glow_entries(ctx))),
-            "textures": textures, "instances": shown, "meshes": meshes}
+            "textures": textures, "instances": shown, "meshes": meshes,
+            "plain": dict((entry["key"], kept.path_of(ctx.instances, entry["key"])) for entry in ctx.doc["materials"])}
 
 
 # Returns the pictures of a material as (channel, name), the name saying what the picture shows and as what. The name is
@@ -135,9 +136,10 @@ class Paints:
             else:
                 usable.append(paint)
         self.message = dict(message, paint=usable)
+        self.base = base
         if not usable:
             return
-        self.ctx = context_of(self.known, base)
+        self.context()
         if self.ctx.parents["master"] is None:
             self.message["paint"] = []
             self.left = "Plynth's material is not in this Unreal project, so paint shows after the next build and sync."
@@ -148,6 +150,29 @@ class Paints:
         stays = self.own_slots(set(paint["slot"] for paint in usable))
         if stays:
             self.message["kept_slots"] = stays
+
+    # Returns what making an instance asks a send for.
+    def context(self):
+        if self.ctx is None:
+            self.ctx = context_of(self.known, self.base)
+        return self.ctx
+
+    # Makes the materials of new slots a message names, as a full send makes them. Returns why one has to wait, or an
+    # empty text.
+    def make_looks(self, entries, specs, keys):
+        named = set(key for item in specs for key in item["values"].get("materials") or [] if key)
+        for look in entries:
+            why = problem(look, self.known)
+            if not why and self.context().parents["master"] is None:
+                why = "Plynth's material is not in this Unreal project, so paint shows after the next build and sync."
+            if why:
+                return why
+            kit = looks.variant_key(look["slot"], looks.KIT)
+            if look["slot"] in named or look["slot"] in keys:
+                self.made[look["slot"]] = self.build(look, False)
+            if kit in named:
+                self.made[kit] = self.build(look, True)
+        return ""
 
     # Returns the slots of the building's meshes that got the user's own material since the send, as mesh path to slot
     # numbers.
@@ -202,7 +227,8 @@ class Paints:
         if not key:
             return None
         if key not in self.made:
-            path = ((self.known or {}).get("instances") or {}).get(key)
+            known = self.known or {}
+            path = (known.get("instances") or {}).get(key) or (known.get("plain") or {}).get(key)
             self.made[key] = ue.load(path) if path else None
         return self.made[key]
 

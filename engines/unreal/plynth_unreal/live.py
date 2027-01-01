@@ -5,9 +5,10 @@ import time
 
 import unreal
 
-from . import assembly, component_state, components, live_paint, ue
+from . import assembly, component_state, components, live_meshes, live_paint, ue
 from . import blueprint_plan as bp
 from .context import value_hash
+from .live_meshes import NeedsBuild
 
 FORMAT = "plynth-live"
 FORMAT_VERSION = 1
@@ -22,11 +23,6 @@ _bases = {}
 _current = {}
 # How many of a building's newest live changes are kept on disk.
 KEPT_CHANGES = 50
-
-
-# A live change that only a full build and send can show.
-class NeedsBuild(Exception):
-    pass
 
 
 # Returns the file that keeps what the last full send planned for a building.
@@ -211,7 +207,24 @@ def patched(base, message):
 
 # Returns the components the Blueprint should hold for a message: the base with its moved parts and its paint on top.
 def wanted_of(base, message):
-    return live_paint.painted(patched(base["components"], message), message, base.get("paint"))
+    return planned(base, message)[0]
+
+
+# Returns (components, new meshes) of a message: the base with its moved parts, its changed meshes and its paint on top.
+def planned(base, message):
+    specs, known, message, new = live_meshes.changed(patched(base["components"], message), message, base.get("paint"),
+                                                     base["components"])
+    return live_paint.painted(specs, message, known), new
+
+
+# Returns a message without its changed meshes. Parts of the building the message moves or takes out with them stay too.
+def without_floors(message):
+    out = dict(message)
+    shell = out.pop("floors")
+    for key, count in (("parts", shell.get("moved") or 0), ("added", shell.get("copied") or 0)):
+        found = list(out.get(key) or [])
+        out[key] = found[:len(found) - count]
+    return out
 
 
 # Adds one more copy of a part to its component. A single part becomes an instanced one, as a full send makes it.
@@ -304,7 +317,21 @@ def apply(message):
     now = held(content_path, base, ue.get_tag(blueprint, TAG_PLAN))
     paints = live_paint.Paints(message, base)
     message = paints.message
-    wanted = wanted_of(base, message)
+    try:
+        wanted, new = planned(base, message)
+        if new or (message.get("floors") or {}).get("looks"):
+            why = paints.make_looks(message["floors"].get("looks") or [], wanted,
+                                    set(key for mesh in new.values() for key in mesh["keys"]))
+            if why:
+                raise NeedsBuild(why)
+            live_meshes.build(message, new, paints)
+    except NeedsBuild as error:
+        if not message.get("floors"):
+            raise
+        # The rest of the change still shows.
+        paints.left = paints.left or str(error)
+        message = without_floors(message)
+        wanted = wanted_of(base, message)
     paints.make(wanted)
     added, changed, removed = difference(now, wanted)
     if not (added or changed or removed):

@@ -76,6 +76,7 @@ struct LiveSwap {
     AssemblyTransform to;
     std::string made; // the new asset; empty keeps the mesh
     std::vector<std::string> keys;
+    std::vector<std::string> wasSlots; // the slot names of the sent mesh
 };
 
 // One more part of the building that shows a new mesh, drawn like a part that was sent.
@@ -108,8 +109,10 @@ struct LiveFloors {
     std::vector<LiveAdded> added;
     std::vector<LiveLeaf> leaves;
     std::vector<LivePaint> looks; // the materials of new slots, each known from an earlier send
+    int moved = 0;  // how many of the change's last parts belong to these floors
+    int copied = 0; // and how many of its last copies
 
-    bool empty() const { return swaps.empty() && added.empty() && leaves.empty(); }
+    bool empty() const { return swaps.empty() && added.empty() && leaves.empty() && moved == 0 && copied == 0; }
 };
 
 // What differs between the plan and the last full send.

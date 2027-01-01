@@ -462,13 +462,15 @@ Json floorsJson(const LiveFloors& floors)
 {
     Json json = Json::object();
     json["bundle"] = pathToUtf8(floors.bundle);
+    json["moved"] = floors.moved;
+    json["copied"] = floors.copied;
     json["meshes"] = Json::array();
     for (const LiveMesh& m : floors.meshes) {
         json["meshes"].push_back({{"asset", m.asset}, {"hash", m.hash}, {"slot_names", m.slotNames}, {"translucent", m.translucent}, {"panes", m.panes}});
     }
     json["swaps"] = Json::array();
     for (const LiveSwap& s : floors.swaps) {
-        json["swaps"].push_back({{"mesh", s.mesh}, {"from", transformJson(s.from)}, {"to", transformJson(s.to)}, {"new", s.made}, {"keys", s.keys}});
+        json["swaps"].push_back({{"mesh", s.mesh}, {"from", transformJson(s.from)}, {"to", transformJson(s.to)}, {"new", s.made}, {"keys", s.keys}, {"was_slots", s.wasSlots}});
     }
     json["added"] = Json::array();
     for (const LiveAdded& a : floors.added) {
