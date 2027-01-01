@@ -357,7 +357,7 @@ class LinkBundleTests(unittest.TestCase):
         self.assertNotIn("lods", entries)
         self.assertFalse(entries["lod_reduction"].applies(self.ctx))
 
-    def test_a_mesh_the_plugin_found_unchanged_is_not_set_up_again(self):
+    def test_a_mesh_the_plugin_found_unchanged_still_gets_the_jobs_nanite_and_collision(self):
         self.write(bundle([mesh_entry("m1", "SM_House"), mesh_entry("m2", "SM_Chair")]))
         FakeLibrary.states = {"m2": "cached"}
         self.bundle_job()
@@ -374,8 +374,7 @@ class LinkBundleTests(unittest.TestCase):
             meshes.claim_built(self.ctx, ["SM_House", "SM_Chair"], set(), True, [0, 0])
         finally:
             meshes.finish = original
-        self.assertEqual(finished, [MESHES + "/SM_House"])
-        self.assertIn(MESHES + "/SM_Chair", self.ctx.nanite_wanted)
+        self.assertEqual(finished, [MESHES + "/SM_House", MESHES + "/SM_Chair"])
         self.assertEqual(self.ctx.mesh_assets["SM_Chair"], MESHES + "/SM_Chair")
 
     def test_plugin_built_library_items_are_sent_to_the_plugin(self):

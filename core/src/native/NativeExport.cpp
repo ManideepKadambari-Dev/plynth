@@ -777,6 +777,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         state.built = &*builtProject;
     }
     state.facts.write = request.settings.write;
+    state.bundleSettings.nanite = request.settings.shaping.nanite;
     const bool reusing = request.settings.write && request.reuse;
     const FileMarks picturesBefore = reusing ? fileMarks(exportDir / "Textures") : FileMarks{};
 

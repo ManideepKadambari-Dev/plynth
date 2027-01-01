@@ -169,6 +169,22 @@ TEST_CASE("a native link export writes the bundle, the assembly and the mesh fil
     CHECK(bundle.at("meshes").size() == meshFiles);
 }
 
+TEST_CASE("the link bundle says whether the quality target uses Nanite", "[core][native][export]") {
+    for (const bool nanite : {true, false}) {
+        INFO(nanite);
+        Fixture f("nexport-nanite");
+        ExportRequest r = f.request();
+        r.settings.profile = ExportProfile::Unreal;
+        r.settings.force = true;
+        r.settings.shaping.nanite = nanite;
+        r.outputFolder = buildFolder(f.dir.path()) / "links" / "unreal" / "out";
+        const ExportReport report = runExport(r);
+        requireOk(report.status);
+        std::ifstream bundleFile(report.linkBundleFile, std::ios::binary);
+        CHECK(nlohmann::json::parse(bundleFile).at("settings").at("nanite") == nanite);
+    }
+}
+
 TEST_CASE("a native link export boxes a door leaf that has no collision of its own", "[core][native][export]") {
     Fixture f("nexport-leaf");
     NativeMesh& leaf = f.scene.meshes[f.scene.instances[2].mesh];

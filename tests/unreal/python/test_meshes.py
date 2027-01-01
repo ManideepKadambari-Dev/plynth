@@ -231,6 +231,30 @@ class MeshTests(unittest.TestCase):
             mesh_settings.set_simple_as_complex(self.mesh("SM_House_f1"))
             self.assertEqual(collision.run(ctx)[0], "fail")
 
+    def test_an_unchanged_mesh_follows_a_change_of_the_collision_kind(self):
+        ctx = self.context([self.entry("House.fbx", [("SM_House_f1", False)])])
+        meshes.run(ctx)
+        self.assertTrue(mesh_settings.simple_as_complex(self.mesh("SM_House_f1")))
+        for kind, simple in (("detailed", False), ("simple", True)):
+            again = self.context([self.entry("House.fbx", [("SM_House_f1", False)])])
+            again.quality = {"target": "pc_high", "nanite": True, "lod_count": 3, "collision": kind, "extras": []}
+            with mock.patch.object(link_bundle, "bundle_job", lambda job: True):
+                meshes.run(again)
+            self.assertEqual(self.imports[-1], [])
+            self.assertEqual(mesh_settings.simple_as_complex(self.mesh("SM_House_f1")), simple)
+
+    def test_an_unchanged_mesh_follows_a_change_of_the_nanite_switch(self):
+        ctx = self.context([self.entry("House.fbx", [("SM_House_f1", False)])])
+        meshes.run(ctx)
+        self.assertTrue(mesh_settings.nanite_enabled(self.mesh("SM_House_f1")))
+        for wanted in (False, True):
+            again = self.context([self.entry("House.fbx", [("SM_House_f1", False)])])
+            again.quality = {"target": "mobile", "nanite": wanted, "lod_count": 3, "collision": "simple", "extras": []}
+            with mock.patch.object(link_bundle, "bundle_job", lambda job: True):
+                meshes.run(again)
+            self.assertEqual(self.imports[-1], [])
+            self.assertEqual(mesh_settings.nanite_enabled(self.mesh("SM_House_f1")), wanted)
+
     def test_a_job_without_quality_keeps_the_full_targets_switches(self):
         ctx = self.context([self.entry("House.fbx", [("SM_House_f1", False)])])
         self.assertEqual(ctx.quality["target"], "full")
