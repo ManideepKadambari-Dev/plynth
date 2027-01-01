@@ -238,8 +238,8 @@ TEST_CASE("a mesh placed inside and outside stays shared and whole where one pla
 
 TEST_CASE("a library asset is kept whole or dropped whole", "[core][native][shellonly]") {
     NativeScene scene = house();
-    scene.instances[9].library = true;
-    scene.instances[11].library = true;
+    scene.instances[9].library = NativeLibrarySource{"window", "", ""};
+    scene.instances[11].library = NativeLibrarySource{"door", "", ""};
     const long long pane = meshTriangles(scene.meshes[scene.instances[9].mesh]);
     nativeshell::keepShell(scene, true, std::nullopt);
     REQUIRE(named(scene, "f1_o1") != nullptr);
@@ -280,7 +280,9 @@ TEST_CASE("nothing behind a curtain wall stays in a shell", "[core][native][shel
         INFO(link);
         NativeScene scene = glassHouse();
         // The detailed door of a library stands in the inside wall.
-        for (NativeInstance& inst : scene.instances) inst.library = inst.library || inst.object == "f1_o2";
+        for (NativeInstance& inst : scene.instances) {
+            if (inst.object == "f1_o2") inst.library = NativeLibrarySource{"door", "", ""};
+        }
         const nativeshell::ShellMade made = nativeshell::keepShell(scene, link, std::nullopt);
         for (const char* gone : {"f1_i1", "f1_inner", "f1_o2", "f1_r1"}) {
             INFO(gone);
@@ -307,11 +309,55 @@ TEST_CASE("nothing behind a curtain wall stays in a shell", "[core][native][shel
     }
 }
 
+TEST_CASE("an inside door does not show through the gaps of an outside door", "[core][native][shellonly]") {
+    // With leaves the front has a glazed double door, without them an open passage.
+    for (const bool withLeaves : {true, false}) {
+        INFO(withLeaves);
+        NativeScene scene = house();
+        scene.instances.erase(scene.instances.begin() + 5, scene.instances.begin() + 12);
+        addBox(scene, {-0.2, -0.2, -0.2}, {1, 0, 2.7}, "Wall", "walls", "front1");
+        addBox(scene, {3, -0.2, -0.2}, {4.2, 0, 2.7}, "Wall", "walls", "front2");
+        addBox(scene, {1, -0.2, 2.1}, {3, 0, 2.7}, "Wall", "walls", "front3");
+        addBox(scene, {1, -0.2, -0.2}, {3, 0, 0}, "Wall", "walls", "front4");
+        // Two leaves with 1 cm round each and between them.
+        for (const double x : {1.01, 2.01}) {
+            if (!withLeaves) break;
+            const double end = x + 0.98;
+            addBox(scene, {x, -0.12, 0.01}, {x + 0.1, -0.08, 2.09}, "Door", "door", "o1");
+            addBox(scene, {end - 0.1, -0.12, 0.01}, {end, -0.08, 2.09}, "Door", "door", "o1");
+            addBox(scene, {x + 0.1, -0.12, 0.01}, {end - 0.1, -0.08, 0.2}, "Door", "door", "o1");
+            addBox(scene, {x + 0.1, -0.12, 1.99}, {end - 0.1, -0.08, 2.09}, "Door", "door", "o1");
+            addBox(scene, {x + 0.1, -0.105, 0.2}, {end - 0.1, -0.095, 1.99}, "Glass", "door", "o1");
+        }
+        // The inside door stands so that a ray straight out of it passes between the two leaves.
+        addBox(scene, {0, 1.5, 0}, {1.6467, 1.6, 2.7}, "Inner", "walls", "inner1");
+        addBox(scene, {2.6467, 1.5, 0}, {4, 1.6, 2.7}, "Inner", "walls", "inner2");
+        addBox(scene, {1.6467, 1.5, 2}, {2.6467, 1.6, 2.7}, "Inner", "walls", "inner3");
+        addBox(scene, {1.6467, 1.5, 0}, {2.6467, 1.6, 2}, "Door", "door", "o2");
+        scene.instances.back().library = NativeLibrarySource{"door", "", ""};
+        const nativeshell::ShellMade made = nativeshell::keepShell(scene, true, std::nullopt);
+        if (!withLeaves) {
+            CHECK(named(scene, "f1_o2") != nullptr);
+            continue;
+        }
+        for (const char* gone : {"f1_o2", "f1_inner1", "f1_inner2", "f1_inner3", "f1_r1"}) {
+            INFO(gone);
+            CHECK(named(scene, gone) == nullptr);
+        }
+        CHECK(std::count_if(scene.instances.begin(), scene.instances.end(), [](const NativeInstance& i) { return i.id == "o1"; }) == 10);
+        CHECK(facesAt(scene.meshes[named(scene, "f1_o1")->mesh], 1, -0.12f));
+        CHECK(made.backPlanes == 1);
+        CHECK(named(scene, "Sample_f1_Window_Backs") != nullptr);
+    }
+}
+
 TEST_CASE("an all glass library panel gets a back plane in a link too", "[core][native][shellonly]") {
     NativeScene scene = glassHouse(false);
     addBox(scene, {0.05, -0.06, 0.05}, {1.95, -0.048, 2.6}, "Glass", "curtain_wall", "cw");
     addBox(scene, {2.05, -0.06, 0.05}, {3.95, -0.048, 2.6}, "Glass", "curtain_wall", "cw");
-    for (NativeInstance& inst : scene.instances) inst.library = inst.object == "f1_cw";
+    for (NativeInstance& inst : scene.instances) {
+        if (inst.object == "f1_cw") inst.library = NativeLibrarySource{"panel", "", ""};
+    }
     const nativeshell::ShellMade made = nativeshell::keepShell(scene, true, std::nullopt);
     CHECK(made.backPlanes == 1);
     CHECK(named(scene, "f1_cw") != nullptr);

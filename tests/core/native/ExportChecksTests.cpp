@@ -21,6 +21,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -150,6 +151,24 @@ TEST_CASE("the scene checks name overlapping furniture, flat collision and slots
     scene.materials[0].surface = "Floor";
     scene.materials[0].library = "oak_planks";
     CHECK(resultOf(runNativeQualityChecks(scene), "materials").status == QualityStatus::Pass);
+}
+
+TEST_CASE("the walls of a shell may reach less far than the plan but never past it", "[core][native][checks][shellonly]")
+{
+    NativeScene scene;
+    addProp(scene, "w1", 2.0f, 0.0); // 2 by 1 by 0.5 m
+    scene.instances[0].kind = "walls";
+    NativeCheckParams params;
+    params.wallsMin = std::array<double, 3>{0.0, 0.0, 0.0};
+    params.wallsMax = std::array<double, 3>{4.0, 1.0, 0.5};
+    const auto scale = [&] { return resultOf(runNativeQualityChecks(scene, params), "scale").status; };
+    CHECK(scale() == QualityStatus::Fail);
+    params.wallsLeftOut = true;
+    CHECK(scale() == QualityStatus::Pass);
+    params.wallsMax = std::array<double, 3>{1.0, 1.0, 0.5};
+    CHECK(scale() == QualityStatus::Fail);
+    params.wallsLeftOut = false;
+    CHECK(scale() == QualityStatus::Fail);
 }
 
 TEST_CASE("the groups check of a plain export finds an object no file takes and a file with no object", "[core][native][checks]")
