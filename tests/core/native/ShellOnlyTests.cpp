@@ -62,6 +62,7 @@ void addLight(NativeScene& scene, const std::string& name, const std::string& ro
     lamp.name = name;
     lamp.kind = AssemblyComponentKind::Light;
     lamp.light = AssemblyLightKind::Point;
+    lamp.group = "props";
     lamp.intensityLm = 800.0;
     lamp.tags = {"Plynth.Light", room};
     scene.others.push_back(lamp);
