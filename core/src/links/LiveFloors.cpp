@@ -601,7 +601,23 @@ private:
         nativeglass::GlassSwap swapped = nativeglass::swapGlass(whole, was, now);
         if (!swapped.changed) return;
         if (!swapped.mesh) throw Waits{std::string(kWaitsSent)};
-        NativeMesh& mesh = *swapped.mesh;
+        // Only the panes of the changed slots go over when they can, since the whole glass takes the editor seconds to make.
+        const bool few = !swapped.slots.empty();
+        LiveSwap s;
+        s.mesh = place->mesh->asset;
+        s.wasSlots = place->mesh->slotNames;
+        s.from = place->at;
+        s.to = place->at;
+        if (few) {
+            for (const std::string& slot : swapped.slots) {
+                if (std::find(s.wasSlots.begin(), s.wasSlots.end(), slot) != s.wasSlots.end()) s.hidden.push_back(slot);
+            }
+            if (!swapped.part) {
+                out.floors.swaps.push_back(std::move(s));
+                return;
+            }
+        }
+        NativeMesh& mesh = few ? *swapped.part : *swapped.mesh;
         mesh.translucent = true;
         if (mesh.indices.empty()) throw Waits{std::string(kWaitsNew)};
         // A slot of a floor that was not made keeps what it shows.
@@ -612,11 +628,6 @@ private:
         }
         std::vector<std::string> shown;
         for (const NativeSubmesh& sub : mesh.submeshes) shown.push_back(keyOf.count(sub.slot) ? keyOf[sub.slot] : std::string());
-        LiveSwap s;
-        s.mesh = place->mesh->asset;
-        s.wasSlots = place->mesh->slotNames;
-        s.from = place->at;
-        s.to = place->at;
         s.keys = looks_.named(shown);
         s.made = meshes_.add(mesh, place->mesh->asset, s.keys, true);
         out.floors.swaps.push_back(std::move(s));

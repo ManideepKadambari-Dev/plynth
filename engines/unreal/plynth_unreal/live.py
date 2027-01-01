@@ -325,6 +325,8 @@ def apply(message):
             if why:
                 raise NeedsBuild(why)
             live_meshes.build(message, new, paints)
+        if live_meshes.hides(wanted):
+            paints.made[live_meshes.HIDDEN] = live_meshes.hidden_material(paints.known)
     except NeedsBuild as error:
         if not message.get("floors"):
             raise

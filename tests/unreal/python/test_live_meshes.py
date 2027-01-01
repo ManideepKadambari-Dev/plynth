@@ -115,6 +115,33 @@ class ChangedTest(unittest.TestCase):
         self.assertNotIn("materials", out["Glass"]["values"])
         self.assertTrue(openings_near.GLASS_MESH.search(name))
 
+    # A changed window hides its slot of the glass, near and far, and shows its new panes as a small part beside it.
+    def test_small_glass(self):
+        name = "SM_House_Live_12345678_Glass"
+        self.base["paint"]["meshes"][GLASS] = ["Clear", "Clear"]
+        self.sent = copy.deepcopy(self.base)
+        swap = {"mesh": "SM_House_Glass", "from": at(0.0), "to": at(0.0), "new": name, "keys": [""],
+                "was_slots": ["Glass_o1", "Glass_o2"], "hide": ["Glass_o2"]}
+        mesh = {"asset": name, "hash": "h", "slot_names": ["Glass_o2"], "translucent": True, "panes": True}
+        out, new = self.plan(floors(meshes=[mesh], swaps=[swap]))
+        path = CONTENT + "/Meshes/" + name
+        self.assertEqual([GLASS, GLASS], [out["Glass"]["values"]["mesh"], out["Glass_Far"]["values"]["mesh"]])
+        self.assertEqual(["", live_meshes.HIDDEN], out["Glass"]["values"]["materials"])
+        self.assertEqual(["Clear@far", live_meshes.HIDDEN], out["Glass_Far"]["values"]["materials"])
+        self.assertEqual(path, out["Glass_" + name]["values"]["mesh"])
+        self.assertEqual(path, out["Glass_Far_" + name]["values"]["mesh"])
+        self.assertEqual(["Clear"], new[path]["keys"])
+        self.assertTrue(live_meshes.hides(list(out.values())))
+
+    # A window that is gone only hides its slot.
+    def test_hidden_glass(self):
+        swap = {"mesh": "SM_House_Glass", "from": at(0.0), "to": at(0.0), "new": "", "keys": [], "was_slots": ["Glass_o1"],
+                "hide": ["Glass_o1"]}
+        out, new = self.plan(floors(swaps=[swap]))
+        self.assertEqual({}, new)
+        self.assertEqual([live_meshes.HIDDEN], out["Glass"]["values"]["materials"])
+        self.assertEqual(len(self.base["components"]), len(out))
+
     # A window moves, goes, or comes as one like another.
     def test_leaves(self):
         leaf = {"name": "Window_o1", "like": "", "from": at(1.0), "to": at(2.0), "new": "", "glass_only": False, "keys": []}

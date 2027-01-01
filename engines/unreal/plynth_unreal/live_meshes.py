@@ -1,5 +1,7 @@
 import json
 
+import unreal
+
 from . import assembly, components, link_bundle, looks, mesh_settings, openings_near, ue, user_slots
 from . import blueprint_plan as bp
 
@@ -11,6 +13,14 @@ from . import blueprint_plan as bp
 TAG_DONE = "PlynthLiveMesh"
 # Where the plugin builds the meshes, inside the building's content folder.
 MESHES = "/Meshes/"
+
+
+# The key of the material that hides a slot of the sent glass while its new panes show as a mesh of their own.
+HIDDEN = "PlynthHidden"
+HIDDEN_NAME = "M_Plynth_Hidden_Live"
+# The new meshes that still have to be saved.
+_unsaved = []
+_saving = []
 
 
 # A live change that only a full build and send can show.
@@ -60,6 +70,9 @@ class Change:
     def run(self, floors):
         for swap in floors.get("swaps") or []:
             for index in self.at_place(self.specs, swap["mesh"], assembly.unreal_transform(swap["from"])):
+                if swap.get("hide"):
+                    self.beside(index, swap)
+                    continue
                 item = self.own(index)
                 self.show(item, swap)
                 item["values"]["transform"] = assembly.unreal_transform(swap["to"])
@@ -106,6 +119,29 @@ class Change:
         self.by_name[name] = len(self.specs)
         self.copied.add(len(self.specs))
         self.specs.append(item)
+
+    # Hides some slots of a part and shows their new panes as a small part beside it, so the big mesh stays as it is.
+    def beside(self, index, swap):
+        like = self.specs[index]
+        if swap.get("new"):
+            name = bp.component_name("%s_%s" % (like["name"], swap["new"]))
+            self.add(like, name, swap)
+        self.hide(self.own(index), swap["hide"], swap["was_slots"])
+
+    # Puts the hidden material on some slots of a part.
+    def hide(self, item, slots, was):
+        values = item["values"]
+        named = list(values.get("materials") or [])
+        names = list(values.get("slots") or []) if named else []
+        for slot in slots:
+            index = was.index(slot)
+            if names:
+                if slot not in names:
+                    raise NeedsBuild("The glass of the changed part shows after the next build and sync.")
+                index = names.index(slot)
+            named += [""] * (index + 1 - len(named))
+            named[index] = HIDDEN
+        looks.set_materials(values, named, names)
 
     # Changes the still version of a door leaf or window sash, which is what the editor shows.
     def leaf(self, change, gone):
@@ -245,7 +281,72 @@ def build(message, new, paints):
         asset = ue.load(path) if states.get(entry["id"], "failed") != "failed" else None
         if asset is None:
             raise NeedsBuild("Unreal could not make a mesh of the change, so it shows after the next build and sync.")
-        finish(asset, mesh, entry, known, paints)
+        finish(path, asset, mesh, entry, known, paints)
+
+
+# True when a component hides a slot.
+def hides(specs):
+    return any(HIDDEN in (item["values"].get("materials") or []) for item in specs)
+
+
+# Returns the material that draws nothing. It stands in the building's own folder, and the next full send deletes it.
+def hidden_material(known):
+    folder = known["content_path"] + "/Materials"
+    path = folder + "/" + HIDDEN_NAME
+    found = ue.load(path)
+    if found is not None and ue.get_tag(found, TAG_DONE) == HIDDEN:
+        return found
+    if found is None:
+        ue.make_folder(folder)
+        found = unreal.AssetToolsHelpers.get_asset_tools().create_asset(HIDDEN_NAME, folder, unreal.Material,
+                                                                         unreal.MaterialFactoryNew())
+    masked, mask = ue.enum_value("BlendMode", "BLEND_MASKED"), ue.enum_value("MaterialProperty", "MP_OPACITY_MASK")
+    if found is None or masked is None or mask is None:
+        raise NeedsBuild("Unreal could not hide the old glass, so the change shows after the next build and sync.")
+    library = unreal.MaterialEditingLibrary
+    library.delete_all_material_expressions(found)
+    found.set_editor_property("blend_mode", masked)
+    nothing = library.create_material_expression(found, unreal.MaterialExpressionConstant, -200, 0)
+    nothing.set_editor_property("r", 0.0)
+    if not library.connect_material_property(nothing, "", mask):
+        raise NeedsBuild("Unreal could not hide the old glass, so the change shows after the next build and sync.")
+    library.recompile_material(found)
+    ue.set_tag(found, ue.TAG_BUILDING, known["building"])
+    ue.set_tag(found, TAG_DONE, HIDDEN)
+    save_soon(path)
+    return found
+
+
+# Saves an asset once the change is on screen, one for each frame, so a Blueprint the user saves never points at one that
+# is not on disk and nobody waits for the saving.
+def save_soon(path):
+    start = getattr(unreal, "register_slate_post_tick_callback", None)
+    if start is None:
+        save_now(path)
+        return
+    if path not in _unsaved:
+        _unsaved.append(path)
+    if not _saving:
+        _saving.append(start(save_next))
+
+
+# Saves the next asset that waits, and stops when none is left.
+def save_next(_seconds):
+    if _unsaved:
+        path = _unsaved.pop(0)
+        try:
+            save_now(path)
+        except Exception as error:
+            ue.warn("could not save %s: %s" % (path, error))
+    if not _unsaved and _saving:
+        unreal.unregister_slate_post_tick_callback(_saving.pop())
+
+
+# Saves an asset that is still there.
+def save_now(path):
+    asset = ue.load(path)
+    if asset is not None:
+        ue.assets().save_loaded_asset(asset, False)
 
 
 # True when an earlier live change made this mesh. Its name says its shape and its materials.
@@ -256,7 +357,7 @@ def done(path, mesh):
 
 # Gives one new mesh its materials and settings, and saves it, so a Blueprint the user saves never points at a mesh that is
 # not on disk.
-def finish(asset, mesh, entry, known, paints):
+def finish(path, asset, mesh, entry, known, paints):
     old = ue.load(mesh["from"])
     if old is None:
         raise NeedsBuild("A mesh of the last send is gone from the project.")
@@ -286,4 +387,4 @@ def finish(asset, mesh, entry, known, paints):
         ue.set_tag(asset, openings_near.LEAF_MARKS_TAG, "1" if link_bundle.has_pane_marks(entry) else "0")
     ue.set_tag(asset, ue.TAG_BUILDING, known["building"])
     ue.set_tag(asset, TAG_DONE, mesh["asset"])
-    ue.assets().save_loaded_asset(asset, False)
+    save_soon(path)

@@ -375,6 +375,23 @@ void dropLoosePoints(NativeMesh& mesh)
     for (auto& set : mesh.uvs) pick(set);
 }
 
+// A mesh with the given slots of another one only, or nothing when it has none of them.
+std::optional<NativeMesh> onlySlots(const NativeMesh& mesh, const std::set<std::string>& slots)
+{
+    NativeMesh out = mesh;
+    out.submeshes.clear();
+    out.indices.clear();
+    for (const NativeSubmesh& sub : mesh.submeshes) {
+        if (!slots.count(sub.slot)) continue;
+        out.submeshes.push_back(NativeSubmesh{static_cast<std::uint32_t>(out.indices.size()), sub.indexCount, sub.slot});
+        out.indices.insert(out.indices.end(), mesh.indices.begin() + sub.firstIndex, mesh.indices.begin() + sub.firstIndex + sub.indexCount);
+    }
+    if (out.indices.empty()) return std::nullopt;
+    dropLoosePoints(out);
+    setMeshHash(out);
+    return out;
+}
+
 }
 
 NativeOpeningsGlass joinBuildingGlass(NativeScene& scene, const nativefar::RoomTable& given, const nativeexport::GlassFrame* whole,
@@ -506,6 +523,10 @@ GlassSwap swapGlass(const NativeMesh& sent, const NativeMesh* before, const Nati
     out.changed = std::any_of(count.begin(), count.end(), differs) || std::any_of(hulls.begin(), hulls.end(), differs);
     if (!out.changed) return out;
     if (!sameStreams(sent, before) || !sameStreams(sent, after)) return out;
+    std::set<std::string> touched;
+    for (const auto& [pane, by] : count) {
+        if (by != 0) touched.insert(pane.first);
+    }
 
     // The sent triangles without the ones that go, slot by slot.
     std::vector<std::pair<std::string, std::vector<std::uint32_t>>> runs;
@@ -569,6 +590,10 @@ GlassSwap swapGlass(const NativeMesh& sent, const NativeMesh* before, const Nati
         if (indices.empty()) continue;
         mesh.submeshes.push_back(NativeSubmesh{static_cast<std::uint32_t>(mesh.indices.size()), static_cast<std::uint32_t>(indices.size()), slot});
         mesh.indices.insert(mesh.indices.end(), indices.begin(), indices.end());
+    }
+    if (mesh.hulls.empty() && sent.hulls.empty()) {
+        out.slots.assign(touched.begin(), touched.end());
+        out.part = onlySlots(mesh, touched);
     }
     dropLoosePoints(mesh);
     setMeshHash(mesh);

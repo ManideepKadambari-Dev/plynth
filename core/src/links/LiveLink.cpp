@@ -470,7 +470,7 @@ Json floorsJson(const LiveFloors& floors)
     }
     json["swaps"] = Json::array();
     for (const LiveSwap& s : floors.swaps) {
-        json["swaps"].push_back({{"mesh", s.mesh}, {"from", transformJson(s.from)}, {"to", transformJson(s.to)}, {"new", s.made}, {"keys", s.keys}, {"was_slots", s.wasSlots}});
+        json["swaps"].push_back({{"mesh", s.mesh}, {"from", transformJson(s.from)}, {"to", transformJson(s.to)}, {"new", s.made}, {"keys", s.keys}, {"was_slots", s.wasSlots}, {"hide", s.hidden}});
     }
     json["added"] = Json::array();
     for (const LiveAdded& a : floors.added) {

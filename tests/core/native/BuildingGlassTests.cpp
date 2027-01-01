@@ -291,6 +291,17 @@ TEST_CASE("a changed pane goes into the glass of the whole building and every ot
     const nativeglass::GlassSwap swap = nativeglass::swapGlass(sent, before, after);
     REQUIRE(swap.changed);
     REQUIRE(swap.mesh);
+    // The glass of these windows has no collision, so the changed slots can show on their own.
+    if (sent.hulls.empty()) {
+        REQUIRE(swap.part);
+        REQUIRE_FALSE(swap.slots.empty());
+        std::size_t triangles = 0;
+        for (const NativeSubmesh& sub : swap.mesh->submeshes) {
+            if (std::find(swap.slots.begin(), swap.slots.end(), sub.slot) != swap.slots.end()) triangles += sub.indexCount / 3;
+        }
+        CHECK(meshTriangles(*swap.part) == triangles);
+        CHECK(swap.part->submeshes.size() <= swap.slots.size());
+    }
     CHECK(meshTriangles(*swap.mesh) == meshTriangles(sent));
     CHECK(swap.mesh->positions.size() == sent.positions.size());
     CHECK(swap.mesh->hash != sent.hash);

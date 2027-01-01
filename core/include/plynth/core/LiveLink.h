@@ -77,6 +77,8 @@ struct LiveSwap {
     std::string made; // the new asset; empty keeps the mesh
     std::vector<std::string> keys;
     std::vector<std::string> wasSlots; // the slot names of the sent mesh
+    // Slots of the sent mesh to hide. Then the mesh stays, and made, when there is one, shows beside it.
+    std::vector<std::string> hidden;
 };
 
 // One more part of the building that shows a new mesh, drawn like a part that was sent.

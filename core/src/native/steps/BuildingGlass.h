@@ -45,6 +45,10 @@ std::optional<nativeexport::GlassFrame> keptGlassFrame(const std::filesystem::pa
 struct GlassSwap {
     std::optional<NativeMesh> mesh; // the sent glass with the change in it, or nothing when it did not fit
     bool changed = false;           // false when the glass stays as it was sent
+    // The slots the change touches, and all panes those slots hold now, for showing them as a small mesh beside the sent
+    // one. No slots when the glass has collision, which only the whole mesh can show.
+    std::vector<std::string> slots;
+    std::optional<NativeMesh> part; // nothing when no pane is left in them
 };
 
 // Puts the difference between the glass of two versions of a part of the building into the glass of the whole. Every pane
