@@ -951,6 +951,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     NativeCheckParams checkParams;
     checkParams.profile = request.settings.profile;
     checkParams.keptFile = state.work / "kept" / "measures.bin";
+    checkParams.wallsLeftOut = state.shellOnly;
     // The walls were built from the plan of the last build, so that plan says where they stand, not an edit made since.
     Project boundsProject = request.project;
     if (builtPlan) boundsProject.plan = builtPlan->plan;
