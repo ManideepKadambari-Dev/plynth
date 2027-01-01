@@ -606,10 +606,11 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     // The choices of the request, the project's quality target and the project's saved shared options together.
     ExportShaping shaping = request.settings.shaping;
     applyProjectQualityTarget(shaping, request.project.settings);
-    state.shaping = shaping;
     {
         const ExportOptionsRead saved = readExportOptions(request.projectFolder);
         const SharedExportOptions shared = saved.status.ok() ? saved.options.shared : SharedExportOptions{};
+        // A link's own request already holds the saved choice, or the one made for this send only.
+        state.shellOnly = shaping.shellOnly || (!link && shared.shellOnly);
         state.splitInterior = shaping.splitInterior || shared.splitInterior;
         state.exteriorOnly = shaping.exteriorOnly || shared.exteriorVersion;
         state.removeHiddenFaces = shaping.removeHiddenFaces;
@@ -617,9 +618,16 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         state.atlas = shaping.atlas || shared.atlas;
         state.trimSheet = shaping.trimSheet || shared.trimSheets;
         state.bakeWear = shaping.bakeWear || shared.bakeWear;
+        if (state.shellOnly) {
+            // The outside is all there is, so it is neither split nor made twice, and its windows need rooms to show.
+            shaping.fakeInteriors = true;
+            shaping.splitInterior = shaping.exteriorOnly = false;
+            state.splitInterior = state.exteriorOnly = false;
+        }
         state.fakeInteriors = shaping.fakeInteriors && request.settings.write;
         state.interiorsFolder = shaping.fakeInteriorsFolder;
         state.interiorsCell = shaping.fakeInteriorsCell;
+        state.shaping = shaping;
     }
     for (ExportGroup& g : state.groups) {
         if (g.name.empty()) {
@@ -659,7 +667,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     report.planFingerprint = planFingerprint(request.project);
 
     // An export whose inputs equal the last one's keeps its files, which is most sends of an unchanged building.
-    const std::string stamp = request.settings.write && request.reuse ? exportStamp(request, glbFile, report.planFingerprint, (state.splitInterior ? 1 : 0) | (state.exteriorOnly ? 2 : 0) | (state.packOrm ? 4 : 0) | (state.atlas ? 8 : 0) | (state.trimSheet ? 16 : 0) | (state.bakeWear ? 32 : 0)) + exportStampExtras(request, exportDir) : std::string();
+    const std::string stamp = request.settings.write && request.reuse ? exportStamp(request, glbFile, report.planFingerprint, (state.splitInterior ? 1 : 0) | (state.exteriorOnly ? 2 : 0) | (state.packOrm ? 4 : 0) | (state.atlas ? 8 : 0) | (state.trimSheet ? 16 : 0) | (state.bakeWear ? 32 : 0) | (state.shellOnly ? 64 : 0)) + exportStampExtras(request, exportDir) : std::string();
     // A plain export folder holds only what the user asked for, so its stamp waits in the build folder.
     const fs::path stampFile = (link ? exportDir : build) / "export_stamp.txt";
     if (!stamp.empty()) {
@@ -763,6 +771,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         report.exteriorBackPlanes = previous.report.exteriorBackPlanes;
         report.interiorSplit = previous.report.interiorSplit;
         report.interiors = previous.report.interiors;
+        report.shellOnly = previous.report.shellOnly;
         const bool asked = report.kit.asked;
         const std::string skipped = report.kit.skipped;
         report.kit = previous.report.kit;
@@ -815,7 +824,9 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
 
     // The modular kit of an Unreal send, when the link's options ask for it.
     report.kit.asked = link && request.kit;
-    if (report.kit.asked && request.settings.write) {
+    if (report.kit.asked && state.shellOnly) {
+        report.kit.skipped = "A shell only building has no modular kit, as the kit's pieces carry their inside faces.";
+    } else if (report.kit.asked && request.settings.write) {
         Project boundsSource = request.project;
         if (builtPlan) boundsSource.plan = builtPlan->plan;
         NativeKitPlan planned = planNativeKit(boundsSource, request.library);
@@ -1167,7 +1178,8 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         const ExportOptionsRead optionsRead = readExportOptions(request.projectFolder);
         const bool licensesOn = optionsRead.status.ok() && optionsRead.options.licenses.enabled;
         const fs::path gameplayFile = exportDir / pathFromUtf8(stem + std::string(kGameplayFileSuffix));
-        report.gameplay.enabled = link && request.gameplay;
+        // The game data is about rooms, doors and lamps nobody gets to, so a shell has none.
+        report.gameplay.enabled = link && request.gameplay && !state.shellOnly;
         if (report.gameplay.enabled) {
             if (!lights) lights = sendLights(request, builtPlan);
             const GameplayData& data = lights->data;
@@ -1265,6 +1277,20 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     if (state.interiors) {
         report.interiors = state.interiors;
         if (!report.interiors->file.empty()) report.interiors->file = exportDir / report.interiors->file;
+    }
+    if (state.shell) {
+        report.shellOnly = state.shell;
+        std::set<std::size_t> shown;
+        for (const NativeInstance& instance : scene.instances) {
+            if (instance.group == "far" || instance.mesh >= scene.meshes.size()) continue;
+            report.shellOnly->triangles += meshTriangles(scene.meshes[instance.mesh]);
+            shown.insert(instance.mesh);
+        }
+        report.shellOnly->meshes = static_cast<long long>(shown.size());
+        std::error_code listing;
+        for (fs::directory_iterator it(exportDir / "Textures", listing), end; !listing && it != end; it.increment(listing)) {
+            if (it->is_regular_file(listing)) ++report.shellOnly->textures;
+        }
     }
     report.budget.ormSavedBytes = state.ormSavedBytes;
     if (!state.exteriorFileName.empty()) {

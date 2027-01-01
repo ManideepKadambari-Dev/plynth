@@ -402,7 +402,7 @@ inline constexpr int kExportOptionsVersion = 7;
 
 // Issue 307 (0.6.2): the export choices the plain export and the Unreal Engine link share, saved with the project.
 // File key "shared": {"atlas", "trim_sheets", "bake_wear", "split_interior", "exterior_version"}, each written only when
-// on, "shared" left out when all are off. The flags of one "plynth export" still switch a choice on for that export
+// on, "shared" left out when all are off. 0.7.0 adds "shell_only", also written only when on, so the version stays. The flags of one "plynth export" still switch a choice on for that export
 // only, and a quality target that names an extra still forces it on.
 struct SharedExportOptions {
     bool atlas = false;
@@ -410,6 +410,7 @@ struct SharedExportOptions {
     bool bakeWear = false;
     bool splitInterior = false;   // rooms as separate meshes (the _Inside meshes)
     bool exteriorVersion = false; // also an outside only version
+    bool shellOnly = false;       // nothing but the outside, with room pictures in the windows ("shell_only")
 
     bool operator==(const SharedExportOptions&) const = default;
 };

@@ -167,6 +167,7 @@ struct LiveBase {
     std::string contentPath;
     Plan plan;            // as the user had it, not as the build filled it in
     std::string settings; // the project settings that count for a build, as text
+    bool shellOnly = false; // only the outside was sent, so walls, windows, doors and items wait for a full send
     std::map<Id, std::vector<Part>> parts;              // by item or light id
     std::map<Id, std::vector<LiveLight>> lights;        // by the id of the item or light marker, each with its place
     LivePaintFacts paint;

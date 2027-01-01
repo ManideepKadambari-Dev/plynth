@@ -6,7 +6,7 @@ from .. import assembly, component_state, components, light_scale, link_bundle, 
 from .. import blueprint_plan as bp
 from .. import game_classes as gc
 from .. import kept as instance_paths
-from .. import lights_near, room_lights
+from .. import lights_near, room_lights, set_aside
 from ..context import value_hash
 from ..errors import LinkError
 from ..registry import step
@@ -243,12 +243,19 @@ def update(ctx, blueprint, planned=None, static=None):
     return plan
 
 
-# Removes, changes and adds the parts a diff names, and returns the user's own values that stayed.
+# Removes, changes and adds the parts a diff names, and returns the user's own values that stayed. What the user changed on a
+# part that a shell only send takes out is set aside and comes back with the part when the whole building is sent again.
 def write_parts(ctx, blueprint, actor_root, root, found, plan):
     record = component_state.parse(ue.get_tag(blueprint, component_state.TAG_VALUES))
+    job = getattr(ctx, "job", None) or {}
+    aside = set_aside.parse(ue.get_tag(blueprint, set_aside.TAG))
     remade = dict((name.lower(), components.snapshot(found[name][1])) for name in plan["remove"]
                   if any(item["name"].lower() == name.lower() for item in plan["add"]))
     for name in plan["remove"]:
+        if job.get("shell_only") and name.lower() not in remade:
+            entry = set_aside.entry_of(components.snapshot(found[name][1]), record.get(name.lower()))
+            if entry is not None:
+                aside[name.lower()] = entry
         if not components.remove(blueprint, actor_root, found[name][0]):
             raise LinkError("level_failed", "The component %s could not be removed from %s." % (name, blueprint.get_name()))
         del found[name]
@@ -286,12 +293,24 @@ def write_parts(ctx, blueprint, actor_root, root, found, plan):
             if key in remade:
                 record[key], values = components.guarded_write(ctx, template, item, record.get(key), remade[key],
                                                                component_state.TRANSFORM)
+            elif key in aside:
+                entry = aside.pop(key)
+                before = set_aside.values_of(entry, lambda name: ue.try_get(template, name), load_named)
+                record[key], values = components.guarded_write(ctx, template, item, entry["last"], before)
             else:
                 record[key], values = components.guarded_write(ctx, template, item, None)
         if values:
             kept[item["name"]] = values
+    if job and not job.get("shell_only") and set(bp.SEND_GROUPS) <= set(getattr(ctx, "groups", None) or ()):
+        aside = {}  # the whole building is back, so what is left belongs to parts that are gone from the plan
     save_record(blueprint, record)
+    save_tag(blueprint, set_aside.TAG, set_aside.dump(aside))
     return kept
+
+
+# Returns the asset an object path names, or None when it is gone.
+def load_named(path):
+    return ue.load(ue.package_path(path))
 
 
 # Returns the parts of the buildings placed in the open level by lower case name, to change together with the Blueprint's
@@ -355,10 +374,14 @@ class LiveContext:
 
 # Notes on the Blueprint asset what Plynth wrote to its components, when that changed.
 def save_record(blueprint, record):
-    text = component_state.dump(record)
-    if ue.get_tag(blueprint, component_state.TAG_VALUES) != text:
+    save_tag(blueprint, component_state.TAG_VALUES, component_state.dump(record))
+
+
+# Writes a note on the Blueprint asset when its text changed.
+def save_tag(blueprint, tag, text):
+    if ue.get_tag(blueprint, tag) != text:
         try:
-            ue.set_tag(blueprint, component_state.TAG_VALUES, text)
+            ue.set_tag(blueprint, tag, text)
         except Exception as error:
             ue.warn("could not note what Plynth wrote to the components of %s: %s" % (blueprint.get_name(), error))
 

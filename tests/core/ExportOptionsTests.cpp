@@ -905,6 +905,28 @@ TEST_CASE("saved shared choices switch on the export shaping and never switch on
     CHECK_FALSE(shaping.exteriorOnly);
 }
 
+TEST_CASE("shell only round trips, is unknown to version 6 and reaches the shaping", "[core][exportoptions][shared][shellonly]") {
+    ExportOptions options;
+    options.shared.shellOnly = true;
+    const Json json = exportOptionsToJson(options);
+    CHECK(json.at("version") == 7);
+    CHECK(json.at("shared") == Json{{"shell_only", true}});
+    CHECK(schemaProblem("export-options.schema.json", plain(json)).empty());
+    const ExportOptionsRead back = exportOptionsFromJson(json);
+    REQUIRE(back.status.ok());
+    CHECK(back.options == options);
+    CHECK_FALSE(exportOptionsFromJson(Json::parse(
+        R"({"format": "plynth-export-options", "version": 6, "links": {"unreal": {"shell_only": true}}})")).status.ok());
+    CHECK_FALSE(exportOptionsFromJson(Json::parse(
+        R"({"format": "plynth-export-options", "version": 7, "shared": {"shell_only": 1}})")).status.ok());
+
+    ExportShaping shaping;
+    applySharedExportOptions(shaping, SharedExportOptions{});
+    CHECK_FALSE(shaping.shellOnly);
+    applySharedExportOptions(shaping, options.shared);
+    CHECK(shaping.shellOnly);
+}
+
 TEST_CASE("the variation, copy variations, far glass and fake interiors round trip and are left out at their defaults", "[core][exportoptions][looks]") {
     CHECK(EngineLinkOptions{}.variation == EngineVariation{});
     CHECK(EngineLinkOptions{}.farGlassDistance == kDefaultFarGlassDistance);

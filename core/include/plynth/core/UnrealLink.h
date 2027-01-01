@@ -168,7 +168,7 @@ struct UnrealJobChecks {
 //    "looks": {"variation": null or {"tint": [r, g, b], "wear", "dirt", "random"},
 //              "copies": [{"label": "My_Flat2", "tint", "wear", "dirt", "random"}], "shape_wear": true,
 //              "far_glass": null or {"distance": 60}, "fake_interiors": false}
-//             (issues 245, 253 and 257; only when one of them is set, unrealLooksJson),
+//             (issues 245, 253 and 257; only when one of them is set, unrealLooksJson), shell_only (only when true),
 //    "nanite": false, "lods": false, "light_distance": 25 (each only when the link's setting is not the default: Nanite
 //              on, distance versions on, lights fading out at kDefaultLightDistance metres),
 //    "cheap_small_props": false (issue 274, only when the link turns it off: small props keep Lumen's distance

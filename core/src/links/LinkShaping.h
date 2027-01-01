@@ -20,6 +20,7 @@ inline void applyLinkOptions(ExportRequest& request, const EngineLink& link, con
     shaping.bakeWear = shared.bakeWear;
     shaping.splitInterior = shared.splitInterior;
     shaping.exteriorOnly = shared.exteriorVersion;
+    shaping.shellOnly = shared.shellOnly;
     shaping.fakeInteriors = options.fakeInteriors;
     shaping.fakeInteriorsFolder = options.interiorsFolder;
     shaping.fakeInteriorsCell = kInteriorPictureSize;

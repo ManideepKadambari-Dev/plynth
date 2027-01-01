@@ -45,6 +45,7 @@ struct State {
     bool removeHiddenFaces = false;         // the faces nobody can see go (HiddenFaces.h)
     bool splitInterior = false;             // rooms as separate meshes (shaping or the project's shared export options)
     bool exteriorOnly = false;              // also the outside only version
+    bool shellOnly = false;                 // nothing but the outside (ShellOnly.h)
     bool atlas = false;                     // small library parts share atlas pages
     bool trimSheet = false;                 // trims share trim sheets
     bool bakeWear = false;                  // a baked wear colour layer on every mesh
@@ -91,6 +92,7 @@ struct State {
     int libraryReused = 0;                  // library assets whose cache folder was already right
     std::optional<ExportInteriorSplit> interiorSplit; // how the faces were told inside from outside; set when asked for
     std::optional<ExportInteriors> interiors; // the room pictures made, file as its name; set when asked for
+    std::optional<ExportShellOnly> shell;   // what a shell only export left out and closed; set when asked for
     std::optional<NativeMesh> exteriorMesh; // the outside only version's mesh, in world coordinates; written by exterior_only
     std::string exteriorFileName;           // <Stem>_Exterior.glb, once written
     std::string exteriorDataName;           // <stem>_exterior.json, once written

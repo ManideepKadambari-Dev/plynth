@@ -575,7 +575,9 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
     prepare.settings = request.settings;
     prepare.library = request.library;
     prepare.outputFolder = work / pathFromUtf8(kLinkOutputFolder);
-    applyLinkOptions(prepare, *link, options, read.options.shared);
+    SharedExportOptions shared = read.options.shared;
+    shared.shellOnly = request.shellOnly.value_or(shared.shellOnly);
+    applyLinkOptions(prepare, *link, options, shared);
     prepare.reuse = request.reuse;
     report.reportFile = work / pathFromUtf8(kLinkReportFileName);
     const auto exportStart = std::chrono::steady_clock::now();
@@ -608,7 +610,7 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
     delivery.projectFolder = request.projectFolder;
     delivery.project = project;
     delivery.options = options;
-    delivery.shared = read.options.shared;
+    delivery.shared = shared;
     delivery.grouped = report.grouped;
     delivery.editor = *chosen;
     delivery.exported = &report.exported;

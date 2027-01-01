@@ -40,7 +40,8 @@ namespace plynth {
 //                 collision 500, weathering 880 (the look's dirt and wear, painted once nothing else changes the
 //                 meshes), assemble 900
 //   Export phase: fake_interiors 12 (room pictures of the building as it was built), hidden_faces 20 (faces nobody can
-//                 see go), texture_limits 60, lightmap_uvs 95 (xatlas), lods 100 (meshoptimizer, export only),
+//                 see go), shell_only 45 (only the outside stays, when asked for), texture_limits 60,
+//                 lightmap_uvs 95 (xatlas), lods 100 (meshoptimizer, export only),
 //                 cull_distance 110, far_proxy 200, kit 250, part_slots 251 (a material slot
 //                 for each wall face and part), joining and one glass mesh 252 to 260 (links),
 //                 lightmap_uvs_late 290 (the meshes made since), clean_paint 280 (links), textures 300,

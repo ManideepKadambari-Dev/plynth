@@ -259,6 +259,18 @@ struct ExportInteriors {
     bool operator==(const ExportInteriors&) const = default;
 };
 
+// What a shell only export holds, for a building that is never entered: everything is drawn at its full detail, without the
+// far version.
+struct ExportShellOnly {
+    long long triangles = 0;        // for every placement
+    long long meshes = 0;           // different meshes
+    long long textures = 0;         // pictures in the export's Textures folder
+    long long backPlanes = 0;       // doors and windows closed with a back plane
+    long long leftOutTriangles = 0; // what cannot be seen from outside, for every placement
+
+    bool operator==(const ExportShellOnly&) const = default;
+};
+
 // The file of the door leaves and window sashes that swing, and its data file, as the worker wrote them (the
 // unreal profile only).
 struct ExportOpeningsOutput {

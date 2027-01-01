@@ -18,6 +18,10 @@ Float3 moved(const NativeMatrix& matrix, Float3 point);
 // A caller that changes the result itself passes false for hashed and works out the hash after.
 NativeMesh pickTriangles(const NativeMesh& mesh, const std::vector<char>& chosen, bool hashed = true);
 
+// The materials of an instance for a piece cut from its mesh: each slot of the piece keeps the material the whole mesh had
+// for it.
+std::vector<std::string> materialsFor(const NativeMesh& whole, const std::vector<std::string>& materials, const NativeMesh& piece);
+
 // Joins meshes into one: each added mesh is moved by its placement first, so the result is in world coordinates. Slots are
 // kept in the order of first use. The painted weathering and the baked wear stay, clean and neutral where a mesh has none.
 // The second UV set and the simpler versions are not carried.

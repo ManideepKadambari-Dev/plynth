@@ -759,7 +759,7 @@ std::optional<ExportRequest> requestOf(const fs::path& projectFolder, std::strin
     applyLinkOptions(request, *link, engineLinkOptions(options.options, std::string(linkId)), options.options.shared);
     ExportShaping shaping = request.settings.shaping;
     applyProjectQualityTarget(shaping, settings);
-    if (shaping.atlas || shaping.trimSheet || shaping.bakeWear || shaping.splitInterior || shaping.exteriorOnly) throw Waits{std::string(kWaitsExport)};
+    if (shaping.atlas || shaping.trimSheet || shaping.bakeWear || shaping.splitInterior || shaping.exteriorOnly || shaping.shellOnly) throw Waits{std::string(kWaitsExport)};
     return request;
 }
 
