@@ -15,8 +15,8 @@ namespace plynth::app {
 namespace {
 
 constexpr int kPreparingPercent = 3;
-constexpr int kBlenderStartPercent = 5;
-constexpr int kBlenderSpanPercent = 90;
+constexpr int kStepsStartPercent = 5;
+constexpr int kStepsSpanPercent = 90;
 constexpr int kFinishingPercent = 97;
 
 // The sentence of a stage that has no worker step of its own.
@@ -25,8 +25,8 @@ QString stageMessage(plynth::BuildStage stage)
     switch (stage) {
     case plynth::BuildStage::Preparing:
         return QCoreApplication::translate("BuildController", "Checking the plan");
-    case plynth::BuildStage::Blender:
-        return QCoreApplication::translate("BuildController", "Starting Blender");
+    case plynth::BuildStage::Building:
+        return QCoreApplication::translate("BuildController", "Starting the build");
     case plynth::BuildStage::Finishing:
         return QCoreApplication::translate("BuildController", "Writing the report");
     case plynth::BuildStage::Done:
@@ -41,10 +41,10 @@ int percentOf(const plynth::BuildProgress& step)
     switch (step.stage) {
     case plynth::BuildStage::Preparing:
         return kPreparingPercent;
-    case plynth::BuildStage::Blender:
+    case plynth::BuildStage::Building:
         if (step.blender.count < 1)
-            return kBlenderStartPercent;
-        return kBlenderStartPercent + kBlenderSpanPercent * std::max(0, step.blender.index - 1) / step.blender.count;
+            return kStepsStartPercent;
+        return kStepsStartPercent + kStepsSpanPercent * std::max(0, step.blender.index - 1) / step.blender.count;
     case plynth::BuildStage::Finishing:
         return kFinishingPercent;
     case plynth::BuildStage::Done:
@@ -87,31 +87,19 @@ bool BuildController::start(plynth::BuildRequest request, plynth::MachineSetting
     workTicket_ = windowWork()->add(tr("Build"), [this]() { cancel(); });
     const std::stop_token token = stop_.get_token();
     worker_ = std::jthread([this, request = std::move(request), settings = std::move(settings), token]() mutable {
+        // Blender is only needed to convert a library asset saved as .blend, so a build goes on without it.
         const plynth::BlenderChoice choice = plynth::chooseBlender(std::nullopt, settings, token);
-        plynth::BuildReport report;
-        if (!choice.status.ok()) {
-            report.status = choice.status;
-            QMetaObject::invokeMethod(
-                this,
-                [this, report]() {
-                    running_ = false;
-                    leaveWorkList();
-                    emit finished(report);
-                },
-                Qt::QueuedConnection);
-            return;
-        }
-        request.blender = choice.install;
-        request.addonSource = plynth::blenderUserFolders(choice.install).extensions;
-        report = plynth::runBuild(
+        if (choice.status.ok())
+            request.blender = choice.install;
+        const plynth::BuildReport report = plynth::runBuild(
             request,
             [this](const plynth::BuildProgress& step) {
-                const QString message = step.stage == plynth::BuildStage::Blender && !step.blender.message.empty()
+                const QString message = step.stage == plynth::BuildStage::Building && !step.blender.message.empty()
                                             ? QString::fromUtf8(step.blender.message.data(),
                                                                 static_cast<qsizetype>(step.blender.message.size()))
                                             : stageMessage(step.stage);
                 const int percent = percentOf(step);
-                const bool counted = step.stage == plynth::BuildStage::Blender && step.blender.count > 0;
+                const bool counted = step.stage == plynth::BuildStage::Building && step.blender.count > 0;
                 const int index = counted ? step.blender.index : 0;
                 const int count = counted ? step.blender.count : 0;
                 QMetaObject::invokeMethod(

@@ -134,9 +134,8 @@ struct ExportShaping {
     // changes. The Unreal link sets it; plain never does. Job shaping "surfaces_apart", written only when true.
     bool surfacesApart = false;
     // 0.6.0. The small parts that never move (trims, frames, bands, rails, posts and the like) are joined into one mesh
-    // for each floor of a group, at most four materials each so every material keeps its own colour lane, written into
-    // a parts file of their own for each floor, <Stem>[_<Group>]_Parts_<floor>.fbx, so a change to one part imports
-    // its floor's file again and no other. With a kit that replaces the walls, every wall, corner, opening, floor and
+    // for each floor, at most four materials each so every material keeps its own colour lane, so a change to one part
+    // imports its floor's meshes again and no other (native/steps/JoinMeshes.h). With a kit that replaces the walls, every wall, corner, opening, floor and
     // ceiling piece it places joins the shell's walls, floors and ceilings meshes of its floor. Library assets, props,
     // stairs, gates, glowing parts and lights keep components of their own. The Unreal link sets it; plain never
     // does. Job shaping "merge_parts", written only when true.
@@ -230,7 +229,7 @@ struct ExportTextureOutput {
     bool value = false;               // a constant picture the file carries as a material value (GLB), not as a picture
     long long memory = 0;             // what it takes in an engine before compression, pixels times channels and mips; 0 when the result has none
     std::string partKind;             // issue 249: the kind of part a part texture cap applied to ("item", "door", ...); empty when none did
-    std::string hash;                 // SHA-1 of the file's bytes, 40 hex digits; empty when not worked out (issue 241)
+    std::string hash;                 // what the picture holds, 16 hex digits (40, a SHA-1, in reports before 0.7.0); empty when not worked out
     // Issue 241, incremental export: SHA-1 of everything the picture is made from (the material entry, the source
     // images' bytes, the size cap, the bake settings and the worker's maker version), "source_hash"; empty when not
     // worked out. reused: the worker copied the last export's file instead of making it again ("reused", only when true).
@@ -288,8 +287,8 @@ struct ExportInstanceMesh {
 // Issue 124: the far version of the building the worker wrote: one merged mesh and one baked picture, next to the
 // full building. The picture is in Textures/.
 struct ExportFarOutput {
-    std::string file;           // the FBX file name inside the staging folder
-    std::string texture;        // the picture's file name inside Textures/
+    std::string file;           // the file that holds the far mesh; for an engine link the link bundle, <Stem>_link.json
+    std::string texture;        // the picture's file name inside Textures/, "<Stem>_Far_BaseColor.png"
     int textureSize = 0;        // its side in pixels
     long long triangles = 0;    // of the far mesh
     long long sourceTriangles = 0; // of the shell it was made from

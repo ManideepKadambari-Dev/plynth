@@ -356,48 +356,7 @@ TEST_CASE("Without a library the railing keeps the style's pieces and reports no
     CHECK(out.problems.empty());
 }
 
-TEST_CASE("The build lists railing assets once, places them and writes them into the job", "[railing][assets][job]")
-{
-    Railing r = railingOf({{1.0, 1.0}, {4.0, 1.0}});
-    r.postAsset = "baluster";
-    r.panelAsset = "panel";
-    const Project p = projectWith(r);
-    const BuildAssetSource source = library();
-    const BuildPlan plan = makeBuildPlan(p, source);
-    REQUIRE(plan.railingAssets.size() == plan.floors.size());
-    REQUIRE(plan.railingAssets[0].size() == 3 + 4);
-    int balusters = 0;
-    int panels = 0;
-    for (const BuildAsset& a : plan.assets) {
-        balusters += a.id == "baluster";
-        panels += a.id == "panel";
-    }
-    CHECK(balusters == 1);
-    CHECK(panels == 1);
-    for (const BuildProblem& problem : plan.problems) CHECK(problem.object != "rl1");
 
-    const Json job = makeBuildJob(p, plan, BuildSettings{}, "D:/Projects/Flat", "job-1", "D:/Projects/Flat/build/result.json");
-    const nlohmann::json json = nlohmann::json::parse(job.dump());
-    CHECK(test::schemaProblem("blender-job.schema.json", json) == "");
-    const nlohmann::json& entries = json["params"]["floors"][0]["railing_assets"];
-    REQUIRE(entries.size() == 7);
-    CHECK(test::schemaProblem("blender-job-railing-assets.schema.json", entries) == "");
-    CHECK(entries[0]["role"] == "post");
-    CHECK(entries[0]["object"] == "f1_rl1_Post_01");
-    CHECK(entries[0]["asset"] == "baluster");
-    CHECK(entries[6]["role"] == "panel");
-    CHECK(entries[6]["object"] == "f1_rl1_Panel_04");
-}
-
-TEST_CASE("A floor with no railing assets has no railing_assets in the job", "[railing][assets][job]")
-{
-    const Project p = projectWith(railingOf({{1.0, 1.0}, {4.0, 1.0}}));
-    const BuildAssetSource source = library();
-    const BuildPlan plan = makeBuildPlan(p, source);
-    CHECK(plan.railingAssets[0].empty());
-    const Json job = makeBuildJob(p, plan, BuildSettings{}, "D:/Projects/Flat", "job-1", "D:/Projects/Flat/build/result.json");
-    CHECK_FALSE(nlohmann::json::parse(job.dump())["params"]["floors"][0].contains("railing_assets"));
-}
 
 TEST_CASE("Unusable railing assets reach the build problems and stay out of the job", "[railing][assets][job]")
 {

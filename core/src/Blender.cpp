@@ -253,35 +253,6 @@ Status blenderThreads(std::string& threads)
     return {};
 }
 
-// Checks a job's own extensions folder by the rules in Blender.h, before anything is made or started.
-Status checkOwnExtensions(const fs::path& folder, bool factoryStartup)
-{
-    const auto refused = [&](const std::string& why) {
-        return fail(ErrorCode::InvalidValue, "The extensions folder " + pathToUtf8(folder) + " was not used, because " + why);
-    };
-    if (!factoryStartup) return refused("a job with its own extensions folder needs factory startup.");
-    if (folder.empty() || !folder.is_absolute()) return refused("it is not an absolute path.");
-    if (blenderpaths::namesBlenderFoundation(folder)) return refused("its path names the Blender Foundation folder.");
-    const fs::path resolved = blenderpaths::resolvedPath(folder);
-    if (resolved.empty()) return refused("it could not be found.");
-    const DWORD marker = blenderpaths::attributesOf(resolved / pathFromUtf8(kPreparedExtensionsMarker));
-    if (marker == INVALID_FILE_ATTRIBUTES || (marker & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))) {
-        return refused("it was not prepared for one job.");
-    }
-    std::error_code ec;
-    std::vector<fs::path> kept{fs::absolute(blenderpaths::privateFolder(), ec)};
-    if (const std::wstring own = environmentText(L"BLENDER_USER_EXTENSIONS"); !own.empty()) {
-        kept.push_back(fs::absolute(fs::path(own), ec));
-    }
-    if (const std::wstring app = environmentText(L"APPDATA"); !app.empty()) {
-        kept.push_back(fs::absolute(fs::path(app) / L"Blender Foundation", ec));
-    }
-    for (const fs::path& other : kept) {
-        if (blenderpaths::overlaps(folder, other)) return refused("it is in or around " + pathToUtf8(other) + ".");
-    }
-    return {};
-}
-
 // Creates the private folder and sets the variables that send a factory startup Blender there, replacing any
 // that point at the user's folders. Only the child sees them. Fails when the folder cannot be created, so a
 // run never falls back to the user's folders.
@@ -787,14 +758,6 @@ BlenderJobRun runBlenderJob(const fs::path& blender, const Json& job, const fs::
     }
     // The probe reads the user's saved state as data, so it never gets the user's folders, whatever was asked.
     const bool isProbe = job.contains("task") && job["task"].is_string() && job["task"].get<std::string>() == kProbeTask;
-    fs::path ownExtensions;
-    if (!isProbe && !options.extensionsFolder.empty()) {
-        if (Status s = checkOwnExtensions(options.extensionsFolder, options.factoryStartup); !s.ok()) {
-            run.status = s;
-            return run;
-        }
-        ownExtensions = blenderpaths::resolvedPath(options.extensionsFolder);
-    }
     const fs::path scripts = options.scriptsFolder.empty() ? blenderScriptsFolder() : options.scriptsFolder;
     std::error_code ec;
     if (scripts.empty() || !fs::is_regular_file(scripts / pathFromUtf8(kWorkerScriptName), ec)) {
@@ -828,17 +791,12 @@ BlenderJobRun runBlenderJob(const fs::path& blender, const Json& job, const fs::
     // Without factory startup the user's add-ons run, and what they print may hold their secrets.
     const bool trusted = options.factoryStartup || isProbe;
     if (trusted) {
-        // Offline mode goes with every factory startup, so a copied add-on never goes online.
+        // Offline mode goes with every factory startup, so nothing goes online.
         spec.arguments.emplace_back("--factory-startup");
         spec.arguments.emplace_back("--offline-mode");
         if (const Status s = useBlenderPrivateFolder(spec); !s.ok()) {
             run.status = s;
             return run;
-        }
-        if (!ownExtensions.empty()) {
-            for (auto& [name, value] : spec.environment) {
-                if (name == "BLENDER_USER_EXTENSIONS") value = pathToUtf8(ownExtensions);
-            }
         }
     }
     if (!threads.empty()) {

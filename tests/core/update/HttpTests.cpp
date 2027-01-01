@@ -3,8 +3,11 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <cctype>
+#include <condition_variable>
 #include <cstring>
+#include <mutex>
 #include <set>
+#include <thread>
 
 using namespace plynth;
 using namespace plynth::test::update;
@@ -128,23 +131,40 @@ TEST_CASE("a stalled answer fails after the stall limit", "[update][http]") {
 
 TEST_CASE("a stop ends a request, also while it waits for data", "[update][http]") {
     plynth::test::TempDir tmp("update-http-cancel");
+    // The server holds the "/stall" answer open until the test lets it go, and says when it has started to hold it. They
+    // are declared before the server, which is stopped first.
+    std::mutex gate;
+    std::condition_variable changed;
+    bool holding = false;
+    bool released = false;
     ReleaseServer server;
-    const ScopedUpdateEnvironment env(testEnvironment(server, {}, tmp.path()));
-    server.setCustom([](const httplib::Request& request, httplib::Response& response) {
+    // A loaded PC may be slow to send the first bytes, so the stall limit is long: only a stop may end these requests.
+    UpdateEnvironment environment = testEnvironment(server, {}, tmp.path());
+    environment.stallLimit = std::chrono::seconds(30);
+    const ScopedUpdateEnvironment env(environment);
+
+    server.setCustom([&](const httplib::Request& request, httplib::Response& response) {
         const bool stall = request.path == "/stall";
         response.set_content_provider(100000, "application/octet-stream",
-                                      [stall](std::size_t offset, std::size_t, httplib::DataSink& sink) {
+                                      [&, stall](std::size_t offset, std::size_t, httplib::DataSink& sink) {
                                           if (offset > 0 && stall) {
-                                              std::this_thread::sleep_for(std::chrono::seconds(3));
+                                              std::unique_lock lock(gate);
+                                              holding = true;
+                                              changed.notify_all();
+                                              changed.wait_for(lock, std::chrono::seconds(60), [&] { return released; });
                                               return false;
                                           }
                                           const std::string piece(1000, 'x');
                                           sink.write(piece.data(), piece.size());
-                                          std::this_thread::sleep_for(std::chrono::milliseconds(20));
                                           return true;
                                       });
         return true;
     });
+    const auto letGo = [&] {
+        std::lock_guard lock(gate);
+        released = true;
+        changed.notify_all();
+    };
 
     std::stop_source fromSink;
     const HttpResult first = httpGet({server.base() + "/slow", "application/octet-stream", 1000000},
@@ -155,17 +175,21 @@ TEST_CASE("a stop ends a request, also while it waits for data", "[update][http]
                                      {}, fromSink.get_token());
     CHECK(first.status.code == ErrorCode::Cancelled);
 
+    // The stop comes only once the server is holding the answer, so the request is waiting for data when it arrives.
     std::stop_source fromThread;
     std::thread stopper([&] {
-        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        std::unique_lock lock(gate);
+        changed.wait_for(lock, std::chrono::seconds(60), [&] { return holding; });
         fromThread.request_stop();
     });
-    const auto started = std::chrono::steady_clock::now();
     std::string body;
+    const auto asked = std::chrono::steady_clock::now();
     const HttpResult second = get(server, "/stall", body, 1000000, fromThread.get_token());
+    const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - asked).count();
+    letGo();
     stopper.join();
+    INFO(second.status.message << " After " << seconds << " s and " << body.size() << " bytes, stop asked: " << fromThread.stop_requested());
     CHECK(second.status.code == ErrorCode::Cancelled);
-    CHECK(std::chrono::steady_clock::now() - started < std::chrono::milliseconds(1900));
 
     std::stop_source before;
     before.request_stop();

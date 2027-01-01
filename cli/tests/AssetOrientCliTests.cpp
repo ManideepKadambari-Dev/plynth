@@ -159,3 +159,33 @@ TEST_CASE("assets orient --update-items gives placed items the new size", "[cli]
     REQUIRE(again.exitCode == kExitOk);
     CHECK(again.answer.at("result").at("items_updated") == 0);
 }
+
+TEST_CASE("assets orient takes the front and top sides", "[cli][orient]") {
+    SettingsReset reset;
+    TempFolder temp("orient-sides");
+    const auto fake = importChair(temp);
+    const auto blender = utf8(fake);
+    const auto turned = runChecked({"assets", "orient", "chair", "--front", "left", "--top", "top", "--blender", blender});
+    REQUIRE(turned.exitCode == kExitOk);
+    const auto& result = turned.answer.at("result");
+    CHECK(result.at("turned") == true);
+    CHECK(result.at("turns").at("x") == 0);
+    CHECK(result.at("turns").at("y") == 0);
+    CHECK(result.at("turns").at("z") == 90);
+
+    const auto same = runChecked({"assets", "orient", "chair", "--front", "front", "--top", "top", "--blender", blender});
+    REQUIRE(same.exitCode == kExitOk);
+    CHECK(same.answer.at("result").at("turned") == false);
+}
+
+TEST_CASE("assets orient refuses bad sides", "[cli][orient]") {
+    SettingsReset reset;
+    TempFolder temp("orient-sides-bad");
+    const auto fake = importChair(temp);
+    const auto blender = utf8(fake);
+    CHECK(errorCode(runChecked({"assets", "orient", "chair", "--front", "left", "--blender", blender})) == "bad_arguments");
+    CHECK(errorCode(runChecked({"assets", "orient", "chair", "--front", "left", "--top", "right", "--blender", blender})) == "invalid_value");
+    CHECK(errorCode(runChecked({"assets", "orient", "chair", "--front", "left", "--top", "left", "--blender", blender})) == "invalid_value");
+    CHECK(errorCode(runChecked({"assets", "orient", "chair", "--front", "side", "--top", "top", "--blender", blender})) == "invalid_value");
+    CHECK(errorCode(runChecked({"assets", "orient", "chair", "--front", "left", "--top", "top", "--x", "90", "--blender", blender})) == "bad_arguments");
+}

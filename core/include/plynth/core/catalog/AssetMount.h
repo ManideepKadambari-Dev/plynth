@@ -55,6 +55,11 @@ MountFace turnedFace(MountFace face, const QuarterTurns& turns);
 // facing front when that is possible. All 0 when the face is already right or the kind is Unknown.
 QuarterTurns mountTurns(MountFace face, MountKind kind);
 
+// The quarter turns that make the given side the front (-y) and the given side the top (+z), as they are stored.
+// Empty when the two sides are the same or opposite, because a top must be at a right angle to the front. All 0
+// when the asset already faces that way. Chosen by the fewest turns, then the smallest total.
+std::optional<QuarterTurns> turnsForFrontAndTop(MountFace front, MountFace top);
+
 // What the mount check found for an asset, kept as info.json "mount".
 struct AssetMount {
     MountKind kind = MountKind::Unknown;

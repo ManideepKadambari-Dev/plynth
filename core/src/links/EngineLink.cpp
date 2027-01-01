@@ -212,7 +212,6 @@ ExportReport exportSummaryFromJson(const Json& json)
     report.checkedOnly = flag("checked_only");
     report.forced = flag("forced");
     report.jobId = text("job_id");
-    report.blenderVersion = text("blender_version");
     report.exporter = text("exporter");
     if (const auto profile = exportProfileFromName(text("profile"))) report.profile = *profile;
     if (const std::string materialsFile = text("materials_file"); !materialsFile.empty()) report.materialsFile = pathFromUtf8(materialsFile);
@@ -223,9 +222,6 @@ ExportReport exportSummaryFromJson(const Json& json)
         }
         if (outputs.contains("textures_folder") && outputs["textures_folder"].is_string()) {
             report.texturesFolder = pathFromUtf8(outputs["textures_folder"].get<std::string>());
-        }
-        if (outputs.contains("log_file") && outputs["log_file"].is_string()) {
-            report.logFile = pathFromUtf8(outputs["log_file"].get<std::string>());
         }
         if (outputs.contains("texture_count") && outputs["texture_count"].is_number_integer()) {
             report.textureCount = outputs["texture_count"].get<int>();
@@ -424,7 +420,7 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
         report.status = fail(ErrorCode::InvalidValue, cleaning ? "A sync never cleans the shared materials." : "A sync never removes the building.");
         return finish();
     }
-    if (!removing && !fs::is_regular_file(buildFolder(request.projectFolder) / pathFromUtf8("building.blend"), ec)) {
+    if (!removing && !fs::is_regular_file(buildFolder(request.projectFolder) / pathFromUtf8("building.glb"), ec)) {
         report.status = fail(ErrorCode::NotFound, "Build the project first.");
         return finish();
     }
@@ -492,8 +488,7 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
     }
     if (!chosen) {
         if (open.empty()) {
-            report.status = fail(ErrorCode::EngineNotFound, name + " is not open. Open your project in " + name +
-                                                                 " with Python remote execution switched on, then send again.");
+            report.status = fail(ErrorCode::EngineNotFound, name + " is not open. Open your project in " + name + ", then send again.");
         } else {
             report.status = fail(ErrorCode::EngineNotFound, "Several " + name + " editors are open: " + editorList(open) +
                                                                  ". Choose the one to send to.");
@@ -501,6 +496,12 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
         return finish();
     }
     report.target = chosen->target;
+    if (!removing) {
+        if (const Status ready = link->checkEditor(*chosen, stop); !ready.ok()) {
+            report.status = ready;
+            return finish();
+        }
+    }
     if (cleaning && !request.cleanOnly.empty() && !request.cleanDelete) {
         report.status = fail(ErrorCode::InvalidValue, "A list of shared assets to delete only goes with a clean that deletes.");
         return finish();
@@ -567,8 +568,6 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
     ExportRequest prepare;
     prepare.projectFolder = request.projectFolder;
     prepare.project = project;
-    prepare.blender = request.blender;
-    prepare.run = request.run;
     prepare.settings = request.settings;
     prepare.settings.profile = link->profile();
     prepare.settings.shaping = link->shaping();
@@ -644,8 +643,6 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
         }
     }
     delivery.library = request.library;
-    delivery.blender = request.blender;
-    delivery.run = request.run;
     delivery.reuse = request.reuse;
     report.jobId = delivery.jobId;
     progress(EngineLinkStage::Delivering, "Sending the building to " + name + ".");

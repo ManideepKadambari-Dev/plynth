@@ -53,6 +53,8 @@ add_executable(plynth WIN32
     src/canvas/OverlayBuilder.h
     src/canvas/OverlayBuilder.cpp
     src/canvas/OverlayOpenings.cpp
+    src/canvas/OverlayCut.h
+    src/canvas/OverlayCut.cpp
     src/canvas/PlanCanvas.h
     src/canvas/PlanCanvas.cpp
     src/detection/DetectionRunner.h
@@ -106,18 +108,31 @@ add_executable(plynth WIN32
     src/document/FloorFocus.cpp
     src/document/Selection.h
     src/document/Selection.cpp
+    src/document/FileStamp.h
     src/document/DocumentBridge.h
     src/document/DocumentBridge.cpp
     src/document/ProjectWatcher.h
     src/document/ProjectWatcher.cpp
+    src/optimize/DisplayScene.h
+    src/optimize/DisplayScene.cpp
+    src/optimize/LighterCompare.h
+    src/optimize/LighterCompare.cpp
+    src/optimize/LighterDetail.h
+    src/optimize/LighterDetail.cpp
     src/preview/AssetStage.h
     src/preview/AssetStage.cpp
     src/preview/OverlayRenderer.h
     src/preview/OverlayRenderer.cpp
     src/preview/GraphicsProbe.h
     src/preview/GraphicsProbe.cpp
+    src/preview/NativeView.h
+    src/preview/NativeView.cpp
+    src/preview/PerfProbe.h
+    src/preview/PerfProbe.cpp
     src/preview/ModelView.h
     src/preview/ModelView.cpp
+    src/preview/ShaderStore.h
+    src/preview/ShaderStore.cpp
     src/preview/PreviewView.h
     src/preview/PreviewView.cpp
     src/preview/RenderHost.h
@@ -288,6 +303,8 @@ add_executable(plynth WIN32
     src/theme/Icons.h
     src/theme/Icons.cpp
     src/widgets/Card.h
+    src/widgets/SideCube.h
+    src/widgets/SideCube.cpp
     src/widgets/Card.cpp
     src/widgets/DialogFrame.h
     src/widgets/DialogFrame.cpp
@@ -351,6 +368,8 @@ add_executable(plynth WIN32
     src/window/WindowWork.h
     src/window/WindowWork.cpp
     src/window/WorkerThreads.h
+    src/window/OpenGuard.h
+    src/window/OpenGuard.cpp
     src/window/TaskStrip.h
     src/window/TaskStrip.cpp
     src/window/TopBar.h
@@ -364,7 +383,9 @@ target_sources(plynth PRIVATE
     src/links/LinkRunner.h
     src/links/LinkRunner.cpp
     src/links/UnrealLinkSection.h
-    src/links/UnrealLinkSection.cpp)
+    src/links/UnrealLinkSection.cpp
+    src/links/UnrealPluginRow.h
+    src/links/UnrealPluginRow.cpp)
 # The keyboard focus ring, the hover fade of painted widgets and the gallery page of every look.
 target_sources(plynth PRIVATE
     src/widgets/FocusRing.h
@@ -384,11 +405,11 @@ if(WIN32)
     target_sources(plynth PRIVATE
         src/window/FramelessWindow_win.h
         src/window/FramelessWindow_win.cpp)
-    target_link_libraries(plynth PRIVATE dwmapi user32 shell32 shcore d3d11 dxgi)
+    target_link_libraries(plynth PRIVATE dwmapi user32 shell32 shcore d3d11 dxgi psapi dbghelp)
 endif()
 
 target_include_directories(plynth PRIVATE src)
-target_link_libraries(plynth PRIVATE plynth::core plynth::cli plynth::terminal plynth::guide_ui Qt6::Widgets Qt6::Quick Qt6::QuickWidgets Qt6::Quick3D)
+target_link_libraries(plynth PRIVATE plynth::core plynth::cli plynth::terminal plynth::guide_ui Qt6::Widgets Qt6::GuiPrivate Qt6::Quick Qt6::QuickWidgets Qt6::Quick3D)
 plynth_use_pch(plynth PchApp.h)
 
 # Copy the Qt DLLs and plugins next to plynth.exe so it runs from the build folder.
@@ -406,4 +427,22 @@ if(PLYNTH_WINDEPLOYQT)
     )
 else()
     message(WARNING "windeployqt not found, plynth.exe will need Qt on PATH")
+endif()
+
+if(PLYNTH_BUILD_TESTS)
+    find_package(Catch2 CONFIG REQUIRED)
+    include(Catch)
+    enable_testing()
+    # The parts of the app's asset views that need no window.
+    add_executable(plynth_app_asset_tests
+        ${PROJECT_SOURCE_DIR}/tests/core/TestSetup.cpp
+        tests/DisplaySceneTests.cpp
+        tests/LighterDetailTests.cpp
+        src/optimize/DisplayScene.cpp
+        src/optimize/LighterDetail.cpp
+    )
+    target_include_directories(plynth_app_asset_tests PRIVATE src)
+    target_link_libraries(plynth_app_asset_tests PRIVATE plynth::core Catch2::Catch2WithMain)
+    catch_discover_tests(plynth_app_asset_tests DISCOVERY_MODE PRE_TEST
+        PROPERTIES ENVIRONMENT_MODIFICATION "PLYNTH_BLENDER_SCRIPTS=set:${PROJECT_SOURCE_DIR}/blender")
 endif()

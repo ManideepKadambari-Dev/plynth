@@ -1,0 +1,27 @@
+{
+	"FileVersion": 3,
+	"Version": 2,
+	"VersionName": "0.7.0",
+	"FriendlyName": "Plynth Link",
+	"Description": "Takes the buildings Plynth sends over a local connection and builds their meshes and textures straight from the link bundle, with every setting made before one build.",
+	"Category": "Importers",
+	"CreatedBy": "Plynth",
+	"CreatedByURL": "https://github.com/ManideepKadambari-Dev/plynth",
+	"EngineVersion": "5.9.0",
+	"CanContainContent": false,
+	"IsBetaVersion": true,
+	"Installed": false,
+	"Plugins": [
+		{ "Name": "DataValidation", "Enabled": true },
+		{ "Name": "PythonScriptPlugin", "Enabled": true },
+		{ "Name": "EditorScriptingUtilities", "Enabled": true }
+	],
+	"Modules": [
+		{
+			"Name": "PlynthLink",
+			"Type": "Editor",
+			"LoadingPhase": "Default",
+			"PlatformAllowList": [ "Win64" ]
+		}
+	]
+}

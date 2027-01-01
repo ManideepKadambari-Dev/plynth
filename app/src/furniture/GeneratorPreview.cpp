@@ -89,8 +89,7 @@ GeneratorPreview::GeneratorPreview(QWidget* parent) : QWidget(parent)
 }
 
 // Fills the labels and the parameter rows from the declaration, then shows the body.
-void GeneratorPreview::showGenerator(const plynth::GeneratorInfo& info, const std::optional<plynth::AddonCache>& cache,
-                                     double ceilingHeight)
+void GeneratorPreview::showGenerator(const plynth::GeneratorInfo& info, double ceilingHeight)
 {
     hint_->hide();
     body_->show();
@@ -112,14 +111,6 @@ void GeneratorPreview::showGenerator(const plynth::GeneratorInfo& info, const st
     for (const plynth::GeneratorParam& param : info.params) {
         const plynth::GeneratorValue* value = plynth::findGeneratorValue(values, param.id);
         addRow(fromCore(param.label), value != nullptr ? defaultText(param, *value) : QString());
-    }
-    if (!info.addons.empty())
-        addHeading(tr("Add-ons"));
-    for (const std::string& addon : info.addons) {
-        QString state = tr("not checked");
-        if (cache.has_value())
-            state = plynth::addonEnabled(*cache, addon) ? tr("found") : tr("missing");
-        addRow(fromCore(plynth::addonDisplayName(addon)), state);
     }
 }
 

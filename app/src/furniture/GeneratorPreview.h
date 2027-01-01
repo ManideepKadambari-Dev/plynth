@@ -1,6 +1,5 @@
 #pragma once
 
-#include <plynth/core/Addons.h>
 #include <plynth/core/Generators.h>
 
 #include <QWidget>
@@ -12,18 +11,16 @@ class QGridLayout;
 
 namespace plynth::app {
 
-// The panel that describes one generator: name, description, default size, parameters with their defaults
-// and the add-ons it needs. It never shows a picture, because the result is only made when the project is
-// built.
+// The panel that describes one generator: name, description, default size and parameters with their
+// defaults. It never shows a picture, because the result is only made when the project is built.
 class GeneratorPreview : public QWidget {
     Q_OBJECT
 public:
     explicit GeneratorPreview(QWidget* parent = nullptr);
 
-    // Shows a generator. cache is the add-on check result for the Blender in use, empty when there is none.
-    // The size and the default values are worked out for a floor with this ceiling height in metres.
-    void showGenerator(const plynth::GeneratorInfo& info, const std::optional<plynth::AddonCache>& cache,
-                       double ceilingHeight);
+    // Shows a generator. The size and the default values are worked out for a floor with this ceiling height
+    // in metres.
+    void showGenerator(const plynth::GeneratorInfo& info, double ceilingHeight);
     // Shows the hint to hover a generator.
     void clear();
 

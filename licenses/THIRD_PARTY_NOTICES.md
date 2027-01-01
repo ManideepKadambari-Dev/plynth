@@ -6,7 +6,7 @@ Plynth's source code is free software under the GNU General Public License versi
 
 The sample plans, models, textures, materials, shapes and sample projects in `samples/` are dedicated to the public domain under CC0 1.0, see [CC0-1.0.txt](texts/CC0-1.0.txt). The scripts and generators in `samples/` are GPL-3.0-or-later code. The logo and the program icon are not part of the CC0 samples.
 
-This page lists every library, font and data file the program ships that was not written for Plynth, with its license and a link to the full text. The texts in `texts/` are exact copies of the texts the projects publish. This page is not legal advice.
+This page lists every library, font and data file the program ships that was not written for Plynth, with its license and a link to the full text. It also lists the Plynth Link plugin, which is Plynth's own work under a license of its own. The texts in `texts/` are exact copies of the texts the projects publish. This page is not legal advice.
 
 ## Shipped components
 
@@ -32,9 +32,18 @@ The shipped files column names the files in the program folder that come from ea
 | JSON for Modern C++ (nlohmann/json) | 3.12.0 | MIT | built into `plynth.exe` | Niels Lohmann | [nlohmann-json.txt](texts/vcpkg/nlohmann-json.txt) | https://github.com/nlohmann/json |
 | CLI11 | 2.6.2 | BSD-3-Clause | built into `plynth.exe` | University of Cincinnati | [cli11.txt](texts/vcpkg/cli11.txt) | https://github.com/CLIUtils/CLI11 |
 | libsodium | 1.0.22 | ISC | `libsodium*.dll`, or built into `plynth.exe` | Frank Denis | [libsodium.txt](texts/vcpkg/libsodium.txt) | https://github.com/jedisct1/libsodium |
+| Manifold | 3.4.1 | Apache-2.0 | `manifold*.dll`, or built into `plynth.exe` | The Manifold Authors | [manifold.txt](texts/vcpkg/manifold.txt) | https://github.com/elalish/manifold |
+| oneTBB | 2022.3.0 | Apache-2.0 | `tbb12*.dll`, `tbbmalloc*.dll` | Intel Corporation | [tbb.txt](texts/vcpkg/tbb.txt) | https://github.com/oneapi-src/oneTBB |
+| fastgltf | 0.9.0 | MIT | `fastgltf*.dll`, or built into `plynth.exe` | Sean Apeler | [fastgltf.txt](texts/vcpkg/fastgltf.txt) | https://github.com/spnda/fastgltf |
+| simdjson | 4.6.3 | Apache-2.0 OR MIT | `simdjson*.dll`, or built into `plynth.exe` | Daniel Lemire and Geoff Langdale | [Apache-2.0](https://raw.githubusercontent.com/simdjson/simdjson/v4.6.3/LICENSE), [MIT](https://raw.githubusercontent.com/simdjson/simdjson/v4.6.3/LICENSE-MIT) | https://github.com/simdjson/simdjson |
+| meshoptimizer | 1.1 | MIT | `meshoptimizer*.dll`, or built into `plynth.exe` | Arseny Kapoulkine | [meshoptimizer.txt](texts/vcpkg/meshoptimizer.txt) | https://github.com/zeux/meshoptimizer |
+| tinyobjloader | 2.0.0rc13 | MIT | `tinyobjloader*.dll`, or built into `plynth.exe` | Syoyo Fujita and contributors | [tinyobjloader.txt](texts/vcpkg/tinyobjloader.txt) | https://github.com/syoyo/tinyobjloader |
+| xatlas | f700c77 | MIT | built into `plynth.exe` | Jonathan Young | [xatlas-LICENSE.txt](texts/third_party/xatlas-LICENSE.txt) | https://github.com/jpcy/xatlas |
+| ufbx | 29903ab | MIT OR public domain | built into `plynth.exe` | Samuli Raivio | [ufbx-LICENSE.txt](texts/third_party/ufbx-LICENSE.txt) | https://github.com/ufbx/ufbx |
 | Inter and Inter Display fonts (Regular, Medium, SemiBold, Bold; Display SemiBold) | 4.001 | OFL-1.1 | built into `plynth.exe` | Copyright (c) 2016 The Inter Project Authors | [Inter-OFL.txt](texts/fonts/Inter-OFL.txt) | https://github.com/rsms/inter |
 | JetBrains Mono font (Regular 2.305, Medium 2.304) | 2.305 and 2.304 | OFL-1.1 | built into `plynth.exe` | Copyright 2020 The JetBrains Mono Project Authors | [JetBrainsMono-OFL.txt](texts/fonts/JetBrainsMono-OFL.txt) | https://github.com/JetBrains/JetBrainsMono |
 | Microsoft Visual C++ runtime | from Visual Studio | Microsoft Software License Terms, redistributable files | `msvcp140*.dll`, `vcruntime140*.dll`, `concrt140*.dll`, `vccorlib140*.dll` | Microsoft Corporation | [Redistributable files list](https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files) | https://visualstudio.microsoft.com/ |
+| Plynth Link, Plynth's own plugin for Unreal Engine, built against the Unreal Engine of each version folder; Unreal Engine itself is not shipped | 0.7.0 | MIT | `unreal/PlynthLink/Prebuilt/*/Binaries/Win64/UnrealEditor-PlynthLink.dll` | Copyright (c) 2026 Plynth contributors | [PlynthLink-LICENSE.txt](texts/plynth/PlynthLink-LICENSE.txt) | https://github.com/ManideepKadambari-Dev/plynth |
 
 ## Not shipped
 

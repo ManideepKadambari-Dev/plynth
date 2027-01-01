@@ -8,7 +8,7 @@ sys.path.insert(0, HERE)
 
 import fake_engine  # noqa: E402
 from fake_engine import StaticMesh, Store, engine, temp_folder, write_json  # noqa: E402
-from plynth_unreal import assembly, importing, kit_shared, ue  # noqa: E402
+from plynth_unreal import assembly, kit_shared, ue  # noqa: E402
 from plynth_unreal import blueprint_plan as bp  # noqa: E402
 from plynth_unreal.errors import LinkError  # noqa: E402
 from plynth_unreal.steps import cleanup, kit  # noqa: E402
@@ -52,7 +52,7 @@ class SharedKitTests(unittest.TestCase):
         self.folder_manager = temp_folder()
         self.folder = self.folder_manager.__enter__()
         self.imports = []
-        self.patches = [mock.patch.object(importing, "import_fbx", self.fake_import),
+        self.patches = [mock.patch.object(kit, "build_missing", self.fake_build),
                         mock.patch.object(ue, "rename", self.fake_rename)]
         for patch in self.patches:
             patch.start()
@@ -63,12 +63,11 @@ class SharedKitTests(unittest.TestCase):
         self.folder_manager.__exit__(None, None, None)
         self.engine.__exit__(None, None, None)
 
-    # Pretends to import a kit file: one mesh per expected name in the folder.
-    def fake_import(self, filename, folder, name, expected_names, vertex_colours=False):
-        self.imports.append((filename, folder, list(expected_names)))
-        for item in expected_names:
-            self.store.add(StaticMesh(folder + "/" + item, ["S0"]))
-        return "engine default"
+    # Pretends the plugin built the missing pieces from the bundle, each at its own place in the shared folder.
+    def fake_build(self, ctx, missing):
+        self.imports.append([piece["mesh"] for piece, _ in missing])
+        for piece, path in missing:
+            self.store.add(StaticMesh(path, ["S0"]))
 
     # Pretends to move an asset to another package path.
     def fake_rename(self, old, new):
@@ -83,11 +82,9 @@ class SharedKitTests(unittest.TestCase):
     def building(self, name, *pieces):
         write_json(self.folder, name + "_Kit_layout.json", layout(*pieces))
         ctx = fake_engine.context(self.folder, building=name, content_path="/Game/Plynth/" + name,
-                                  kit={"content_path": KIT, "file": name + "_Kit.fbx",
+                                  kit={"content_path": KIT, "bundle": True,
                                        "pieces": [piece["mesh"] for piece in pieces]},
                                   data_files=[name + "_Kit_layout.json"])
-        with open(self.folder + "/" + name + "_Kit.fbx", "wb") as handle:
-            handle.write(b"fbx")
         return ctx
 
     # The package paths under the shared kit folder, staging included.
@@ -156,17 +153,12 @@ class SharedKitTests(unittest.TestCase):
             kit.run(self.building("House", WALL))
         self.assertIn("no Plynth fingerprint", caught.exception.message)
 
-    def test_the_staging_folder_is_empty_afterwards_and_after_a_failed_move(self):
-        ctx = self.building("House", WALL, CORNER)
-        with mock.patch.object(ue, "rename", lambda old, new: False):
-            with self.assertRaises(LinkError):
-                kit.run(ctx)
-        self.assertEqual(self.shared(), [])
-
-    def test_a_stale_staging_folder_from_an_earlier_send_is_cleared(self):
-        self.store.add(StaticMesh(KIT + "/_Incoming/SM_Old", ["S0"]))
-        kit.run(self.building("House", WALL))
-        self.assertEqual(self.shared(), [kit_shared.piece_path(KIT, WALL)])
+    def test_a_kit_that_is_not_made_of_bundle_meshes_is_refused(self):
+        ctx = self.building("House", WALL)
+        ctx.job["kit"] = {"content_path": KIT, "file": "House_Kit.fbx", "pieces": [WALL["mesh"]]}
+        with self.assertRaises(LinkError) as caught:
+            kit.run(ctx)
+        self.assertEqual(caught.exception.code, "import_failed")
 
     def test_cleanup_never_deletes_a_piece_another_building_uses(self):
         kit.run(self.building("House", WALL))
@@ -188,14 +180,14 @@ class SharedKitTests(unittest.TestCase):
             self.assertNotIn(path, ctx.all_mesh_paths(with_kit=False))
 
     def test_a_missing_or_old_layout_is_an_import_error(self):
-        ctx = fake_engine.context(self.folder, kit={"content_path": KIT, "file": "House_Kit.fbx", "pieces": []},
+        ctx = fake_engine.context(self.folder, kit={"content_path": KIT, "bundle": True, "pieces": []},
                                   data_files=[])
         with self.assertRaises(LinkError):
             ctx.read_kit_layout()
         old = layout(WALL)
         old["version"] = 1
         write_json(self.folder, "House_Kit_layout.json", old)
-        ctx = fake_engine.context(self.folder, kit={"content_path": KIT, "file": "House_Kit.fbx", "pieces": []},
+        ctx = fake_engine.context(self.folder, kit={"content_path": KIT, "bundle": True, "pieces": []},
                                   data_files=["House_Kit_layout.json"])
         with self.assertRaises(LinkError) as caught:
             ctx.read_kit_layout()
@@ -240,7 +232,7 @@ class SharedKitTests(unittest.TestCase):
         kit.run(ctx)
         path = kit_shared.piece_path(KIT, OPENING)
         self.assertEqual(path, old_path + kit_shared.CONTENT_SUFFIX)
-        self.assertEqual(self.imports, [(self.folder + "/House_Kit.fbx", KIT + "/_Incoming", [OPENING["mesh"]])])
+        self.assertEqual(self.imports, [[OPENING["mesh"]]])
         self.assertIs(self.store.assets[old_path], old)
         self.assertEqual(old.tags, {ue.TAG_SOURCE: OPENING["hash"]})
         piece = self.store.assets[path]
@@ -331,10 +323,9 @@ class PlanTests(unittest.TestCase):
 
     def test_names(self):
         self.assertEqual(kit_shared.kind_folder("wall"), "Wall")
-        self.assertEqual(kit_shared.piece_path(KIT + "/", WALL), KIT + "/Wall/" + WALL["mesh"] + "_c2")
+        self.assertEqual(kit_shared.piece_path(KIT + "/", WALL), KIT + "/Wall/" + WALL["mesh"] + "_c3")
         self.assertEqual(kit_shared.layout_name(["a.json", "House_Kit_layout.json"]), "House_Kit_layout.json")
         self.assertIsNone(kit_shared.layout_name(["a.json"]))
-        self.assertEqual(kit_shared.staging_folder(KIT), KIT + "/_Incoming")
 
 
 if __name__ == "__main__":

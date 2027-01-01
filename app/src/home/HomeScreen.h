@@ -36,6 +36,8 @@ public:
     void setOpenProject(const QString& name);
     // Reads the recent list again, with the small pictures, without the rest of the page.
     void refreshRecent();
+    // Shows that a project is opening: its card says so. An empty folder ends it. The window holds the clicks back.
+    void setOpening(const QString& folder);
 
 signals:
     void newProjectRequested();
@@ -62,6 +64,7 @@ private:
     void chainTabOrder();
     int cardColumns() const;
     void loadSampleIcons();
+    void markOpening();
 
     LibraryHost& host_;
     QScrollArea* mainScroll_ = nullptr;
@@ -71,6 +74,8 @@ private:
     // The project cards in list order, or the one empty note, as the grid shows them.
     QList<QWidget*> cards_;
     int shownColumns_ = 0;
+    // The folder of the project that is opening, empty when none is.
+    QString opening_;
     QPushButton* create_ = nullptr;
     QPushButton* open_ = nullptr;
     // The rows and links of the right column in reading order, for the Tab order.

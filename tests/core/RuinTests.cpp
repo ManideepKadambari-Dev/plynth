@@ -1,3 +1,4 @@
+#include "NativeSceneSupport.h"
 #include "SchemaSupport.h"
 #include "SquareFixtures.h"
 #include "TestSupport.h"
@@ -304,26 +305,6 @@ TEST_CASE("rubble can be left out and glass kept", "[core][ruin]")
     }
 }
 
-TEST_CASE("the build job of a ruin fits the job schema", "[core][ruin][json]")
-{
-    const Project p = ruinedTwoFloors(4, 0.8);
-    const BuildPlan plan = makeBuildPlan(p, {});
-    test::TempDir tmp("ruin-job");
-    const Json job = makeBuildJob(p, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    bool anyBreaks = false;
-    for (const Json& floor : job["params"]["floors"]) {
-        if (!floor.contains("wall_breaks")) continue;
-        anyBreaks = true;
-        for (const Json& b : floor["wall_breaks"]) {
-            CHECK(b["outline"].size() == b["right"].size());
-            CHECK(b["thickness"].get<double>() == Approx(0.2));
-        }
-    }
-    CHECK(anyBreaks);
-    const std::string problem = test::schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump()));
-    INFO(problem);
-    CHECK(problem.empty());
-}
 
 TEST_CASE("a ruin cuts open the wall collision it reaches", "[core][ruin]")
 {
@@ -434,4 +415,26 @@ TEST_CASE("a ruin survives a save and a read", "[core][ruin][json]")
     const PlanRead read = planFromJson(json);
     test::requireOk(read.status);
     CHECK(read.plan.ruin == p.plan.ruin);
+}
+
+TEST_CASE("a ruin builds natively with broken walls", "[core][ruin][native]")
+{
+    const Project p = ruinedTwoFloors(4, 0.8);
+    // Walls that run along x and walls that run along y are both broken.
+    const BuildPlan plan = makeBuildPlan(p, BuildAssetSource{});
+    bool alongX = false;
+    bool alongY = false;
+    for (const std::vector<WallBreak>& breaks : plan.wallBreaks) {
+        for (const WallBreak& b : breaks) {
+            const bool oddWall = b.wall.back() == '1' || b.wall.back() == '3';
+            alongX = alongX || oddWall;
+            alongY = alongY || !oddWall;
+        }
+    }
+    CHECK(alongX);
+    CHECK(alongY);
+    const auto built = test::buildNatively(p, "ruin-native");
+    INFO(built->errors());
+    CHECK(built->report.errorCount() == 0);
+    CHECK_FALSE(built->ofKind("walls").empty());
 }

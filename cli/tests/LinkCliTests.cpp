@@ -5,12 +5,19 @@
 
 #include <plynth/core/ExportGroups.h>
 #include <plynth/core/ProjectFiles.h>
-#include <plynth/core/UnrealRemote.h>
+#include <plynth/core/UnrealConnection.h>
+#include <plynth/core/UnrealPlugin.h>
+
+#include <process.h>
+
+#include <plynth/core/native/GlbReader.h>
+#include <plynth/core/native/GlbWriter.h>
 
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json-schema.hpp>
 
 #include <algorithm>
+#include <array>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -202,15 +209,22 @@ private:
     int runs_ = 0;
 };
 
+// The process file of one test's fake Unreal editors, in a folder of its own that also holds their projects.
+std::string unrealProcessFile(const std::string& name) {
+    const fs::path folder = fs::temp_directory_path() / ("plynth-cli-unreal-" + std::to_string(_getpid()) + "-" + name);
+    std::error_code ignored;
+    fs::remove_all(folder, ignored);
+    fs::create_directories(folder);
+    return utf8(folder / "unreal-processes.json");
+}
+
 // A built square room with a fake Blender, the stand in link script and a fake Unreal editor on the test's own
-// port, which the endpoint variable points the link at. Never Unreal's own group or the headless check's port.
+// port, listed in the test's own process file so the link sees it and no real editor.
 struct LinkSample {
     LinkSample(const std::string& name, int editorPort)
         : port(editorPort),
-          endpoint("PLYNTH_UNREAL_MULTICAST", std::string(plynth::test::kFakeEditorGroup) + ":" + std::to_string(editorPort)),
+          endpoint("PLYNTH_UNREAL_PROCESSES", unrealProcessFile(name)),
           sample(name) {
-        REQUIRE(port != plynth::kUnrealMulticastPort);
-        REQUIRE(port != 6866);
         scripts = sample.temp.path() / "unreal";
         fs::create_directories(scripts);
         std::ofstream(scripts / "plynth_link.py") << "# stand in for the link script\n";
@@ -235,7 +249,7 @@ struct LinkSample {
 
     // Runs "link unreal send" with the fake Blender and any extra options.
     Outcome send(std::vector<std::string> extra = {}) const {
-        std::vector<std::string> args = {"send", "--blender", utf8(fake)};
+        std::vector<std::string> args = {"send"};
         args.insert(args.end(), extra.begin(), extra.end());
         return link(args);
     }
@@ -244,7 +258,7 @@ struct LinkSample {
     void openEditor(const std::string& project) {
         editor.reset();
         editor = std::make_unique<plynth::test::FakeUnrealEditor>(
-            port, "node-" + project, project, [this](const std::string& command) { return script.run(command); });
+            port, project, [this](const std::string& command) { return script.run(command); });
         REQUIRE(editor->ready());
     }
 
@@ -483,9 +497,21 @@ TEST_CASE("a send carries the looks in the job and asks the export for the room 
     CHECK(plain.at("looks").at("far_glass").at("distance") == kDefaultFarGlassDistance);
     CHECK(plain.at("looks").at("variation").is_null());
     CHECK(plain.at("looks").at("fake_interiors") == false);
+    CHECK_FALSE(nlohmann::json::parse(readFile(flat.work() / "link_report.json")).at("export").contains("interiors"));
 
+    // Two pictures of one red pixel stand in for the rooms, so the test takes no pictures of its own.
+    const std::array<unsigned char, 72> red{
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00,
+        0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53, 0xde, 0x00, 0x00, 0x00,
+        0x0f, 0x49, 0x44, 0x41, 0x54, 0x78, 0x01, 0x01, 0x04, 0x00, 0xfb, 0xff, 0x00, 0xc8, 0x1e, 0x1e, 0x02, 0xb6,
+        0x01, 0x05, 0x0e, 0x12, 0x4f, 0x29, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82};
+    const fs::path rooms = flat.sample.folder / "rooms";
+    fs::create_directories(rooms);
+    for (const char* name : {"hall.png", "kitchen.png"}) {
+        std::ofstream(rooms / name, std::ios::binary).write(reinterpret_cast<const char*>(red.data()), static_cast<std::streamsize>(red.size()));
+    }
     REQUIRE(flat.link({"set", "--tint", "0.9,0.9,1", "--random", "1", "--far-glass", "40", "--fake-interiors", "on",
-                       "--bake-wear", "on"}).exitCode == kExitOk);
+                       "--interiors-folder", utf8(rooms), "--bake-wear", "on"}).exitCode == kExitOk);
     REQUIRE(flat.link({"set", "--copy", "Copy_2", "--dirt", "0.8"}).exitCode == kExitOk);
     REQUIRE(flat.send().exitCode == kExitOk);
     nlohmann::json job = nlohmann::json::parse(readFile(flat.work() / "unreal_job.json"));
@@ -499,6 +525,16 @@ TEST_CASE("a send carries the looks in the job and asks the export for the room 
     CHECK(looks.at("shape_wear") == true);
     CHECK(looks.at("far_glass").at("distance") == 40.0);
     CHECK(looks.at("fake_interiors") == true);
+
+    // The export wrote the atlas and the file the link script finds beside the job's other files.
+    const nlohmann::json interiors = nlohmann::json::parse(readFile(flat.work() / "link_report.json")).at("export").at("interiors");
+    CHECK(interiors.at("rooms") == 2);
+    CHECK(interiors.at("columns") == 2);
+    CHECK(interiors.at("rows") == 1);
+    CHECK(fs::is_regular_file(flat.outFolder() / interiors.at("atlas").get<std::string>()));
+    const nlohmann::json doc = nlohmann::json::parse(readFile(plynth::pathFromUtf8(interiors.at("file").get<std::string>())));
+    CHECK(doc.at("format") == "plynth-interiors");
+    CHECK(doc.at("pictures").at(0).at("file") == "hall.png");
 }
 
 TEST_CASE("link unreal set stores the Nanite, distance version and light distance switches and a send carries them", "[cli][link][draw]") {
@@ -580,37 +616,6 @@ TEST_CASE("link unreal set stores the small props switch and a send carries it o
     CHECK_FALSE(flat.options().at("links").at("unreal").contains("cheap_small_props"));
 }
 
-TEST_CASE("link unreal set stores the merge parts switch and a send stops merging only when off", "[cli][link][draw]") {
-    LinkSample flat("link-merge-parts", 7213);
-    const auto before = flat.link({"status"});
-    REQUIRE(before.exitCode == kExitOk);
-    CHECK(before.answer.at("result").at("settings").at("merge_parts") == true);
-
-    flat.openEditor("Game");
-    REQUIRE(flat.send().exitCode == kExitOk);
-    CHECK_FALSE(nlohmann::json::parse(readFile(flat.work() / "unreal_job.json")).contains("merge_parts"));
-    const fs::path exportJob = flat.sample.folder / "build" / "export_work" / "job.json";
-    CHECK(nlohmann::json::parse(readFile(exportJob)).at("params").at("shaping").at("merge_parts") == true);
-
-    const auto off = flat.link({"set", "--merge-parts", "off"});
-    REQUIRE(off.exitCode == kExitOk);
-    CHECK(off.answer.at("result").at("settings").at("merge_parts") == false);
-    nlohmann::json saved = flat.options();
-    requireSchema("export-options.schema.json", saved);
-    CHECK(saved.at("links").at("unreal").at("merge_parts") == false);
-
-    REQUIRE(flat.send().exitCode == kExitOk);
-    nlohmann::json job = nlohmann::json::parse(readFile(flat.work() / "unreal_job.json"));
-    requireSchema("unreal-job.schema.json", job);
-    CHECK(job.at("merge_parts") == false);
-    CHECK_FALSE(nlohmann::json::parse(readFile(exportJob)).at("params").at("shaping").contains("merge_parts"));
-
-    const std::string kept = readFile(flat.sample.folder / "export-options.json");
-    CHECK(flat.link({"set", "--merge-parts", "maybe"}).exitCode != kExitOk);
-    CHECK(readFile(flat.sample.folder / "export-options.json") == kept);
-    REQUIRE(flat.link({"set", "--merge-parts", "on"}).exitCode == kExitOk);
-    CHECK_FALSE(flat.options().at("links").at("unreal").contains("merge_parts"));
-}
 
 TEST_CASE("link unreal set stores how doors and windows reach the game and a send carries it", "[cli][link][openings]") {
     LinkSample flat("link-openings", 7187);
@@ -819,7 +824,7 @@ TEST_CASE("link unreal send puts the building into the open editor and links it"
     CHECK(shown.at("target_open") == true);
     CHECK(shown.at("search_problem").is_null());
     REQUIRE(shown.at("editors").size() == 1);
-    CHECK(shown.at("editors").at(0).at("id") == "node-Game");
+    CHECK(shown.at("editors").at(0).at("id") == flat.editor->nodeId());
     CHECK(shown.at("editors").at(0).at("is_target") == true);
     CHECK(shown.at("settings").at("target").at("project_name") == "Game");
     CHECK(shown.at("last_report").at("job_id") == report.at("job_id"));
@@ -837,6 +842,7 @@ TEST_CASE("a building named like a shared folder of Content/Plynth is sent to a 
     nlohmann::json project = nlohmann::json::parse(readFile(file));
     project["name"] = "Kit";
     std::ofstream(file, std::ios::binary) << project.dump(2);
+    REQUIRE(kit.build({"--no-sync"}).exitCode == kExitOk);
     kit.openEditor("Game");
     const auto sent = kit.send();
     REQUIRE(sent.exitCode == kExitOk);
@@ -845,23 +851,6 @@ TEST_CASE("a building named like a shared folder of Content/Plynth is sent to a 
     CHECK(job.at("building") == "Kit_Building");
 }
 
-TEST_CASE("a send says which walls are too thin for Unreal Engine's lighting and changes nothing", "[cli][link][lumen]") {
-    LinkSample flat("link-lumen", 7043);
-    flat.openEditor("Game");
-    const auto plain = flat.send();
-    REQUIRE(plain.exitCode == kExitOk);
-    CHECK_FALSE(plain.answer.at("result").contains("notes"));
-
-    REQUIRE(flat.sample.run({"wall", "set", "w1", "--thickness", "0.06"}).exitCode == kExitOk);
-    const auto thin = flat.send();
-    REQUIRE(thin.exitCode == kExitOk);
-    const auto& report = thin.answer.at("result");
-    requireSchema("link-report.schema.json", report);
-    CHECK(report.at("status").at("code") == "ok");
-    REQUIRE(report.at("notes").size() == 1);
-    CHECK(report.at("notes").at(0) == "Floor 1 has 1 wall thinner than 0.10 m (w1, thinnest 0.06 m): light may leak through it in "
-                                      "Unreal Engine. Make it at least 0.10 m thick.");
-}
 
 TEST_CASE("a second send updates the assets in place and keeps the actors", "[cli][link]") {
     LinkSample flat("link-twice", 7067);
@@ -919,7 +908,7 @@ TEST_CASE("the send, sync and report answers carry the interior entry only when 
     CHECK(sent.answer.at("result").at("interior") ==
           nlohmann::json{{"blueprint", "/Game/Plynth/Game/BP_Game_Interior"}, {"data_layer", "/Game/Plynth/DataLayers/DL_Plynth_Interiors"}});
 
-    const auto synced = flat.link({"sync", "--blender", utf8(flat.fake)});
+    const auto synced = flat.link({"sync"});
     REQUIRE(synced.exitCode == kExitOk);
     requireSchema("link-report.schema.json", synced.answer.at("result"));
     CHECK(synced.answer.at("result").at("interior").at("data_layer") == "/Game/Plynth/DataLayers/DL_Plynth_Interiors");
@@ -934,46 +923,6 @@ TEST_CASE("the send, sync and report answers carry the interior entry only when 
     CHECK(again.answer.at("result").at("interior") == flatLevel.answer.at("result").at("interior"));
 }
 
-TEST_CASE("link unreal sync needs a send first, then sends the stored parts and only what changed", "[cli][link][sync]") {
-    LinkSample flat("link-sync", 7062);
-    flat.openEditor("Game");
-    const auto early = flat.link({"sync", "--blender", utf8(flat.fake)});
-    CHECK(early.exitCode != kExitOk);
-    CHECK(errorCode(early) == "not_found");
-    CHECK(flat.script.runs() == 0);
-
-    REQUIRE(flat.send().exitCode == kExitOk);
-    CHECK(flat.script.job().at("changed").at("everything") == true);
-    REQUIRE(flat.link({"set", "--send", "shell,props"}).exitCode == kExitOk);
-
-    const auto synced = flat.link({"sync", "--blender", utf8(flat.fake)});
-    REQUIRE(synced.exitCode == kExitOk);
-    CHECK(synced.answer.at("command") == "link unreal sync");
-    const auto& report = synced.answer.at("result");
-    requireSchema("link-report.schema.json", report);
-    CHECK(flat.script.job().at("send") == nlohmann::json{{"shell", true}, {"openings", false}, {"props", true}});
-    const nlohmann::json changed = flat.script.job().at("changed");
-    CHECK(changed.at("everything") == false);
-    REQUIRE_FALSE(changed.at("meshes").empty());
-    for (const auto& [name, flag] : changed.at("meshes").items()) {
-        CHECK(flag == false);
-    }
-    CHECK(report.at("sync").at("everything") == false);
-    CHECK(report.at("sync").at("meshes").at("changed") == 0);
-    CHECK(report.at("sync").at("meshes").at("unchanged").get<int>() > 0);
-    CHECK(report.at("timing").at("editor_ms") == 900);
-    CHECK(report.at("timing").at("deliver_ms").get<long long>() >= 0);
-
-    const auto again = flat.link({"sync", "--blender", utf8(flat.fake), "--no-reuse"});
-    REQUIRE(again.exitCode == kExitOk);
-    CHECK(flat.script.job().at("changed").at("everything") == true);
-
-    CHECK(flat.link({"sync", "--what", "shell"}).exitCode == kExitBadArguments);
-    flat.closeEditor();
-    const auto closed = flat.link({"sync", "--blender", utf8(flat.fake)});
-    CHECK(closed.exitCode != kExitOk);
-    CHECK(errorCode(closed) == "engine_not_found");
-}
 
 TEST_CASE("a send with no editor, or with several and none chosen, names the problem", "[cli][link]") {
     LinkSample flat("link-no-editor", 7044);
@@ -994,43 +943,24 @@ TEST_CASE("a send with no editor, or with several and none chosen, names the pro
 
     flat.openEditor("Game");
     FakeLinkScript other;
-    plynth::test::FakeUnrealEditor castle(flat.port, "node-Castle", "Castle",
-                                          [&other](const std::string& command) { return other.run(command); });
+    plynth::test::FakeUnrealEditor castle(flat.port + 500, "Castle", [&other](const std::string& command) { return other.run(command); });
     REQUIRE(castle.ready());
     const auto several = flat.send();
     CHECK(several.exitCode == kExitFailed);
     CHECK(errorCode(several) == "engine_not_found");
     const std::string message = several.answer.at("error").at("message").get<std::string>();
-    CHECK(message.find("node-Game") != std::string::npos);
-    CHECK(message.find("node-Castle") != std::string::npos);
+    CHECK(message.find(flat.editor->nodeId()) != std::string::npos);
+    CHECK(message.find(castle.nodeId()) != std::string::npos);
 
-    const auto chosen = flat.send({"--editor", "node-Castle"});
+    const auto chosen = flat.send({"--editor", castle.nodeId()});
     REQUIRE(chosen.exitCode == kExitOk);
     CHECK(chosen.answer.at("result").at("target").at("project_name") == "Castle");
     CHECK(other.runs() == 1);
     CHECK(flat.script.runs() == 0);
-    const auto unknown = flat.send({"--editor", "node-Nowhere"});
+    const auto unknown = flat.send({"--editor", "99999"});
     CHECK(errorCode(unknown) == "engine_not_found");
 }
 
-TEST_CASE("a blocked link export sends nothing and --force sends past it", "[cli][link]") {
-    LinkSample flat("link-blocked", 7045);
-    flat.openEditor("Game");
-    flat.setMode("quality_fail");
-    const auto blocked = flat.send();
-    CHECK(blocked.exitCode == kExitFailed);
-    CHECK(errorCode(blocked) == "quality_failed");
-    CHECK(flat.script.runs() == 0);
-    CHECK_FALSE(flat.options().contains("links"));
-    const auto report = flat.link({"report"});
-    REQUIRE(report.exitCode == kExitOk);
-    CHECK(report.answer.at("result").at("status").at("code") == "quality_failed");
-
-    const auto forced = flat.send({"--force"});
-    REQUIRE(forced.exitCode == kExitOk);
-    CHECK(forced.answer.at("result").at("export").at("forced") == true);
-    CHECK(flat.script.runs() == 1);
-}
 
 TEST_CASE("a self check send keeps the checks and warns about the failed ones", "[cli][link]") {
     LinkSample flat("link-self-check", 7046);
@@ -1146,110 +1076,10 @@ TEST_CASE("pack materials off sends no textures", "[cli][link]") {
     CHECK(job.at("materials_file").is_null());
 }
 
-TEST_CASE("the link sends the gameplay data file with gameplay on", "[cli][link][gameplay]") {
-    LinkSample flat("link-gameplay", 7051);
-    flat.openEditor("Game");
-    REQUIRE(flat.link({"set", "--gameplay", "on"}).exitCode == kExitOk);
-    const auto sent = flat.send();
-    REQUIRE(sent.exitCode == kExitOk);
-    const auto& gameplay = sent.answer.at("result").at("export").at("gameplay");
-    CHECK(gameplay.at("enabled") == true);
-    REQUIRE(gameplay.at("file").is_string());
-    const fs::path file = plynth::pathFromUtf8(gameplay.at("file").get<std::string>());
-    CHECK(file.parent_path().filename() == "out");
-    CHECK(fs::exists(file));
-    bool listed = false;
-    const nlohmann::json job = flat.script.job();
-    for (const auto& name : job.at("data_files")) {
-        listed = listed || name.get<std::string>().ends_with("_gameplay.json");
-    }
-    CHECK(listed);
-}
 
-TEST_CASE("the link sends the kit and its layout with the kit on", "[cli][link][kit]") {
-    LinkSample flat("link-kit-on", 7052);
-    useLibrary(flat);
-    flat.openEditor("Game");
-    REQUIRE(flat.link({"set", "--kit", "on"}).exitCode == kExitOk);
-    const auto sent = flat.send();
-    REQUIRE(sent.exitCode == kExitOk);
-    const auto& kit = sent.answer.at("result").at("export").at("kit");
-    CHECK(kit.at("asked") == true);
-    CHECK(kit.at("written") == true);
-    CHECK(kit.at("skipped").is_null());
-    CHECK(kit.at("pieces").get<int>() > 0);
-    const fs::path kitFile = flat.outEnding("_Kit.fbx");
-    const fs::path layoutFile = flat.outEnding("_Kit_layout.json");
-    REQUIRE_FALSE(kitFile.empty());
-    REQUIRE_FALSE(layoutFile.empty());
-    CHECK(kit.at("file") == utf8(kitFile));
-    CHECK(kit.at("layout_file") == utf8(layoutFile));
-    requireSchema("kit-layout.schema.json", nlohmann::json::parse(readFile(layoutFile)));
-    CHECK(flat.script.job().at("kit").is_object());
-}
 
-TEST_CASE("a project that never set the kit sends it, and an explicit off is kept in the file", "[cli][link][kit]") {
-    LinkSample flat("link-kit-default", 7060);
-    useLibrary(flat);
-    flat.openEditor("Game");
-    CHECK(flat.sample.run({"export", "kit"}).answer.at("result").at("enabled") == true);
-    CHECK_FALSE(fs::exists(flat.sample.folder / "export-options.json"));
-    const auto sent = flat.send();
-    REQUIRE(sent.exitCode == kExitOk);
-    const auto& kit = sent.answer.at("result").at("export").at("kit");
-    CHECK(kit.at("asked") == true);
-    CHECK(kit.at("written") == true);
-    CHECK_FALSE(flat.outEnding("_Kit.fbx").empty());
-    CHECK(flat.script.job().at("kit").is_object());
 
-    REQUIRE(flat.link({"set", "--kit", "off"}).exitCode == kExitOk);
-    nlohmann::json saved = flat.options();
-    requireSchema("export-options.schema.json", saved);
-    CHECK(saved.at("links").at("unreal").at("kit") == false);
-    CHECK(flat.link({"status"}).answer.at("result").at("settings").at("kit") == false);
-    CHECK(flat.sample.run({"export", "kit"}).answer.at("result").at("enabled") == false);
-}
 
-TEST_CASE("a send with the kit on and no library leaves the kit out and still succeeds", "[cli][link][kit]") {
-    LinkSample flat("link-kit-nolibrary", 7053);
-    REQUIRE(plynth::cli::testing::runChecked({"settings", "set", "--library", "none"}).exitCode == kExitOk);
-    flat.openEditor("Game");
-    REQUIRE(flat.link({"set", "--kit", "on"}).exitCode == kExitOk);
-    const auto sent = flat.send();
-    REQUIRE(sent.exitCode == kExitOk);
-    const auto& kit = sent.answer.at("result").at("export").at("kit");
-    CHECK(kit.at("asked") == true);
-    CHECK(kit.at("written") == false);
-    REQUIRE(kit.at("skipped").is_string());
-    CHECK_FALSE(kit.at("skipped").get<std::string>().empty());
-    CHECK(flat.outEnding("_Kit.fbx").empty());
-    CHECK_FALSE(flat.outEnding(".fbx").empty());
-    CHECK(flat.script.job().at("kit").is_null());
-}
-
-TEST_CASE("link send takes the kit library from --library and refuses a bad one", "[cli][link][kit]") {
-    LinkSample flat("link-kit-library-option", 7054);
-    const fs::path library = useLibrary(flat);
-    REQUIRE(plynth::cli::testing::runChecked({"settings", "set", "--library", "none"}).exitCode == kExitOk);
-    flat.openEditor("Game");
-    REQUIRE(flat.link({"set", "--kit", "on"}).exitCode == kExitOk);
-
-    const auto without = flat.send();
-    REQUIRE(without.exitCode == kExitOk);
-    CHECK(without.answer.at("result").at("export").at("kit").at("written") == false);
-
-    const auto with = flat.send({"--library", utf8(library)});
-    REQUIRE(with.exitCode == kExitOk);
-    CHECK(with.answer.at("result").at("export").at("kit").at("written") == true);
-    CHECK_FALSE(flat.outEnding("_Kit.fbx").empty());
-
-    const int runs = flat.script.runs();
-    const auto refused = flat.send({"--library", utf8(flat.sample.temp.path() / "typo")});
-    CHECK(refused.exitCode == kExitFailed);
-    CHECK(errorCode(refused) == "no_library");
-    CHECK(flat.script.runs() == runs);
-    CHECK_FALSE(flat.outEnding("_Kit.fbx").empty());
-}
 
 TEST_CASE("a send says why a broken configured library left the kit out", "[cli][link][kit]") {
     LinkSample flat("link-kit-broken-library", 7055);
@@ -1291,7 +1121,8 @@ TEST_CASE("the link's kit uses a custom opening shape from --library", "[cli][li
     addCustomShapeDoor(flat, library / "shapes", "ghost_link_o1");
     const fs::path fresh = freshCopy(library);
     REQUIRE(flat.link({"set", "--kit", "on"}).exitCode == kExitOk);
-    REQUIRE(flat.build().exitCode == kExitOk);
+    // The build knows the shape too, or the door would be missing from it and the send refused.
+    REQUIRE(flat.build({"--library", utf8(library)}).exitCode == kExitOk);
 
     flat.openEditor("Game");
     const auto sent = flat.send({"--library", utf8(fresh)});
@@ -1302,26 +1133,6 @@ TEST_CASE("the link's kit uses a custom opening shape from --library", "[cli][li
     CHECK(readFile(layoutFile).find("\"kind\": \"opening\"") != std::string::npos);
 }
 
-TEST_CASE("link unreal set --kit off removes the kit files at the next send", "[cli][link][kit]") {
-    LinkSample flat("link-kit-off", 7058);
-    useLibrary(flat);
-    flat.openEditor("Game");
-    REQUIRE(flat.link({"set", "--kit", "on"}).exitCode == kExitOk);
-    REQUIRE(flat.send().exitCode == kExitOk);
-    REQUIRE_FALSE(flat.outEnding("_Kit.fbx").empty());
-    REQUIRE_FALSE(flat.outEnding("_Kit_layout.json").empty());
-
-    REQUIRE(flat.link({"set", "--kit", "off"}).exitCode == kExitOk);
-    const auto sent = flat.send();
-    REQUIRE(sent.exitCode == kExitOk);
-    const auto& kit = sent.answer.at("result").at("export").at("kit");
-    CHECK(kit.at("asked") == false);
-    CHECK(kit.at("written") == false);
-    CHECK(flat.outEnding("_Kit.fbx").empty());
-    CHECK(flat.outEnding("_Kit_layout.json").empty());
-    CHECK_FALSE(flat.outEnding(".fbx").empty());
-    CHECK(flat.script.job().at("kit").is_null());
-}
 
 TEST_CASE("link unreal remove takes the building out, unlinks it and needs --yes for the folder", "[cli][link][remove]") {
     LinkSample flat("link-remove", 7063);
@@ -1460,7 +1271,7 @@ TEST_CASE("the link commands never change plan.json or project.json", "[cli][lin
     REQUIRE(flat.link({"set", "--kit", "on", "--send", "shell"}).exitCode == kExitOk);
     REQUIRE(flat.send().exitCode == kExitOk);
     REQUIRE(flat.link({"unlink"}).exitCode == kExitOk);
-    REQUIRE(flat.link({"remove", "--editor", "node-Game"}).exitCode == kExitOk);
+    REQUIRE(flat.link({"remove", "--editor", flat.editor->nodeId()}).exitCode == kExitOk);
     CHECK(readFile(flat.sample.folder / "plan.json") == plan);
     CHECK(readFile(flat.sample.folder / "project.json") == project);
 }
@@ -1613,4 +1424,304 @@ TEST_CASE("link unreal set stores the shadows per room and the all shadows switc
                                       : nlohmann::json::object();
     CHECK_FALSE(unreal.contains("shadows_per_room"));
     CHECK_FALSE(unreal.contains("light_shadows"));
+}
+
+TEST_CASE("link unreal plugin shows the open project's plugin and install puts it in", "[cli][link][plugin]") {
+    LinkSample flat("link-plugin", 7111);
+    const fs::path source = flat.scripts / "PlynthLink";
+    fs::create_directories(source / "Source");
+    std::ofstream(source / "PlynthLink.uplugin") << R"({"VersionName": "0.7.0"})";
+    std::ofstream(source / "Source" / "Module.cpp") << "int x;";
+    flat.openEditor("Game");
+
+    const auto shown = flat.link({"plugin"});
+    REQUIRE(shown.exitCode == kExitOk);
+    const auto& state = shown.answer.at("result");
+    CHECK(state.at("state") == "old");
+    CHECK(state.at("editor_open") == true);
+    CHECK(state.at("loaded") == true);
+    CHECK(state.at("engine_version") == "5.9.0");
+    CHECK(state.at("shipped_version") == "0.7.0");
+    CHECK(state.at("build") == "source");
+    CHECK(state.at("restart_needed") == false);
+    CHECK(fs::path(state.at("uproject").get<std::string>()) == flat.editor->projectRoot() / "Game.uproject");
+
+    const auto installed = flat.link({"plugin", "install"});
+    REQUIRE(installed.exitCode == kExitOk);
+    const auto& after = installed.answer.at("result");
+    CHECK(after.at("state") == "installed");
+    CHECK(after.at("installed_version") == "0.7.0");
+    CHECK(after.at("changed").at("copied") == true);
+    CHECK(after.at("restart_needed") == true);
+    CHECK(fs::is_regular_file(flat.editor->projectRoot() / "Plugins" / "PlynthLink" / "Source" / "Module.cpp"));
+
+    const fs::path other = flat.sample.temp.path() / "Closed";
+    fs::create_directories(other);
+    std::ofstream(other / "Closed.uproject") << R"({"FileVersion": 3, "EngineAssociation": "5.9"})";
+    const auto closed = flat.link({"plugin", "install", "--uproject", utf8(other / "Closed.uproject")});
+    REQUIRE(closed.exitCode == kExitOk);
+    CHECK(closed.answer.at("result").at("state") == "installed");
+    CHECK(closed.answer.at("result").at("editor_open") == false);
+    CHECK(closed.answer.at("result").at("loaded").is_null());
+    CHECK(closed.answer.at("result").at("restart_needed") == false);
+    CHECK(closed.answer.at("result").at("changed").at("enabled_plugins") == nlohmann::json::array({"PlynthLink", "PythonScriptPlugin"}));
+    flat.closeEditor();
+    const auto none = flat.link({"plugin"});
+    CHECK(none.exitCode == kExitFailed);
+    CHECK(errorCode(none) == "not_found");
+}
+
+TEST_CASE("the link sends the gameplay data file with gameplay on", "[cli][link][gameplay]") {
+    LinkSample flat("link-gameplay-native", 7051);
+    flat.openEditor("Game");
+    REQUIRE(flat.link({"set", "--gameplay", "on"}).exitCode == kExitOk);
+    const auto sent = flat.send();
+    REQUIRE(sent.exitCode == kExitOk);
+    const auto& gameplay = sent.answer.at("result").at("export").at("gameplay");
+    CHECK(gameplay.at("enabled") == true);
+    REQUIRE(gameplay.at("file").is_string());
+    const fs::path file = plynth::pathFromUtf8(gameplay.at("file").get<std::string>());
+    CHECK(file.parent_path().filename() == "out");
+    CHECK(fs::exists(file));
+    bool listed = false;
+    const nlohmann::json job = flat.script.job();
+    for (const auto& name : job.at("data_files")) {
+        listed = listed || name.get<std::string>().ends_with("_gameplay.json");
+    }
+    CHECK(listed);
+}
+
+TEST_CASE("a send with the kit on and no library leaves the kit out and still succeeds", "[cli][link][kit]") {
+    LinkSample flat("link-kit-nolib-native", 7053);
+    flat.openEditor("Game");
+    REQUIRE(flat.link({"set", "--kit", "on"}).exitCode == kExitOk);
+    const auto sent = flat.send();
+    REQUIRE(sent.exitCode == kExitOk);
+    const auto& kit = sent.answer.at("result").at("export").at("kit");
+    CHECK(kit.at("asked") == true);
+    CHECK(kit.at("written") == false);
+    CHECK_FALSE(kit.at("skipped").is_null());
+}
+
+TEST_CASE("link unreal sync needs a send first, then sends the stored building again", "[cli][link][sync]") {
+    LinkSample flat("link-sync-native", 7054);
+    flat.openEditor("Game");
+    const auto early = flat.link({"sync"});
+    CHECK(early.exitCode != kExitOk);
+    REQUIRE(flat.send().exitCode == kExitOk);
+    const auto synced = flat.link({"sync"});
+    REQUIRE(synced.exitCode == kExitOk);
+    CHECK(flat.editor->commands() == 2);
+}
+
+TEST_CASE("a send says which walls are too thin for Unreal Engine's lighting and changes nothing", "[cli][link][lumen]") {
+    LinkSample flat("link-lumen", 7043);
+    flat.openEditor("Game");
+    const auto plain = flat.send();
+    REQUIRE(plain.exitCode == kExitOk);
+    CHECK_FALSE(plain.answer.at("result").contains("notes"));
+
+    REQUIRE(flat.sample.run({"wall", "set", "w1", "--thickness", "0.06"}).exitCode == kExitOk);
+    REQUIRE(flat.build().exitCode == kExitOk);
+    const auto thin = flat.send();
+    REQUIRE(thin.exitCode == kExitOk);
+    const auto& report = thin.answer.at("result");
+    requireSchema("link-report.schema.json", report);
+    CHECK(report.at("status").at("code") == "ok");
+    REQUIRE(report.at("notes").size() == 1);
+    CHECK(report.at("notes").at(0) == "Floor 1 has 1 wall thinner than 0.10 m (w1, thinnest 0.06 m): light may leak through it in "
+                                      "Unreal Engine. Make it at least 0.10 m thick.");
+}
+
+namespace {
+
+// Gives the first material slot of the project's building file a name the naming rules refuse, so the export fails a check.
+void breakBuiltNames(const LinkSample& flat) {
+    const fs::path built = flat.sample.folder / "build" / "building.glb";
+    plynth::GlbRead read = plynth::readGlb(built);
+    REQUIRE(read.status.ok());
+    REQUIRE_FALSE(read.scene.materials.empty());
+    read.scene.materials[0].slot = "Wall One";
+    REQUIRE(plynth::writeGlb(read.scene, built).ok());
+}
+
+}
+
+TEST_CASE("a blocked link export sends nothing and --force sends past it", "[cli][link]") {
+    LinkSample flat("link-blocked", 7045);
+    flat.openEditor("Game");
+    breakBuiltNames(flat);
+    const auto blocked = flat.send();
+    CHECK(blocked.exitCode == kExitFailed);
+    CHECK(errorCode(blocked) == "quality_failed");
+    CHECK(flat.script.runs() == 0);
+    CHECK_FALSE(flat.options().contains("links"));
+    const auto report = flat.link({"report"});
+    REQUIRE(report.exitCode == kExitOk);
+    CHECK(report.answer.at("result").at("status").at("code") == "quality_failed");
+
+    const auto forced = flat.send({"--force"});
+    REQUIRE(forced.exitCode == kExitOk);
+    CHECK(forced.answer.at("result").at("export").at("forced") == true);
+    CHECK(flat.script.runs() == 1);
+}
+
+TEST_CASE("a send of a changed plan stops until the building is built again, and --force sends the old one", "[cli][link]") {
+    LinkSample flat("link-stale", 7241);
+    flat.openEditor("Game");
+    REQUIRE(flat.sample.run({"wall", "set", "w1", "--thickness", "0.3"}).exitCode == kExitOk);
+    const auto stale = flat.send();
+    CHECK(stale.exitCode == kExitFailed);
+    CHECK(errorCode(stale) == "quality_failed");
+    CHECK(stale.answer.at("error").at("message").get<std::string>().find("Build is up to date") != std::string::npos);
+    CHECK(flat.script.runs() == 0);
+
+    const auto forced = flat.send({"--force"});
+    REQUIRE(forced.exitCode == kExitOk);
+    CHECK(forced.answer.at("result").at("export").at("overridden") == nlohmann::json::array({"build_current"}));
+    CHECK(flat.script.runs() == 1);
+
+    REQUIRE(flat.build({"--no-sync"}).exitCode == kExitOk);
+    CHECK(flat.send().exitCode == kExitOk);
+}
+
+TEST_CASE("the link sends the kit and its layout with the kit on", "[cli][link][kit]") {
+    LinkSample flat("link-kit-on", 7052);
+    useLibrary(flat);
+    flat.openEditor("Game");
+    REQUIRE(flat.link({"set", "--kit", "on"}).exitCode == kExitOk);
+    const auto sent = flat.send();
+    REQUIRE(sent.exitCode == kExitOk);
+    const auto& kit = sent.answer.at("result").at("export").at("kit");
+    CHECK(kit.at("asked") == true);
+    CHECK(kit.at("written") == true);
+    CHECK(kit.at("skipped").is_null());
+    CHECK(kit.at("pieces").get<int>() > 0);
+    const fs::path layoutFile = flat.outEnding("_Kit_layout.json");
+    REQUIRE_FALSE(layoutFile.empty());
+    CHECK(kit.at("layout_file") == utf8(layoutFile));
+    requireSchema("kit-layout.schema.json", nlohmann::json::parse(readFile(layoutFile)));
+    CHECK(flat.script.job().at("kit").is_object());
+}
+
+TEST_CASE("a project that never set the kit sends it, and an explicit off is kept in the file", "[cli][link][kit]") {
+    LinkSample flat("link-kit-default", 7060);
+    useLibrary(flat);
+    flat.openEditor("Game");
+    CHECK(flat.sample.run({"export", "kit"}).answer.at("result").at("enabled") == true);
+    CHECK_FALSE(fs::exists(flat.sample.folder / "export-options.json"));
+    const auto sent = flat.send();
+    REQUIRE(sent.exitCode == kExitOk);
+    const auto& kit = sent.answer.at("result").at("export").at("kit");
+    CHECK(kit.at("asked") == true);
+    CHECK(kit.at("written") == true);
+    CHECK_FALSE(flat.outEnding("_Kit_layout.json").empty());
+    CHECK(flat.script.job().at("kit").is_object());
+
+    REQUIRE(flat.link({"set", "--kit", "off"}).exitCode == kExitOk);
+    nlohmann::json saved = flat.options();
+    requireSchema("export-options.schema.json", saved);
+    CHECK(saved.at("links").at("unreal").at("kit") == false);
+    CHECK(flat.link({"status"}).answer.at("result").at("settings").at("kit") == false);
+    CHECK(flat.sample.run({"export", "kit"}).answer.at("result").at("enabled") == false);
+}
+
+TEST_CASE("link send takes the kit library from --library and refuses a bad one", "[cli][link][kit]") {
+    LinkSample flat("link-kit-library-option", 7054);
+    const fs::path library = useLibrary(flat);
+    REQUIRE(plynth::cli::testing::runChecked({"settings", "set", "--library", "none"}).exitCode == kExitOk);
+    flat.openEditor("Game");
+    REQUIRE(flat.link({"set", "--kit", "on"}).exitCode == kExitOk);
+
+    const auto without = flat.send();
+    REQUIRE(without.exitCode == kExitOk);
+    CHECK(without.answer.at("result").at("export").at("kit").at("written") == false);
+
+    const auto with = flat.send({"--library", utf8(library)});
+    REQUIRE(with.exitCode == kExitOk);
+    CHECK(with.answer.at("result").at("export").at("kit").at("written") == true);
+    CHECK_FALSE(flat.outEnding("_Kit_layout.json").empty());
+
+    const int runs = flat.script.runs();
+    const auto refused = flat.send({"--library", utf8(flat.sample.temp.path() / "typo")});
+    CHECK(refused.exitCode == kExitFailed);
+    CHECK(errorCode(refused) == "no_library");
+    CHECK(flat.script.runs() == runs);
+    CHECK_FALSE(flat.outEnding("_Kit_layout.json").empty());
+}
+
+TEST_CASE("link unreal set --kit off removes the kit files at the next send", "[cli][link][kit]") {
+    LinkSample flat("link-kit-off", 7058);
+    useLibrary(flat);
+    flat.openEditor("Game");
+    REQUIRE(flat.link({"set", "--kit", "on"}).exitCode == kExitOk);
+    REQUIRE(flat.send().exitCode == kExitOk);
+    REQUIRE_FALSE(flat.outEnding("_Kit_layout.json").empty());
+
+    REQUIRE(flat.link({"set", "--kit", "off"}).exitCode == kExitOk);
+    const auto sent = flat.send();
+    REQUIRE(sent.exitCode == kExitOk);
+    const auto& kit = sent.answer.at("result").at("export").at("kit");
+    CHECK(kit.at("asked") == false);
+    CHECK(kit.at("written") == false);
+    CHECK(flat.outEnding("_Kit_layout.json").empty());
+    CHECK(flat.script.job().at("kit").is_null());
+}
+
+TEST_CASE("link unreal set stores the merge parts switch and a send stops merging only when off", "[cli][link][draw]") {
+    LinkSample flat("link-merge-parts", 7213);
+    const auto before = flat.link({"status"});
+    REQUIRE(before.exitCode == kExitOk);
+    CHECK(before.answer.at("result").at("settings").at("merge_parts") == true);
+
+    flat.openEditor("Game");
+    REQUIRE(flat.send().exitCode == kExitOk);
+    CHECK_FALSE(nlohmann::json::parse(readFile(flat.work() / "unreal_job.json")).contains("merge_parts"));
+
+    const auto off = flat.link({"set", "--merge-parts", "off"});
+    REQUIRE(off.exitCode == kExitOk);
+    CHECK(off.answer.at("result").at("settings").at("merge_parts") == false);
+    nlohmann::json saved = flat.options();
+    requireSchema("export-options.schema.json", saved);
+    CHECK(saved.at("links").at("unreal").at("merge_parts") == false);
+
+    REQUIRE(flat.send().exitCode == kExitOk);
+    nlohmann::json job = nlohmann::json::parse(readFile(flat.work() / "unreal_job.json"));
+    requireSchema("unreal-job.schema.json", job);
+    CHECK(job.at("merge_parts") == false);
+
+    const std::string kept = readFile(flat.sample.folder / "export-options.json");
+    CHECK(flat.link({"set", "--merge-parts", "maybe"}).exitCode != kExitOk);
+    CHECK(readFile(flat.sample.folder / "export-options.json") == kept);
+    REQUIRE(flat.link({"set", "--merge-parts", "on"}).exitCode == kExitOk);
+    CHECK_FALSE(flat.options().at("links").at("unreal").contains("merge_parts"));
+}
+
+TEST_CASE("link unreal sync sends the stored parts and only what changed", "[cli][link][sync]") {
+    LinkSample flat("link-sync-changed", 7064);
+    flat.openEditor("Game");
+    REQUIRE(flat.send().exitCode == kExitOk);
+    CHECK(flat.script.job().at("changed").at("everything") == true);
+    REQUIRE(flat.link({"set", "--send", "shell,props"}).exitCode == kExitOk);
+
+    const auto synced = flat.link({"sync"});
+    REQUIRE(synced.exitCode == kExitOk);
+    CHECK(synced.answer.at("command") == "link unreal sync");
+    const auto& report = synced.answer.at("result");
+    requireSchema("link-report.schema.json", report);
+    CHECK(flat.script.job().at("send") == nlohmann::json{{"shell", true}, {"openings", false}, {"props", true}});
+    const nlohmann::json changed = flat.script.job().at("changed");
+    CHECK(changed.at("everything") == false);
+    REQUIRE_FALSE(changed.at("meshes").empty());
+    for (const auto& [name, flag] : changed.at("meshes").items()) CHECK(flag == false);
+    CHECK(report.at("sync").at("everything") == false);
+    CHECK(report.at("sync").at("meshes").at("changed") == 0);
+    CHECK(report.at("sync").at("meshes").at("unchanged").get<int>() > 0);
+    CHECK(report.at("timing").at("deliver_ms").get<long long>() >= 0);
+
+    const auto again = flat.link({"sync", "--no-reuse"});
+    REQUIRE(again.exitCode == kExitOk);
+    CHECK(flat.script.job().at("changed").at("everything") == true);
+
+    CHECK(flat.link({"sync", "--what", "shell"}).exitCode == kExitBadArguments);
 }

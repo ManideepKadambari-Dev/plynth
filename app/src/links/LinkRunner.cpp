@@ -51,7 +51,7 @@ int stepPercent(const plynth::EngineLinkProgress& step)
 {
     switch (step.stage) {
     case plynth::EngineLinkStage::Preparing:
-        return step.blender.count > 0 ? plynth::jobPercent("blender", step.blender) : -1;
+        return step.blender.count > 0 ? plynth::jobPercent("building", step.blender) : -1;
     case plynth::EngineLinkStage::Done:
         return 100;
     case plynth::EngineLinkStage::Finding:
@@ -132,18 +132,7 @@ bool LinkRunner::send(plynth::EngineLinkRequest request, plynth::MachineSettings
                 Qt::QueuedConnection);
         };
         plynth::EngineLinkReport report;
-        // A remove or a shared clean exports nothing, so it needs no Blender.
-        const plynth::BlenderChoice choice = (request.action == plynth::EngineAction::Remove ||
-                                              request.action == plynth::EngineAction::CleanShared)
-                                                 ? plynth::BlenderChoice{}
-                                                 : plynth::chooseBlender(std::nullopt, settings, token);
-        if (!choice.status.ok()) {
-            report.link = request.link;
-            report.status = choice.status;
-        } else {
-            request.blender = choice.install;
-            report = plynth::runEngineLink(request, onStep, token);
-        }
+        report = plynth::runEngineLink(request, onStep, token);
         QMetaObject::invokeMethod(
             this,
             [this, report]() {
@@ -156,7 +145,7 @@ bool LinkRunner::send(plynth::EngineLinkRequest request, plynth::MachineSettings
     return true;
 }
 
-// Starts the sync after a build on its own thread. Without a usable Blender there is nothing to update, so it
+// Starts the sync after a build on its own thread. It
 // ends with no reports.
 bool LinkRunner::sync(plynth::EngineLinkRequest base, plynth::MachineSettings settings)
 {
@@ -178,11 +167,7 @@ bool LinkRunner::sync(plynth::EngineLinkRequest base, plynth::MachineSettings se
                 Qt::QueuedConnection);
         };
         std::vector<plynth::EngineLinkReport> reports;
-        const plynth::BlenderChoice choice = plynth::chooseBlender(std::nullopt, settings, token);
-        if (choice.status.ok()) {
-            base.blender = choice.install;
-            reports = plynth::syncEngineLinks(base, onStep, token);
-        }
+        reports = plynth::syncEngineLinks(base, onStep, token);
         QMetaObject::invokeMethod(
             this,
             [this, reports]() {

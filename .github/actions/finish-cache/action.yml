@@ -1,5 +1,5 @@
 name: Finish the compiler cache
-description: Reports the compiler cache numbers and saves the cache when the build added files to it.
+description: Reports the compiler cache numbers and saves the cache when the build compiled files that were not in it.
 
 inputs:
   key:
@@ -34,10 +34,13 @@ runs:
         $added = [math]::Max(0, $after - $before)
         @('### Compiler cache', '', "$hits hits, $misses misses ($rate). $added new files in the cache, $after in all.", '') |
           Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-        "added=$added" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+        # A full cache drops an old file for each new one, so the file count says nothing about new files. The misses do.
+        # A handful of misses is not worth a new copy of the whole cache.
+        $worth = if ($misses -ge 25) { 'true' } else { 'false' }
+        "worth=$worth" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
     - name: Save the compiler cache
-      if: ${{ !cancelled() && env.CACHES == 'true' && inputs.hit != 'true' && steps.sccache-stats.outputs.added != '0' && steps.sccache-stats.outputs.added != '' }}
+      if: ${{ !cancelled() && env.CACHES == 'true' && inputs.hit != 'true' && steps.sccache-stats.outputs.worth == 'true' }}
       uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: sccache

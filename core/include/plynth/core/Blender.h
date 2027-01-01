@@ -180,10 +180,6 @@ struct BlenderStep {
     std::string step;
     std::string message;
 };
-// The file that marks an extensions folder prepared for one job (Addons.h). The shared private folder never
-// has one.
-inline constexpr std::string_view kPreparedExtensionsMarker = ".plynth-prepared";
-
 // Caps Blender's threads for developers and tests. runBlenderJob reads it at each start and, with a whole
 // number from 1 to 1024 in plain digits, passes "-t <number>" before --python to every job, the probe included.
 // Unset or empty adds nothing to the command line. Any other value gives InvalidValue and Blender is not
@@ -211,13 +207,6 @@ struct BlenderRunOptions {
     // its environment. When kFetchGuardFile is not in the guard folder the status is NotFound and Blender is
     // not started.
     std::filesystem::path privateFolder;
-    // Empty: the shared private extensions folder. Otherwise a folder prepared for this one job
-    // (prepareAddonFolder). It replaces BLENDER_USER_EXTENSIONS only, the other four stay private, and the probe
-    // task ignores it. runBlenderJob gives InvalidValue and does not start Blender when it is set without factory
-    // startup, is not absolute, has no marker, or lies inside the private folder, the folder
-    // BLENDER_USER_EXTENSIONS names for this process, or %APPDATA%/Blender Foundation, with links resolved, or
-    // when a part of its path, as given or resolved, is named "Blender Foundation" (compared as in Addons.h).
-    std::filesystem::path extensionsFolder;
 };
 
 // The guard of a store fetch, see catalog/StoreFetch.h.
@@ -248,14 +237,14 @@ struct BlenderJobRun {
 // Runs one job: writes job to workFolder/job.json, starts
 //   <blender> --background [--factory-startup --offline-mode] [-t <threads>] --disable-autoexec -noaudio --python-exit-code 3
 //             --python <scripts>/plynth_worker.py -- --job <workFolder>/job.json
-// (offline mode goes with every factory startup, so a copied add-on never goes online)
+// (offline mode goes with every factory startup, so nothing goes online)
 // passes each progress line to onProgress, saves the output as workFolder/blender.log, and reads the
 // result file the job names. Without factory startup the output never leaves this function in any way: the
 // log and progress hold only the rebuilt lines of options.steps, failures are fixed sentences, and the result
 // file is removed once it is read, also when it is broken or the run failed, timed out or was cancelled.
 // Scripts inside .blend files never run by themselves, whatever the user's settings say. With factory
 // startup, and always for the probe task, the child's five BLENDER_USER_ variables point at Plynth's private
-// folder, or the extensions one at options.extensionsFolder. When the private folder cannot be created the
+// folder. When the private folder cannot be created the
 // status is CannotWrite and Blender is not started. Blocks; the app calls it from a worker thread.
 BlenderJobRun runBlenderJob(const std::filesystem::path& blender, const Json& job,
                             const std::filesystem::path& workFolder, const BlenderRunOptions& options,

@@ -38,7 +38,6 @@ signals:
     // A problem was clicked: the plan id of its object, empty when it has none.
     void problemActivated(const QString& objectId);
     void openFolderRequested();
-    void openBlenderRequested();
     void checkRequested();
     // The Build button of the empty page was pressed.
     void buildRequested();
@@ -47,6 +46,7 @@ signals:
 
 protected:
     void resizeEvent(QResizeEvent* event) override;
+    void showEvent(QShowEvent* event) override;
 
 private:
     void rebuild();
@@ -70,6 +70,7 @@ private:
     QPushButton* checkButton_ = nullptr;
     std::optional<plynth::BuildReport> report_;
     bool stale_ = false;
+    bool drawOnShow_ = false; // the rows are from before the last setResults
     std::optional<plynth::BuildCheck> check_;
     bool checkStale_ = false;
 };

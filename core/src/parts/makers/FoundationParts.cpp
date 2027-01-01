@@ -1,13 +1,33 @@
 #include "plynth/core/BuildParts.h"
 #include "plynth/core/Collision.h"
+#include "plynth/core/Columns.h"
 #include "plynth/core/Site.h"
 
+#include "parts/CladdingStrip.h"
 #include "parts/FoundationBand.h"
 #include "parts/PartRings.h"
 
 namespace plynth {
 
 namespace {
+
+// The strips of cladding that reach from the ground to the top of the band and stand out as far or further. The band is
+// left out behind them, or its front and the cladding's lie in one plane and flicker.
+Clipper2Lib::PathsD claddingOver(const Foundation& foundation, const Floor& floor)
+{
+    Clipper2Lib::PathsD out;
+    const double step = parts::foundationStep(foundation);
+    for (const Wall& wall : floor.walls) {
+        if (!isSolidWall(wall) || wall.cladding.empty()) continue;
+        const WallCurve curve = wallCurve(floor, wall);
+        for (const CladdingZone& zone : wall.cladding) {
+            if (zone.bottom > 1e-9 || zone.top < foundation.height - 1e-9 || zone.depth < step - 1e-6) continue;
+            Clipper2Lib::PathD strip = parts::claddingStrip(curve, wall, zone, true);
+            if (!strip.empty()) out.push_back(std::move(strip));
+        }
+    }
+    return out;
+}
 
 // Makes the foundation band round the outer walls of the ground floor.
 class FoundationMaker final : public PartMaker {
@@ -26,7 +46,10 @@ public:
         const Floor& floor = *input.floor;
         if (!plan.foundation.enabled || plan.floors.empty() || groundLevelFloor(plan).id != floor.id) return out;
         const double level = input.levels && input.floorIndex < input.levels->size() ? (*input.levels)[input.floorIndex] : 0.0;
-        const std::vector<RingPiece> pieces = parts::piecesOf(parts::foundationBandPaths(plan.foundation, floor, level, &input.project->settings.trim));
+        Clipper2Lib::PathsD band = parts::foundationBandPaths(plan.foundation, floor, level, &input.project->settings.trim);
+        const Clipper2Lib::PathsD covered = claddingOver(plan.foundation, floor);
+        if (!covered.empty()) band = clipAndTidy(Clipper2Lib::ClipType::Difference, band, covered);
+        const std::vector<RingPiece> pieces = parts::piecesOf(band);
         if (pieces.empty()) return out;
 
         BuildPart part;

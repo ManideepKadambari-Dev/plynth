@@ -221,12 +221,12 @@ std::vector<ExportGroup> automaticExportGroups(const Project& project)
 void nameExportGroupFiles(std::vector<ExportGroup>& groups, std::string_view projectName)
 {
     const std::string project = exportFileStem(projectName);
-    // The kit file is written next to the group files, so no group may have its name.
-    std::set<std::string> used{lowerCase(project + std::string(kKitFileSuffix))};
+    // "_Kit" is the name of the modular kit, so no group may have it.
+    std::set<std::string> used{lowerCase(project + "_Kit.glb")};
     for (ExportGroup& group : groups) {
         const std::string stem = project + "_" + exportFileStem(group.name.empty() ? group.id : group.name);
-        std::string file = stem + ".fbx";
-        for (int n = 2; !used.insert(lowerCase(file)).second; ++n) file = stem + "_" + std::to_string(n) + ".fbx";
+        std::string file = stem + ".glb";
+        for (int n = 2; !used.insert(lowerCase(file)).second; ++n) file = stem + "_" + std::to_string(n) + ".glb";
         group.file = std::move(file);
     }
 }

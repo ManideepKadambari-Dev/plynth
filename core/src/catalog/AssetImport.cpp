@@ -4,12 +4,14 @@
 #include "InboxMarker.h"
 #include "MissingImages.h"
 #include "Staging.h"
+#include "../native/ConvertSupport.h"
 
 #include "plynth/core/Process.h"
 #include "plynth/core/ProjectFiles.h"
 #include "plynth/core/catalog/AssetJobs.h"
 #include "plynth/core/catalog/Integrations.h"
 #include "plynth/core/catalog/StoreFetch.h"
+#include "plynth/core/native/LibraryGlb.h"
 
 #include <algorithm>
 #include <cctype>
@@ -33,6 +35,31 @@ SessionTime fileTime(const fs::path& file)
     if (ec) return {};
     const auto system = std::chrono::clock_cast<std::chrono::system_clock>(time);
     return std::chrono::time_point_cast<std::chrono::seconds>(system);
+}
+
+// Checks the asset.glb the cleanup job wrote beside asset.blend and writes asset-glb.json for it, the way the one time
+// conversion does. A GLB that does not read back is removed with its textures folder so the asset converts later.
+Status finishImportedGlb(const fs::path& itemFolder)
+{
+    std::error_code ec;
+    const fs::path glb = itemFolder / pathFromUtf8(kAssetGlbFileName);
+    if (!fs::is_regular_file(glb, ec)) return {};
+    const auto drop = [&](Status status) {
+        fs::remove(glb, ec);
+        fs::remove(itemFolder / pathFromUtf8(kAssetGlbManifestName), ec);
+        fs::remove_all(itemFolder / "textures", ec);
+        return status;
+    };
+    AssetGlbManifest manifest;
+    manifest.converterVersion = kAssetGlbConverterVersion;
+    manifest.converter = "blend";
+    manifest.sourceFile = std::string(kAssetBlendFileName);
+    manifest.sourceHash = convert::fileHash16(itemFolder / pathFromUtf8(kAssetBlendFileName));
+    if (manifest.sourceHash.empty()) manifest.sourceHash = std::string(16, '0');
+    if (const Status described = convert::describeOutput(itemFolder, manifest); !described.ok()) return drop(described);
+    manifest.key = convert::contentKey(itemFolder);
+    if (const Status written = writeAssetGlbManifest(itemFolder, manifest); !written.ok()) return drop(written);
+    return {};
 }
 
 // A folder that is removed when the object goes away, unless it is told to stay.
@@ -211,7 +238,8 @@ bool leavesEntryInInbox(ErrorCode code)
 Status swapItemFiles(const fs::path& item, const fs::path& fresh, const fs::path& oldFolder)
 {
     const std::string names[] = {std::string(kAssetBlendFileName), std::string(kAssetFbxFileName),
-                                 std::string(kAssetThumbFileName), std::string(kAssetTexturesFolder)};
+                                 std::string(kAssetThumbFileName), std::string(kAssetTexturesFolder),
+                                 std::string(kAssetGlbFileName), std::string(kAssetGlbManifestName)};
     std::error_code ec;
     fs::create_directories(oldFolder, ec);
     std::vector<std::string> parked;
@@ -275,6 +303,7 @@ ImportOutcome recleanAsset(AssetCatalog& catalog, const ImportContext& context, 
     cleanup.rotateZ = rotateZ;
     cleanup.normal = NormalConvention::OpenGl;
     cleanup.allowMissingImages = allowMissingImages;
+    cleanup.convertGlb = true;
     cleanup.triangleWarning = context.settings.triangleWarning;
     const Json job = makeCleanupJob(cleanup, jobId, work.path() / pathFromUtf8(kResultFileName));
 
@@ -316,6 +345,7 @@ ImportOutcome recleanAsset(AssetCatalog& catalog, const ImportContext& context, 
     report(ImportStage::Saving);
     const bool rendered = out.thumbnailRendered && fs::is_regular_file(fresh / pathFromUtf8(kAssetThumbFileName), ec);
     if (out.fbxFile.empty()) fs::remove(fresh / pathFromUtf8(kAssetFbxFileName), ec);
+    const Status glbStatus = finishImportedGlb(fresh);
     if (outcome.status = swapItemFiles(folder, fresh, work.path() / "old"); !outcome.status.ok()) return outcome;
 
     const QuarterTurns turns{rotateX, rotateY, rotateZ};
@@ -336,6 +366,7 @@ ImportOutcome recleanAsset(AssetCatalog& catalog, const ImportContext& context, 
     info.materials = out.materials;
     info.textures = out.textures;
     info.materialMaps = out.materialMaps;
+    info.trueGlow = true;
     info.supports = out.supports;
     if (!out.parts.empty()) info.parts = out.parts;
     if (out.pieces) info.pieces = out.pieces;
@@ -348,6 +379,7 @@ ImportOutcome recleanAsset(AssetCatalog& catalog, const ImportContext& context, 
     info.thumbnail.error = rendered ? "" : out.thumbnailError.empty() ? "The thumbnail was not rendered." : out.thumbnailError;
     info.blenderVersion = out.header.blenderVersion;
     info.warnings = out.header.warnings;
+    if (!glbStatus.ok()) info.warnings.push_back({"glb_failed", "asset.glb could not be used: " + glbStatus.message});
     if (outcome.status = writeAssetInfo(folder / pathFromUtf8(kAssetInfoFileName), info); !outcome.status.ok()) return outcome;
     if (outcome.status = catalog.indexAsset(info); !outcome.status.ok()) return outcome;
     outcome.warnings = info.warnings;
@@ -488,6 +520,7 @@ ImportOutcome importAsset(AssetCatalog& catalog, const ImportContext& context, c
     cleanup.rotateY = request.rotateY;
     cleanup.bakeSize = request.bakeSize;
     cleanup.surfaceBake = request.surfaceBake;
+    cleanup.convertGlb = true;
     cleanup.normal = plan.fetch && request.normal == NormalConvention::Auto ? NormalConvention::OpenGl : request.normal;
     cleanup.allowMissingImages = request.allowMissingImages;
     cleanup.searchFolders = plan.searchFolders;
@@ -560,6 +593,7 @@ ImportOutcome importAsset(AssetCatalog& catalog, const ImportContext& context, c
     info.materials = out.materials;
     info.textures = out.textures;
     info.materialMaps = out.materialMaps;
+    info.trueGlow = true;
     info.supports = out.supports;
     if (!out.parts.empty()) info.parts = out.parts;
     if (out.pieces) info.pieces = out.pieces;
@@ -582,6 +616,9 @@ ImportOutcome importAsset(AssetCatalog& catalog, const ImportContext& context, c
     }
     info.blenderVersion = out.header.blenderVersion;
     info.warnings = out.header.warnings;
+    if (const Status glb = finishImportedGlb(itemFolder); !glb.ok()) {
+        info.warnings.push_back({"glb_failed", "asset.glb could not be used: " + glb.message});
+    }
     info.mount = out.mount;
 
     if (outcome.status = writeAssetInfo(itemFolder / pathFromUtf8(kAssetInfoFileName), info); !outcome.status.ok()) return outcome;

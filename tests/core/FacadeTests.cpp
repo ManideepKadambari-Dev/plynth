@@ -364,47 +364,9 @@ TEST_CASE("cladding on a curved wall follows the wall's segments in planar strip
     CHECK(outer != inner);
 }
 
-TEST_CASE("the cladding maker makes one part per zone with the cladding slot", "[core][facade]")
-{
-    Project project = facadeProject();
-    CladdingZone zone = zoneOf(WallSide::Left, 0.0, 4.0, 0.0, 1.2);
-    zone.id = "cz1";
-    CladdingZone past = zoneOf(WallSide::Left, 1.0, 5.0, 1.2, 3.0);
-    past.id = "cz2";
-    project.plan.floors[0].walls[0].cladding = {zone, past};
-    requirePlanValid(project.plan);
 
-    const BuildPlan plan = makeBuildPlan(project, sampleAssetSource(), sampleMaterialSource());
-    REQUIRE(plan.floorParts.size() == 1);
-    REQUIRE(plan.floorParts[0].size() == 2);
-    const BuildPart& part = plan.floorParts[0][0];
-    CHECK(part.object == "f1_cz1_Cladding");
-    CHECK(part.kind == "cladding");
-    CHECK(part.id == "cz1");
-    CHECK_FALSE(part.bevel);
-    CHECK(part.collision.empty());
-    REQUIRE_FALSE(part.faces.empty());
-    for (const PartFace& face : part.faces) CHECK(face.slot == "Cladding");
-    CHECK(hasProblem(plan.problems, "cladding_outside_wall", "cz2"));
-    CHECK_FALSE(hasProblem(plan.problems, "cladding_outside_wall", "cz1"));
-    const auto slot = std::find_if(plan.materialSlots.begin(), plan.materialSlots.end(),
-                                   [](const BuildSlot& s) { return s.name == "Cladding"; });
-    REQUIRE(slot != plan.materialSlots.end());
-    CHECK(slot->material == "oak_planks");
-    CHECK(slot->surface == "Wall_Outside");
-
-    TempDir tmp("facade-cladding");
-    const Json job = makeBuildJob(project, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    const Json& parts = job["params"]["floors"][0]["parts"];
-    REQUIRE(parts.size() == 2);
-    CHECK(parts[0]["plynth_kind"] == "cladding");
-    CHECK(parts[0]["bevel"] == false);
-    const std::string problem = schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump()));
-    INFO(problem);
-    CHECK(problem.empty());
-}
-
-TEST_CASE("cladding over the roof of the floor below starts on top of that roof", "[core][facade]")
+// A 4 m square floor standing on an 8 m square one, so the lower one has a roof round the upper.
+Project towerOnRoof()
 {
     // An 8 m square floor with the 4 m square on top: the upper walls stand on the lower floor's roof at x 4.
     Project project = facadeProject();
@@ -422,6 +384,12 @@ TEST_CASE("cladding over the roof of the floor below starts on top of that roof"
         wall.to = "f0" + wall.to;
     }
     project.plan.floors.insert(project.plan.floors.begin(), lower);
+    return project;
+}
+
+TEST_CASE("cladding over the roof of the floor below starts on top of that roof", "[core][facade]")
+{
+    Project project = towerOnRoof();
     Floor& upper = project.plan.floors[1];
     CladdingZone outside = zoneOf(WallSide::Left, 0.0, 4.0, 0.0, 2.0);
     outside.id = "cz1";
@@ -447,46 +415,31 @@ TEST_CASE("cladding over the roof of the floor below starts on top of that roof"
     CHECK(flat == 1);
 }
 
-TEST_CASE("fills go into the job and unknown fills are reported", "[core][facade]")
+
+TEST_CASE("a railing on the roof of the floor below stays out of the roof's underside", "[core][facade][railings]")
 {
-    Project project = facadeProject();
-    Floor& f = project.plan.floors[0];
-    Opening sliding = doorOn("w1", 2.0);
-    sliding.id = "o1";
-    sliding.fill = "sliding_door";
-    Opening unknown = windowOn("o2", "w2", 2.0, 1.0, 1.0, 1.2);
-    unknown.fill = "spinning";
-    Opening wrong = doorOn("w3", 2.0);
-    wrong.id = "o3";
-    wrong.fill = "glass_wall";
-    f.openings = {sliding, unknown, wrong};
-    requirePlanValid(project.plan);
-
-    const std::vector<BuildProblem> found = facadeProblems(f);
-    REQUIRE(found.size() == 2);
-    CHECK(found[0].code == "fill_unknown");
-    CHECK(found[0].object == "o2");
-    CHECK(found[0].severity == BuildSeverity::Warning);
-    CHECK(found[1].object == "o3");
-
+    Project project = towerOnRoof();
+    Railing outside;
+    outside.id = "rl1";
+    outside.points = {{8.0, 1.0}, {8.0, 7.0}}; // the roof lies over the lower walls, as that floor has no rooms
+    Railing inside;
+    inside.id = "rl2";
+    inside.points = {{1.0, 1.0}, {1.0, 3.0}};
+    project.plan.floors[1].railings = {outside, inside};
     const BuildPlan plan = makeBuildPlan(project, sampleAssetSource(), sampleMaterialSource());
-    CHECK(hasProblem(plan.problems, "fill_unknown", "o2"));
-    CHECK(hasProblem(plan.problems, "fill_unknown", "o3"));
-    REQUIRE(plan.floors[0].openings.size() == 3);
-    CHECK(plan.floors[0].openings[0].fill == std::optional<std::string>("sliding_door"));
-    CHECK_FALSE(plan.floors[0].openings[1].fill);
-
-    TempDir tmp("facade-fills");
-    const Json job = makeBuildJob(project, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    const Json& openings = job["params"]["floors"][0]["openings"];
-    CHECK(openings[0]["fill"] == "sliding_door");
-    CHECK_FALSE(openings[1].contains("fill"));
-    CHECK_FALSE(openings[2].contains("fill"));
-    CHECK_FALSE(openings[0].contains("corner"));
-    const std::string problem = schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump()));
-    INFO(problem);
-    CHECK(problem.empty());
+    const double level = floorElevations(project.plan)[1];
+    const auto lowest = [&](const std::string& id) {
+        double low = std::numeric_limits<double>::infinity();
+        for (const BuildPart& part : plan.floorParts[1]) {
+            if (part.kind != "railing" || part.id != id) continue;
+            for (const PartPrism& prism : part.prisms) low = std::min(low, prism.bottom);
+        }
+        return low;
+    };
+    CHECK(lowest("rl1") == Approx(level + 0.005).margin(1e-9));
+    CHECK(lowest("rl2") == Approx(level).margin(1e-9));
 }
+
 
 TEST_CASE("two glass walls meeting at a corner become corner glass", "[core][facade]")
 {
@@ -562,40 +515,6 @@ TEST_CASE("corner glass needs matching glass walls close to the corner", "[core]
     }
 }
 
-TEST_CASE("corner glass reaches the job and clears the cladding at the corner", "[core][facade]")
-{
-    Project project = facadeProject();
-    Floor& f = project.plan.floors[0];
-    const Floor corner = cornerGlassFloor();
-    f.openings = corner.openings;
-    CladdingZone zone = zoneOf(WallSide::Left, 0.0, 4.0, 0.0, 3.0);
-    zone.id = "cz1";
-    f.walls[0].cladding = {zone};
-    requirePlanValid(project.plan);
-
-    const CladdingFaces made = claddingFaces(f, f.walls[0], zone, 0.0);
-    const std::vector<const PartFace*> fronts = facesFacing(made, {0.0, 1.0, 0.0});
-    REQUIRE(fronts.size() == 1);
-    CHECK(xRange(fronts[0]->outline).first == Approx(-0.1));
-    CHECK(xRange(fronts[0]->outline).second == Approx(2.9));
-
-    const BuildPlan plan = makeBuildPlan(project, sampleAssetSource(), sampleMaterialSource());
-    TempDir tmp("facade-corner");
-    const Json job = makeBuildJob(project, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    const Json& openings = job["params"]["floors"][0]["openings"];
-    REQUIRE(openings.size() == 2);
-    CHECK(openings[0]["fill"] == "glass_wall");
-    REQUIRE(openings[0].contains("corner"));
-    CHECK(openings[0]["corner"]["start"].is_null());
-    CHECK(openings[0]["corner"]["end"]["opening"] == "o2");
-    CHECK(openings[0]["corner"]["end"]["point"] == "p2");
-    CHECK(openings[0]["corner"]["end"]["u"].get<double>() == Approx(0.6));
-    CHECK(openings[1]["corner"]["start"]["opening"] == "o1");
-    CHECK(openings[1]["corner"]["end"].is_null());
-    const std::string problem = schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump()));
-    INFO(problem);
-    CHECK(problem.empty());
-}
 
 TEST_CASE("cladding commands add, change and remove zones with undo", "[commands][facade]")
 {

@@ -73,7 +73,7 @@ env:
   VCPKG_DISABLE_METRICS: 1
   QT_QPA_PLATFORM: offscreen
   SCCACHE_DIR: ${{ github.workspace }}\sccache
-  SCCACHE_CACHE_SIZE: 2G
+  SCCACHE_CACHE_SIZE: 3G
   SCCACHE_IDLE_TIMEOUT: 0
 
 jobs:

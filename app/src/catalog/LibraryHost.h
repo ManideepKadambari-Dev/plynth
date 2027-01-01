@@ -1,6 +1,5 @@
 #pragma once
 
-#include <plynth/core/Addons.h>
 #include <plynth/core/Generators.h>
 #include <plynth/core/Library.h>
 #include <plynth/core/Settings.h>
@@ -59,10 +58,6 @@ public:
 
     // The generators of the open library, read from Library/generators/. Empty when no library is open.
     const plynth::GeneratorLibrary& generators() const { return generators_; }
-    // The add-on cache when it was made by the Blender in use, else empty (not checked yet).
-    const std::optional<plynth::AddonCache>& addonCache() const { return addonCache_; }
-    // True while the add-on check runs in the background.
-    bool checkingAddons() const { return probeRunning_; }
     // Issue 312: the words every place shows when no library folder is set: the message, and the reason in the
     // tooltip of a control that needs a library.
     static QString noLibraryTitle();  // "Choose a library folder"
@@ -75,13 +70,8 @@ public:
 
     // Reads the generators folder again and tells the views. Returns what was found.
     void reloadGenerators();
-    // Asks Blender which add-ons are enabled, on a worker thread, and writes the cache. Asked for while a check
-    // runs, it ends with that one. Every call ends in addonCheckFinished, also after a failure.
-    void checkAddons();
     // Copies the sample generators into the library, never overwriting. Returns the sentence to show.
     QString addSampleGenerators();
-    // Turns the automatic add-on check on or off, for example off in screenshot mode.
-    static void setAutoProbe(bool enabled) { autoProbe_ = enabled; }
 
     // The folder New project and the terminal start in: the projects setting, else Documents.
     QString projectsFolder() const;
@@ -119,16 +109,12 @@ signals:
     void assetsChanged();
     void materialsChanged();
     void recentChanged();
-    // The generator list or the add-on cache changed.
+    // The generator list changed.
     void generatorsChanged();
-    // The add-on check finished; the text is one plain sentence.
-    void addonCheckFinished(const QString& text);
 
 private:
     void openMaterials();
     void watchGenerators();
-    void readAddonCacheFile();
-    void probeIfNeeded();
     bool editRecent(const std::function<bool(plynth::MachineSettings&)>& change);
     plynth::MachineSettings settings_;
     bool settingsExisted_ = false;
@@ -140,13 +126,8 @@ private:
     QString shapeNotice_;
     std::filesystem::path shapesRegistered_;
     plynth::GeneratorLibrary generators_;
-    std::optional<plynth::AddonCache> addonCache_;
     QFileSystemWatcher* generatorWatcher_ = nullptr;
     QTimer* generatorTimer_ = nullptr;
-    std::jthread probe_;
-    bool probeRunning_ = false;
-    bool checkWanted_ = false;
-    static inline bool autoProbe_ = true;
 };
 
 }

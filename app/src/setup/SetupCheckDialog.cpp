@@ -211,7 +211,7 @@ std::vector<plynth::SetupItem> cardsToShow(const std::vector<plynth::SetupItem>&
 // Builds the summary, the scrolling list of rows and the two buttons, then starts the first check.
 SetupCheckDialog::SetupCheckDialog(LibraryHost& host, QWidget* parent, UpdateController* updates)
     : DialogFrame(tr("Setup check"),
-                  tr("What Plynth needs on this computer. Required items block Build and Export until they pass."),
+                  tr("What Plynth needs on this computer. Required items block Build, Export and import until they pass."),
                   parent, true),
       host_(host), updates_(updates), canned_(cannedDownloadName())
 {
@@ -409,7 +409,7 @@ void SetupCheckDialog::updateSummary()
             checkLine_->start();
             checkLineRuns_ = true;
         }
-        checkLine_->setStep(tr("Looking for Blender, the folders, the graphics and the add-ons"));
+        checkLine_->setStep(tr("Looking for Blender, BlenderKit, the folders and the graphics"));
         top_->setCurrentWidget(checkLine_);
         return;
     }

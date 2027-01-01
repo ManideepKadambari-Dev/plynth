@@ -3,6 +3,7 @@
 #include "plynth/core/Build.h"
 #include "plynth/core/BuildJob.h"
 #include "plynth/core/ProjectFiles.h"
+#include "plynth/core/native/NativeBuild.h"
 
 #include <system_error>
 #include <utility>
@@ -50,7 +51,7 @@ Snapshot snapshotOf(const fs::path& folder, const ExportGroupReview& review)
 
     std::error_code ignored;
     out.groupsCount =
-        review.fromBuild || fs::exists(buildFolder(folder) / pathFromUtf8(kBuildBlendFileName), ignored);
+        review.fromBuild || fs::exists(buildFolder(folder) / pathFromUtf8(kBuildGlbFileName), ignored);
     out.edits = review.options.groups;
     for (const ExportGroup& group : review.groups) {
         GroupRow row{group.id, group.name, group.rest, group.members, {}};

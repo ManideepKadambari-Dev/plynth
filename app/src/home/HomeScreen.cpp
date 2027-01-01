@@ -542,6 +542,37 @@ QWidget* HomeScreen::buildSide()
     return side;
 }
 
+// Shows that a project is opening: the clicked card says so. An empty folder ends it, and the cards go back to what
+// they said when the open failed or was cancelled.
+void HomeScreen::setOpening(const QString& folder)
+{
+    if (folder == opening_)
+        return;
+    opening_ = folder;
+    if (folder.isEmpty()) {
+        unsetCursor();
+        if (isVisible())
+            fillRecent();
+        return;
+    }
+    setCursor(Qt::BusyCursor);
+    markOpening();
+}
+
+// Writes "Opening..." on the card of the project that opens.
+void HomeScreen::markOpening()
+{
+    if (opening_.isEmpty())
+        return;
+    for (QWidget* card : std::as_const(cards_)) {
+        if (card->property("projectFolder").toString() != opening_)
+            continue;
+        if (auto* when = card->findChild<QLabel*>(QStringLiteral("projectWhen")))
+            when->setText(tr("Opening..."));
+        card->setCursor(Qt::BusyCursor);
+    }
+}
+
 // Reads everything shown from the settings and the setup check.
 void HomeScreen::refresh()
 {
@@ -729,7 +760,7 @@ void HomeScreen::fillSide()
     setupMark_->setPixmap(iconPixmap(attention ? "warning" : "check", t.iconSizeSmall(), t.tone(tone), devicePixelRatioF()));
     setupStatus_->setText(attention ? problem : tr("Setup is ready."));
     Theme::setTone(setupStatus_, attention ? Tone::Warning : Tone::Neutral);
-    setupStatus_->setToolTip(problemDetail.isEmpty() ? tr("Whether Blender, the library folder and the add-ons are ready")
+    setupStatus_->setToolTip(problemDetail.isEmpty() ? tr("Whether Blender, BlenderKit and the library folder are ready")
                                                      : plainToolTip(problemDetail));
     setupPath_->setText(problemPath);
     setupPath_->setToolTip(plainToolTip(problemPath));
@@ -834,6 +865,7 @@ void HomeScreen::fillRecent()
                                       : missing   ? tr("This project folder is gone. Remove it from the list")
                                                   : tr("Open %1").arg(name)));
         card->setAccessibleName(name);
+        card->setProperty("projectFolder", folder);
         QVBoxLayout* texts = card->column();
 
         ElideLabel* title = cardLabel(name, TextRole::Heading, card);
@@ -843,6 +875,7 @@ void HomeScreen::fillRecent()
         ElideLabel* when = cardLabel(missing ? (unreachable ? tr("Folder not reachable") : tr("Folder not found"))
                                              : tr("Opened %1").arg(whenText(recent.lastOpened)),
                                      TextRole::Small, card);
+        when->setObjectName(QStringLiteral("projectWhen"));
         if (missing)
             Theme::setTone(when, Tone::Warning);
         texts->addWidget(when);
@@ -916,6 +949,7 @@ void HomeScreen::fillRecent()
     placeCards();
     for (QWidget* card : std::as_const(cards_))
         card->show();
+    markOpening();
     chainTabOrder();
 }
 

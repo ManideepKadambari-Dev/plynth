@@ -204,7 +204,7 @@ class ProbeTests(helpers.TempFolderTest):
     # Module names are matched by their last dotted part.
     def test_short_name(self):
         self.assertEqual(probe.short_name("bl_ext.user_default.blenderkit"), "blenderkit")
-        self.assertEqual(probe.short_name("archimesh"), "archimesh")
+        self.assertEqual(probe.short_name("blenderkit"), "blenderkit")
 
 
 if __name__ == "__main__":

@@ -1,10 +1,16 @@
+import gc
 import os
 
-from .. import importing, library_manifest, materials_file, texture_settings, ue
+from .. import importing, library_manifest, link_bundle, materials_file, texture_settings, ue
 from ..errors import LinkError
 from ..registry import step
 
 SOURCE_PREFIX = "texture:"
+# One batch of texture imports holds at most this many pictures and this much estimated memory.
+BATCH_TEXTURES = 32
+BATCH_BYTES = 1024 * 1024 * 1024
+# The plugin decodes this many batches in the background while one is saved, as far as the memory allows.
+BATCHES_AHEAD = 4
 
 
 # Reads the library manifest and imports every texture of the building and of the library exports once, by content
@@ -38,18 +44,100 @@ def run(ctx):
     finish(ctx, plan)
 
 
-# Imports every texture the plan holds in one call for each batch (issue 175), gives each its settings and tags,
-# then records every texture of the plan in the result in the order they were met.
+# Imports the textures of the plan in batches that fit the editor's memory (issue 175 for the calls, the plugin for the
+# memory): each batch is estimated at width * height * 4 * 1.5 bytes a texture, waits until that fits above the free
+# floor, gets its settings and tags, and is then compiled, saved and unloaded, so a library of hundreds of pictures never
+# piles up in memory. Then records every texture of the plan in the result in the order they were met.
 def finish(ctx, plan):
     wanted = [entry for entry in plan if entry["import"]]
-    textures = importing.import_textures(ctx.library_textures_folder, [(entry["file"], entry["name"]) for entry in wanted])
-    for entry, asset in zip(wanted, textures):
+    plugin = link_bundle.plugin_library()
+    batches = split_batches(wanted)
+    for number, batch in enumerate(batches, start=1):
+        if plugin is not None and not plugin.wait_for_memory(sum(entry["bytes"] for entry in batch)):
+            raise LinkError("material_failed", "Not enough free memory to import %d textures (about %d MB). Close other "
+                            "programs and send again; textures already imported are kept." %
+                            (len(batch), sum(entry["bytes"] for entry in batch) // (1024 * 1024)))
+        textures = bring_in_batch(ctx, plugin, batch)
+        read_ahead(plugin, batches[number:number + BATCHES_AHEAD])
+        # Python must let go of the textures first, or the engine cannot unload them and their source data stays.
+        textures = asset = None
+        gc.collect()
+        if plugin is not None:
+            summary = plugin.finish_texture_batch([entry["path"] for entry in batch])
+            ctx.result.note("Library texture batch %d: %s" % (number, summary))
+            ue.log("library texture batch %d of %d: %s" % (number, len(batches), summary))
+    for entry in plan:
+        ctx.result.asset(entry["path"], entry["kind"], entry["action"])
+
+
+# Has the plugin decode the next batches while this one is compiled and saved. Stops at the first that has no room yet.
+def read_ahead(plugin, batches):
+    reading = getattr(plugin, "read_textures_ahead", None) if plugin is not None else None
+    if reading is None:
+        return
+    for batch in batches:
+        if not reading([entry["file"] for entry in batch], sum(entry["bytes"] for entry in batch)):
+            return
+
+
+# Imports one batch. With the plugin the pictures are decoded side by side on every core and become textures with their
+# compression, colour space and tags set; a file the plugin does not take (a format it does not read) is imported the usual
+# way and given its settings and tags here. Returns the textures the usual way made, which Python must let go of before the
+# batch is finished.
+def bring_in_batch(ctx, plugin, batch):
+    folder = ctx.library_textures_folder
+    taking = getattr(plugin, "import_textures_fast", None) if plugin is not None else None
+    left = list(batch)
+    if taking is not None:
+        try:
+            answer = taking(folder, [e["file"] for e in batch], [e["name"] for e in batch], [e["role"] for e in batch],
+                            [SOURCE_PREFIX + e["content"] for e in batch], [e["source"] for e in batch])
+            # The engine answers with the failed files, after the true or false the function returns when it has both.
+            failed = answer[-1] if isinstance(answer, tuple) else answer
+            failed = set(os.path.normcase(os.path.normpath(str(path))) for path in failed)
+        except Exception as error:
+            ue.warn("the plugin could not import the textures (%s), so they are imported the usual way" % error)
+            failed = set(os.path.normcase(os.path.normpath(e["file"])) for e in batch)
+        left = [e for e in batch if os.path.normcase(os.path.normpath(e["file"])) in failed]
+        for entry in batch:
+            if entry not in left:
+                entry["kind"] = "texture"
+    if not left:
+        return []
+    textures = importing.import_textures(folder, [(entry["file"], entry["name"]) for entry in left])
+    for entry, asset in zip(left, textures):
         texture_settings.apply(asset, entry["role"])
         ue.set_tag(asset, library_manifest.TAG_LIBRARY, SOURCE_PREFIX + entry["content"])
         ue.set_tag(asset, ue.TAG_SOURCE, entry["source"])
         entry["kind"] = ue.kind_of(asset)
-    for entry in plan:
-        ctx.result.asset(entry["path"], entry["kind"], entry["action"])
+    return textures
+
+
+# Splits the textures to import into batches of at most BATCH_TEXTURES files and BATCH_BYTES of estimated memory. A texture
+# over the byte limit goes alone.
+def split_batches(entries):
+    found = []
+    current = []
+    used = 0
+    for entry in entries:
+        if current and (len(current) >= BATCH_TEXTURES or used + entry["bytes"] > BATCH_BYTES):
+            found.append(current)
+            current, used = [], 0
+        current.append(entry)
+        used += entry["bytes"]
+    if current:
+        found.append(current)
+    return found
+
+
+# Returns the estimated memory of importing a texture: width * height * 4 bytes, one and a half times for its mip chain
+# and the compressor's copy. A picture of unknown size counts as 4096 by 4096.
+def estimate_bytes(listed):
+    width = int(listed.get("width") or 0) if listed else 0
+    height = int(listed.get("height") or 0) if listed else 0
+    if width < 1 or height < 1:
+        width = height = 4096
+    return int(width * height * 4 * 1.5)
 
 
 # Returns the file of a building texture: its own file, or the file of the cached export of the library material the
@@ -95,7 +183,8 @@ def bring_in(ctx, made, present, index, filename, channel, plan):
         plan.append({"import": False, "path": path, "kind": ue.kind_of(asset), "action": "unchanged"})
     else:
         plan.append({"import": True, "path": path, "kind": None, "action": "created" if asset is None else "updated",
-                     "file": filename, "name": name, "role": role, "content": content, "source": source})
+                     "file": filename, "name": name, "role": role, "content": content, "source": source,
+                     "bytes": estimate_bytes(listed)})
     made[key] = name
     present[source] = name
     return name

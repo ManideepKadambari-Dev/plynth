@@ -47,6 +47,7 @@
 #include "materials/MaterialImportQueue.h"
 #include "materials/MaterialImportScreen.h"
 #include "materials/MaterialRefresher.h"
+#include "optimize/LighterCompare.h"
 #include "panels/AssetsPanel.h"
 #include "panels/ExportPanel.h"
 #include "panels/IntegrationsPanel.h"
@@ -56,6 +57,9 @@
 #include "window/RunningWork.h"
 #include "window/WindowWork.h"
 #include "window/TaskStrip.h"
+#include "window/OpenGuard.h"
+#include "document/FileStamp.h"
+#include "preview/PerfProbe.h"
 #include "preview/GraphicsProbe.h"
 #include "preview/OverlayRenderer.h"
 #include "preview/PreviewView.h"
@@ -69,6 +73,8 @@
 #include "canvas/SitePaint.h"
 #include "tools/SiteTool.h"
 
+#include <plynth/core/Build.h>
+#include <plynth/core/LicenseReport.h>
 #include <plynth/core/DisplayNames.h>
 #include <plynth/core/PlanView.h>
 #include <plynth/core/BuildGeometry.h>
@@ -160,9 +166,12 @@
 #include <cstdint>
 #include <array>
 #include <chrono>
+#include <exception>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <optional>
+#include <stop_token>
 #include <system_error>
 #include <utility>
 
@@ -321,6 +330,15 @@ std::string bottomTabName(BottomPanel::Tab tab)
 // The most memory the kept plan images may use. The image on screen is kept even when it is larger.
 constexpr qint64 kImageCacheBytes = 512LL * 1024 * 1024;
 
+// How often a project that is read waits again for the answer to an open question.
+constexpr int kOpenWaitMs = 100;
+
+// The time between two steps of the speed check.
+constexpr int kTourStepMs = 2000;
+
+// The largest plan image in megabytes the app decodes.
+constexpr int kImageLimitMb = 512;
+
 // Turns a Qt path into a standard path without losing non English letters.
 std::filesystem::path toPath(const QString& text)
 {
@@ -348,6 +366,8 @@ MainWindow::MainWindow(QWidget* parent)
     : QMainWindow(parent, Qt::Window | Qt::FramelessWindowHint), self_(plynth::currentProcess())
 {
     setWindowIcon(QIcon(QStringLiteral(":/logo.png")));
+    // Set once at the start, because plan images are decoded on workers too.
+    QImageReader::setAllocationLimit(kImageLimitMb);
 
     titleBar_ = new TitleBar(this);
     setMenuWidget(titleBar_);
@@ -461,6 +481,13 @@ MainWindow::MainWindow(QWidget* parent)
     column->addWidget(pages_, 1);
     runningWork_ = windowWork();
     taskStrip_ = new TaskStrip(central);
+    openGuard_ = new OpenGuard(this);
+    connect(openGuard_, &OpenGuard::held, this, &MainWindow::refuseWhileOpening);
+    connect(openGuard_, &OpenGuard::cancelRequested, this, &MainWindow::cancelOpening);
+    openStepTimer_ = new QTimer(this);
+    openStepTimer_->setSingleShot(true);
+    openStepTimer_->setInterval(0);
+    connect(openStepTimer_, &QTimer::timeout, this, &MainWindow::runOpenSteps);
     column->addWidget(taskStrip_);
     column->addWidget(statusBar_);
     setCentralWidget(central);
@@ -533,7 +560,6 @@ MainWindow::MainWindow(QWidget* parent)
     connect(topBar_, &TopBar::buildLogRequested, this, &MainWindow::showBuildLog);
     connect(buildPanel_, &BuildPanel::problemActivated, this, &MainWindow::showProblem);
     connect(buildPanel_, &BuildPanel::openFolderRequested, this, &MainWindow::openBuildFolder);
-    connect(buildPanel_, &BuildPanel::openBlenderRequested, this, &MainWindow::openInBlender);
     connect(buildPanel_, &BuildPanel::checkRequested, this, &MainWindow::checkBuild);
     connect(exportPanel_, &ExportPanel::linkBusyChanged, this, [this]() {
         updateBuildUi();
@@ -575,7 +601,7 @@ MainWindow::MainWindow(QWidget* parent)
     connect(home_, &HomeScreen::openProjectRequested, this, &MainWindow::openProjectDialog);
     connect(home_, &HomeScreen::openRecentRequested, this, &MainWindow::openRecent);
     connect(home_, &HomeScreen::openSampleProjectRequested, this, [this](const QString& id) {
-        if (confirmDiscardChanges())
+        if (!refuseWhileOpening() && confirmDiscardChanges(true))
             openSampleProject(id);
     });
     connect(home_, &HomeScreen::openSampleRequested, this, [this](const QString& file) { startNewProject(file); });
@@ -703,6 +729,7 @@ MainWindow::MainWindow(QWidget* parent)
         [this](std::unique_ptr<plynth::Command> command) { return tools_->run(std::move(command)); }, this);
     connect(assets_, &AssetsPanel::turnUprightRequested, turnUpright, &TurnUpright::turn);
     connect(turnUpright, &TurnUpright::message, statusBar_, [this](const QString& text) { statusBar_->showMessage(text, false); });
+    connect(assets_, &AssetsPanel::assetModelChanged, this, &MainWindow::assetModelChanged);
     connect(importAction_, &QAction::triggered, this, &MainWindow::importDialog);
     connect(rescanAction_, &QAction::triggered, libraryWatcher_, &LibraryWatcher::rescanNow);
     const auto syncImportState = [this]() {
@@ -722,7 +749,6 @@ MainWindow::MainWindow(QWidget* parent)
         addSampleItemsAction_->setEnabled(materialsOpen);
         openGeneratorsAction_->setEnabled(open);
         reloadGeneratorsAction_->setEnabled(open);
-        checkAddonsAction_->setEnabled(open);
         addSampleGeneratorsAction_->setEnabled(open);
         addShapesAction_->setEnabled(open);
         materialImport_->setLibraryOpen(materialsOpen);
@@ -1505,18 +1531,11 @@ void MainWindow::buildMenus()
     connect(terminalAction_, &QAction::triggered, this, [this]() { toggleTerminal(); });
 
     QMenu* build = titleBar_->buildMenu();
-    buildAction_ = addMenuAction(build, tr("&Build"), tr("Build the building in Blender (Ctrl+B)"),
+    buildAction_ = addMenuAction(build, tr("&Build"), tr("Build the building (Ctrl+B)"),
                                  {QKeySequence(Qt::CTRL | Qt::Key_B)});
     connect(buildAction_, &QAction::triggered, this, &MainWindow::startBuild);
-    buildEverythingAction_ = addMenuAction(build, tr("Build &everything"),
-                                           tr("Build every floor again, even when only some floors changed since the last build"),
-                                           {});
-    connect(buildEverythingAction_, &QAction::triggered, this, &MainWindow::startFullBuild);
-    buildScratchAction_ = addMenuAction(build, tr("Build everything from &scratch"),
-                                        tr("Build everything again and use no results kept from earlier builds"), {});
-    connect(buildScratchAction_, &QAction::triggered, this, &MainWindow::startScratchBuild);
     checkBuildAction_ = addMenuAction(build, tr("Chec&k build"),
-                                      tr("List the problems a build would have without running Blender, the same list as "
+                                      tr("List the problems a build would have the same list as "
                                          "plynth build --check gives (Ctrl+Alt+B)"),
                                       {QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_B)});
     connect(checkBuildAction_, &QAction::triggered, this, &MainWindow::checkBuild);
@@ -1536,16 +1555,12 @@ void MainWindow::buildMenus()
     buildFolderAction_ = addMenuAction(build, tr("&Open build folder"), tr("Open the build folder of the project in Explorer"),
                                        {});
     connect(buildFolderAction_, &QAction::triggered, this, &MainWindow::openBuildFolder);
-    openBlenderAction_ = addMenuAction(build, tr("Open last build in &Blender"),
-                                       tr("Open the last build, building.blend, in Blender"),
-                                       {});
-    connect(openBlenderAction_, &QAction::triggered, this, &MainWindow::openInBlender);
     save3dPictureAction_ = addMenuAction(build, tr("Save 3D &picture..."),
                                          tr("Save a picture of the last build as the 3D view shows it, with its camera, roofs and cut"),
                                          {});
     connect(save3dPictureAction_, &QAction::triggered, this, &MainWindow::save3dPicture);
     build->addSeparator();
-    exportAction_ = addMenuAction(build, tr("&Export"), tr("Write the plain FBX and its textures into the export folder (Ctrl+E)"),
+    exportAction_ = addMenuAction(build, tr("&Export"), tr("Write the plain export and its textures into the export folder (Ctrl+E)"),
                                   {QKeySequence(Qt::CTRL | Qt::Key_E)});
     connect(exportAction_, &QAction::triggered, this, [this]() { startExport(true, false); });
     checkExportAction_ = addMenuAction(build, tr("C&heck export"), tr("Run the quality checks and write nothing (Ctrl+Shift+E)"),
@@ -1646,14 +1661,6 @@ void MainWindow::buildCatalogMenu()
         host_->reloadGenerators();
         statusBar_->showMessage(tr("%1 generators in the library.").arg(host_->generators().generators.size()));
     });
-    checkAddonsAction_ = addMenuAction(menu, tr("Check &add-ons"),
-                                       tr("Ask Blender which add-ons are enabled, so generators that need one show as available"),
-                                       {});
-    connect(checkAddonsAction_, &QAction::triggered, this, [this]() {
-        statusBar_->showMessage(tr("Asking Blender which add-ons are enabled..."));
-        host_->checkAddons();
-    });
-    connect(host_, &LibraryHost::addonCheckFinished, this, [this](const QString& text) { statusBar_->showMessage(text); });
     addSampleGeneratorsAction_ = addMenuAction(menu, tr("Add the sample gene&rators"),
                                                tr("Copy the sample generators that come with Plynth into the library"),
                                                {});
@@ -1749,7 +1756,7 @@ void MainWindow::showFabImport(const QString& zip)
     fabDialog_ = storeImports_->openFabDialog({zip}, false, fab);
 }
 
-// For checks only: opens the Turn upright dialog, or runs a turn so the question after it opens.
+// For checks only: opens the Front and top dialog, or runs a turn so the question after it opens.
 void MainWindow::turnCheck(const QString& spec)
 {
     const QStringList parts = spec.split(QLatin1Char(':'));
@@ -1771,6 +1778,50 @@ void MainWindow::turnCheck(const QString& spec)
 bool MainWindow::turnPictureReady() const
 {
     return !turnAsked_ || QApplication::activeModalWidget() != nullptr;
+}
+
+// For checks only: opens the Lighter copy window, no larger than the picture.
+void MainWindow::lighterCheck(const QString& spec)
+{
+    const QStringList parts = spec.split(QLatin1Char(':'));
+    assets_->selectAsset(parts.value(0));
+    LighterCompare* window = assets_->showLighter();
+    if (window == nullptr)
+        return;
+    lighterAsked_ = true;
+    const int margin = 2 * Theme::instance().dialogMargin();
+    window->resize(window->size().boundedTo(size() - QSize(margin, margin)));
+    window->setWireframe(parts.contains(QStringLiteral("wireframe")));
+    if (parts.contains(QStringLiteral("close")))
+        window->lookClose();
+}
+
+// For checks only: true when no Lighter copy window was asked for, or its models are drawn.
+bool MainWindow::lighterPictureReady() const
+{
+    return !lighterAsked_ || assets_->lighterWindow() == nullptr || assets_->lighterWindow()->pictureReady();
+}
+
+// Another model of an asset is in use. The 3D view shows the last build, so when the project has the asset the user is
+// asked to build again.
+void MainWindow::assetModelChanged(const QString& assetId, bool lighter)
+{
+    const std::string id = assetId.toStdString();
+    const std::optional<plynth::AssetRecord> record = host_->catalog() ? host_->catalog()->asset(id) : std::nullopt;
+    const QString name = record ? fromCore(record->name) : assetId;
+    statusBar_->showMessage(lighter ? tr("%1 uses its lighter copy from the next build on.").arg(name)
+                                    : tr("%1 uses its original from the next build on.").arg(name),
+                            false);
+    if (screenshotMode_ || !doc_.hasFolder() || !report_ || workRunning())
+        return;
+    // The last build's own list, so an asset that is only a door, a column or a railing counts too.
+    const plynth::UsedItemsRead used = plynth::readUsedItems(plynth::buildFolder(doc_.folder()) / plynth::kUsedItemsFileName);
+    if (std::find(used.items.assets.begin(), used.items.assets.end(), id) == used.items.assets.end())
+        return;
+    if (parts::confirmAction(dialogParent(), tr("Build again"),
+                             tr("The 3D view shows the last build, which has the other model of %1. Build again to see the change?").arg(name),
+                             tr("Build"), tr("Build the building now, with the model you chose")))
+        startBuild();
 }
 
 // For checks only: hands one chosen file to an integration as its import button would.
@@ -1810,6 +1861,8 @@ QImage MainWindow::grabPicture()
     QWidget* shownDialog = nullptr;
     if (setupDialog_ && setupDialog_->isVisible())
         shownDialog = setupDialog_;
+    else if (lighterAsked_ && assets_->lighterWindow() != nullptr && assets_->lighterWindow()->isVisible())
+        shownDialog = assets_->lighterWindow();
     else if (checkPackDialog_ && checkPackDialog_->isVisible())
         shownDialog = checkPackDialog_;
     else if (variationsDialog_ && variationsDialog_->isVisible())
@@ -1965,6 +2018,19 @@ void MainWindow::showSettingsFolders()
     showSettingsDialog(false);
     settingsDialog_->showPage(SettingsDialog::Page::Folders);
     settingsDialog_->raise();
+}
+
+// For checks only: opens Settings on the page with this name.
+bool MainWindow::showSettingsPageForCheck(const QString& name)
+{
+    const QStringList names = {QStringLiteral("folders"), QStringLiteral("interface"), QStringLiteral("engines"), QStringLiteral("assistant")};
+    const qsizetype index = names.indexOf(name.toLower());
+    if (index < 0)
+        return false;
+    showSettingsDialog(false);
+    settingsDialog_->showPage(static_cast<SettingsDialog::Page>(index));
+    settingsDialog_->raise();
+    return true;
 }
 
 // For checks only: places a light as the Light tool does.
@@ -2307,7 +2373,7 @@ void MainWindow::queueFinished(int kind, bool ok, const QString& assetId, const 
         plynth::readAssetInfo(record->folder / plynth::pathFromUtf8(plynth::kAssetInfoFileName), record->id);
     if (info.status.ok() && info.info.mount && plynth::mountNeedsTurn(*info.info.mount)) {
         const plynth::QuarterTurns turns = info.info.mount->turns;
-        statusBar_->showMessage(tr("Imported %1. It may hang by the wrong face: Turn upright with X %2, Y %3, Z %4 turns it.")
+        statusBar_->showMessage(tr("Imported %1. It may hang by the wrong face: Front and top, with turns X %2, Y %3, Z %4, fixes it.")
                                     .arg(name)
                                     .arg(turns[0])
                                     .arg(turns[1])
@@ -2586,7 +2652,8 @@ bool MainWindow::previewPictureReady() const
     return !swapPending_ && !flyPending_ && !builder_->running() && !exporter_->running() && !overlayRenderer_->busy() &&
            !overlayTimer_->isActive() && !taskStrip_->busy() && !panel_->variationPreviewBusy() &&
            (centreStack_->currentWidget() != preview_ || preview_->pictureReady()) &&
-           assets_->pictureReady() &&
+           (lighterAsked_ || assets_->pictureReady()) &&
+           (settingsDialog_ == nullptr || settingsDialog_->pictureReady()) &&
            tools_->pickerPreviewReady();
 }
 
@@ -2689,7 +2756,8 @@ void MainWindow::updateTitle()
 void MainWindow::onDocumentChanged(unsigned changes)
 {
     ++planChanges_;
-    fingerprint_.reset();
+    fingerprint_ = std::move(prefetchedFingerprint_);
+    prefetchedFingerprint_.reset();
     if (changes & (plynth::Change::Floors | plynth::Change::Folder)) {
         focus_->revalidate();
         refreshFloorTabs();
@@ -2698,9 +2766,6 @@ void MainWindow::onDocumentChanged(unsigned changes)
     }
     if (changes & (plynth::Change::FloorImage | plynth::Change::Floors | plynth::Change::Folder | plynth::Change::Scale))
         refreshImage();
-    if (changes & (plynth::Change::Points | plynth::Change::Walls | plynth::Change::Rooms | plynth::Change::Openings | plynth::Change::Items | plynth::Change::Scale |
-                   plynth::Change::Stairs | plynth::Change::FloorImage | plynth::Change::Floors | plynth::Change::Folder))
-        refreshOverlay();
     // Without a build report the export groups can still follow the plan, so the refresh never waits for one.
     buildUiTimer_->start();
     validateSelection();
@@ -2715,23 +2780,34 @@ void MainWindow::onDocumentChanged(unsigned changes)
     updateAlignAction();
     tools_->documentChanged(changes);
     updateDeleteAction();
-    tools_->refreshAvailability();
-    panel_->refresh();
+    // While a project opens, the heavy refreshes wait in a queue and run one by one between window events.
+    const auto step = [this](std::function<void()> work) {
+        if (deferHeavy_)
+            openSteps_.push_back(std::move(work));
+        else
+            work();
+    };
+    step([this]() {
+        tools_->refreshAvailability();
+        panel_->refresh();
+    });
     if (changes & plynth::Change::Folder) {
         buildCheck_.reset();
-        refreshPreview();
-        loadExportReport();
+        step([this]() { refreshPreview(); });
+        step([this]() { loadExportReport(); });
         recoveryPending_ = false;
         terminal_->setWorkingFolder(doc_.hasFolder() ? QString::fromStdWString(doc_.folder().wstring())
                                                      : host_->projectsFolder());
-        QTimer::singleShot(0, this, &MainWindow::syncWatcher);
+        if (!deferHeavy_)
+            QTimer::singleShot(0, this, &MainWindow::syncWatcher);
     }
     if (changes & (plynth::Change::Settings | plynth::Change::Folder))
-        applyLighting();
+        step([this]() { applyLighting(); });
     if (changes & (plynth::Change::History | plynth::Change::Settings | plynth::Change::Folder)) {
         updateTitle();
         updateActions();
-        syncAppState();
+        if (!deferHeavy_)
+            syncAppState();
     }
 }
 
@@ -2753,7 +2829,6 @@ bool MainWindow::decodeImage(const QString& path, QImage* image, QString* error)
             *error = fromCore(probe.message);
         return false;
     }
-    QImageReader::setAllocationLimit(512);
     QImageReader reader(path);
     reader.setAutoTransform(true);
     *image = reader.read();
@@ -3502,6 +3577,8 @@ void MainWindow::floorShown()
     floorTabs_->setShown(focus_->floorId());
     applyPreviewRoofOptions();
     if (overlay3dAction_->isChecked() && !overlayCache_.contains(overlayKey())) {
+        overlayRenderer_->cancel();
+        overlayPending_.clear();
         canvas_->setBuilding3d(QImage(), QRectF());
         overlayTimer_->start();
     } else {
@@ -3521,15 +3598,6 @@ void MainWindow::floorShown()
 void MainWindow::addSampleGenerators()
 {
     statusBar_->showMessage(host_->addSampleGenerators());
-}
-
-// For checks only: runs the add-on check and keeps the event loop going until it reports.
-void MainWindow::checkAddonsAndWait()
-{
-    QEventLoop loop;
-    connect(host_, &LibraryHost::addonCheckFinished, &loop, &QEventLoop::quit);
-    host_->checkAddons();
-    loop.exec();
 }
 
 // For checks only: runs a parameter edit through the Properties panel.
@@ -3648,6 +3716,10 @@ bool MainWindow::openSampleProject(const QString& id)
         showError(tr("Open sample project"), fromCore(copy.status.message));
         return false;
     }
+    if (!screenshotMode_) {
+        openProjectAsync(QString::fromStdWString(copy.projectFolder.wstring()));
+        return true;
+    }
     QString error;
     if (!openProject(QString::fromStdWString(copy.projectFolder.wstring()), &error)) {
         showError(tr("Open sample project"), error);
@@ -3724,7 +3796,7 @@ void MainWindow::materialImportFinished(bool ok, const QString& materialId, cons
         plynth::readAssetInfo(record->folder / plynth::pathFromUtf8(plynth::kAssetInfoFileName), record->id);
     if (info.status.ok() && info.info.mount && plynth::mountNeedsTurn(*info.info.mount)) {
         const plynth::QuarterTurns turns = info.info.mount->turns;
-        statusBar_->showMessage(tr("Imported %1. It may hang by the wrong face: Turn upright with X %2, Y %3, Z %4 turns it.")
+        statusBar_->showMessage(tr("Imported %1. It may hang by the wrong face: Front and top, with turns X %2, Y %3, Z %4, fixes it.")
                                     .arg(name)
                                     .arg(turns[0])
                                     .arg(turns[1])
@@ -3780,13 +3852,20 @@ void MainWindow::setWallViewSide(plynth::WallSide side)
 // line session starts read only.
 bool MainWindow::openProject(const QString& folder, QString* error)
 {
+    // A background open that has not ended yet is no longer wanted.
+    endOpening();
     const std::filesystem::path before = doc_.hasFolder() ? doc_.folder() : std::filesystem::path();
+    const bool dropAutosave = doc_.hasFolder() && !recoveryPending_ && !screenshotMode_;
     const plynth::Status status = doc_.open(toPath(folder));
     if (!status.ok()) {
         if (error != nullptr)
             *error = fromCore(status.message);
         return false;
     }
+    // The question about unsaved changes was answered, so the autosave of the project that was left has no use.
+    if (dropAutosave)
+        plynth::removeAutosave(before);
+    exportAfterLink_ = false;
     // The shell belongs to the project it was started in.
     if (before != doc_.folder())
         terminal_->shutdown();
@@ -3804,7 +3883,9 @@ void MainWindow::syncWatcher()
     watcher_->setFolder(doc_.hasFolder() ? doc_.folder() : std::filesystem::path());
     watcher_->acknowledge();
     outsideJob_->setFolder(doc_.hasFolder() ? doc_.folder() : std::filesystem::path());
-    reloadPending_ = false;
+    // Files that changed after the worker read them are read again, as after any change from outside.
+    reloadPending_ = openedStamp_.has_value() && doc_.hasFolder() && *openedStamp_ != projectFilesStamp(doc_.folder());
+    openedStamp_.reset();
     handleCheck();
     showProjectBuildLog();
 }
@@ -3972,7 +4053,7 @@ void MainWindow::showWork()
 // Asks about unsaved changes, starts an empty project and shows the home screen.
 void MainWindow::closeProject()
 {
-    if (!confirmDiscardChanges())
+    if (refuseWhileOpening() || !confirmDiscardChanges())
         return;
     terminal_->shutdown();
     doc_.replace(plynth::makeNewProject(), {}, false);
@@ -3982,11 +4063,331 @@ void MainWindow::closeProject()
 // Opens a project from the recent list.
 void MainWindow::openRecent(const QString& folder)
 {
-    if (!confirmDiscardChanges())
+    if (refuseWhileOpening() || !confirmDiscardChanges(true))
         return;
-    QString error;
-    if (!openProject(folder, &error))
-        showError(tr("Cannot open project"), error);
+    openProjectAsync(folder);
+}
+
+// What the worker brings back from opening a project: the files read by core, the plan image of the floor that shows
+// first and what the refreshes after the open need. ready is set last, so a worker that threw never counts as good.
+struct OpenedProject {
+    bool ready = false;
+    plynth::ProjectLoad load;
+    QString filesStamp;
+    QString imagePath;
+    QString imageKey;
+    QImage image;
+    std::optional<plynth::BuildReportRead> build;
+    QString buildStamp;
+    std::optional<plynth::ExportReportRead> exported;
+    QString exportStamp;
+    std::optional<std::string> fingerprint;
+    std::string overlayFloor;
+    std::optional<OverlayData> overlay;
+};
+
+namespace {
+
+// Decodes the plan image of a floor on a worker, in the form the canvas draws from when that loses nothing.
+void readOpenedImage(OpenedProject& opened, const std::filesystem::path& folder, const plynth::Floor& floor)
+{
+    const QString path =
+        QFileInfo(fromCore(plynth::pathToUtf8(plynth::resolveImagePath(folder, *floor.image)))).absoluteFilePath();
+    const QString key = imageKey(path);
+    if (!plynth::probePlanImage(toPath(path)).ok())
+        return;
+    QImageReader reader(path);
+    reader.setAutoTransform(true);
+    QImage image = reader.read();
+    if (image.isNull())
+        return;
+    if (!image.hasAlphaChannel() && image.depth() <= 32)
+        image = std::move(image).convertToFormat(QImage::Format_RGB32);
+    opened.image = image;
+    opened.imagePath = path;
+    opened.imageKey = key;
+}
+
+// Reads a project on a worker. The project files must be good; everything after them only saves the window work, so
+// when a part of it throws the window does that part itself.
+void readOpenedProject(OpenedProject& opened, const std::filesystem::path& folder, const std::string& shownFloor,
+                       const std::function<OverlayData(const plynth::Plan&, const std::string&)>& overlayJob,
+                       const std::stop_token& stop, const std::function<void(const QString&, int)>& progress)
+{
+    progress(MainWindow::tr("Reading the plan"), 10);
+    opened.filesStamp = projectFilesStamp(folder);
+    opened.load = plynth::loadProject(folder);
+    if (!opened.load.status.ok() || stop.stop_requested())
+        return;
+    const plynth::Plan& plan = opened.load.project.plan;
+    // The floor the window shows after the open: the one shown now when the new plan has it too, else the first.
+    const plynth::Floor* floor = shownFloor.empty() ? nullptr : plynth::findFloor(plan, shownFloor);
+    if (floor == nullptr && !plan.floors.empty())
+        floor = &plan.floors.front();
+    try {
+        if (floor != nullptr && floor->image.has_value()) {
+            progress(MainWindow::tr("Reading the plan image"), 40);
+            readOpenedImage(opened, folder, *floor);
+        }
+        if (stop.stop_requested())
+            return;
+        progress(MainWindow::tr("Reading the last build"), 60);
+        opened.buildStamp = buildReportStamp(folder);
+        opened.build = plynth::readBuildReport(folder);
+        opened.exportStamp = exportReportStamp(folder);
+        opened.exported = plynth::readExportReport(folder);
+        opened.fingerprint = plynth::planFingerprint(opened.load.project);
+        if (floor != nullptr && !stop.stop_requested()) {
+            progress(MainWindow::tr("Drawing the plan"), 80);
+            opened.overlay = overlayJob(plan, floor->id);
+            opened.overlayFloor = floor->id;
+        }
+        // Core keeps the built plan it read last, so the first look at the Export page finds it ready.
+        if (!stop.stop_requested())
+            plynth::reviewExportGroups(folder, opened.load.project);
+    } catch (const std::exception&) {
+        // What was read so far is still good.
+    }
+}
+
+}
+
+// Says that a project is opening and nothing else can be done until it is open.
+bool MainWindow::refuseWhileOpening()
+{
+    if (!opening_)
+        return false;
+    statusBar_->showMessage(openTask_ != nullptr ? tr("%1 is opening. Wait until it is open, or press Cancel.").arg(openName_)
+                                                 : tr("%1 is opening. Wait a moment.").arg(openName_),
+                            false);
+    return true;
+}
+
+// Opens a project folder on a worker thread. The click shows a busy card and a progress line with Cancel at once, and
+// input is held back until the project is open. The open project stays untouched until the new one was read.
+void MainWindow::openProjectAsync(const QString& folder)
+{
+    if (refuseWhileOpening())
+        return;
+    if (screenshotMode_ || qEnvironmentVariableIsSet("PLYNTH_SYNC_OPEN")) {
+        QString error;
+        if (!openProject(folder, &error))
+            showError(tr("Cannot open project"), error);
+        return;
+    }
+    openName_ = QFileInfo(QDir::cleanPath(QDir::fromNativeSeparators(folder))).fileName();
+    markPerf(QStringLiteral("opening %1").arg(openName_));
+    setPerfBusy(true);
+    opening_ = true;
+    openChanges_ = planChanges_;
+    const int ticket = ++openTicket_;
+    const QString label = tr("Opening %1").arg(openName_);
+    home_->setOpening(folder);
+    canvas_->setDimmed(true);
+    statusBar_->showMessage(label + QStringLiteral("..."), false);
+    // Not on the list of work a close asks about: reading a project writes nothing, so there is nothing to lose.
+    auto* task = new BackgroundTask(nullptr, label, this);
+    openTask_ = task;
+    taskStrip_->add(task, label, true);
+    openGuard_->start({taskStrip_});
+    auto opened = std::make_shared<OpenedProject>();
+    connect(task, &BackgroundTask::cancelAsked, this, &MainWindow::cancelOpening);
+    connect(task, &BackgroundTask::finished, this, [this, task, opened, folder, ticket](const QVariant&, bool) {
+        task->deleteLater();
+        openedInBackground(opened, folder, ticket);
+    });
+    const auto overlayJob = tools_->overlayJob();
+    const std::string shownFloor = focus_->floorId().toStdString();
+    task->start([opened, folder, overlayJob, shownFloor](std::stop_token stop,
+                                                         const std::function<void(const QString&, int)>& progress) {
+        try {
+            readOpenedProject(*opened, toPath(folder), shownFloor, overlayJob, stop, progress);
+        } catch (const std::exception& error) {
+            opened->load.status = plynth::fail(plynth::ErrorCode::CannotRead,
+                                               std::string("The project could not be read. ") + error.what());
+        }
+        opened->ready = true;
+        return QVariant(true);
+    });
+}
+
+// Takes what the worker read. A question that is open is about the project that is still open, so the new one waits for
+// the answer. When that project was changed after the question about unsaved changes, for example by an import that
+// ended, the question comes again.
+void MainWindow::openedInBackground(const std::shared_ptr<OpenedProject>& opened, const QString& folder, int ticket)
+{
+    if (ticket != openTicket_ || !opening_)
+        return;
+    const QWidget* modal = QApplication::activeModalWidget();
+    if (modal != nullptr && modal != setupDialog_.data() && modal != updateDialog_.data()) {
+        QTimer::singleShot(kOpenWaitMs, this, [this, opened, folder, ticket]() { openedInBackground(opened, folder, ticket); });
+        return;
+    }
+    openTask_ = nullptr;
+    plynth::Status status = opened->load.status;
+    if (!opened->ready)
+        status = plynth::fail(plynth::ErrorCode::CannotRead, "The project could not be read.");
+    if (!status.ok()) {
+        endOpening();
+        statusBar_->showMessage(QString(), false);
+        showError(tr("Cannot open project"), fromCore(status.message));
+        return;
+    }
+    if (planChanges_ != openChanges_ && doc_.isModified() && !confirmDiscardChanges(true)) {
+        const QString name = openName_;
+        endOpening();
+        statusBar_->showMessage(tr("%1 was not opened.").arg(name), false);
+        return;
+    }
+    // The question ran its own event loop, so the open may have been dropped while it was up.
+    if (ticket != openTicket_ || !opening_)
+        return;
+    applyOpenedProject(*opened, folder);
+}
+
+// Makes a project the worker has read the document. The work that follows an open is cut into small steps, each
+// one after the window has handled its events, so the window keeps answering.
+void MainWindow::applyOpenedProject(OpenedProject& opened, const QString& folder)
+{
+    const std::filesystem::path before = doc_.hasFolder() ? doc_.folder() : std::filesystem::path();
+    const bool dropAutosave = doc_.hasFolder() && !recoveryPending_;
+    openStepTimer_->stop();
+    openSteps_.clear();
+    exportAfterLink_ = false;
+    openedStamp_ = opened.filesStamp;
+    // What was read ahead counts only while its file is still the one that was read.
+    if (!opened.image.isNull() && imageKey(opened.imagePath) == opened.imageKey)
+        cacheImage(opened.imagePath, opened.image);
+    if (opened.build.has_value() && opened.buildStamp == buildReportStamp(toPath(folder)))
+        prefetchedBuild_ = std::move(opened.build);
+    if (opened.exported.has_value() && opened.exportStamp == exportReportStamp(toPath(folder)))
+        prefetchedExport_ = std::move(opened.exported);
+    prefetchedFingerprint_ = std::move(opened.fingerprint);
+    if (opened.overlay.has_value())
+        tools_->setPrebuiltOverlay(QString::fromStdString(opened.overlayFloor), std::move(*opened.overlay));
+    deferHeavy_ = true;
+    doc_.replace(std::move(opened.load.project), toPath(folder), false);
+    deferHeavy_ = false;
+    // Only now is the old project left, so only now do its autosave and its shell go.
+    if (dropAutosave)
+        plynth::removeAutosave(before);
+    if (before != doc_.folder())
+        terminal_->shutdown();
+    openSteps_.push_back([this]() {
+        prefetchedBuild_.reset();
+        prefetchedExport_.reset();
+        prefetchedFingerprint_.reset();
+        showWork();
+        statusBar_->showMessage(QString(), false);
+    });
+    openSteps_.push_back([this]() { syncWatcher(); });
+    openSteps_.push_back([this]() {
+        recordRecent();
+        syncAppState();
+    });
+    openSteps_.push_back([this]() { offerRecovery(); });
+    openStepTimer_->start();
+}
+
+// Runs the queued steps of an open one at a time, each after the window has handled its events. Input is let through
+// after the last one, so no edit can come before the question about an autosave.
+void MainWindow::runOpenSteps()
+{
+    if (!openSteps_.empty()) {
+        const std::function<void()> work = std::move(openSteps_.front());
+        openSteps_.pop_front();
+        work();
+    }
+    // The step may have dropped the open, for example when its question was answered by closing the window.
+    if (!opening_)
+        return;
+    if (openSteps_.empty())
+        endOpening();
+    else
+        openStepTimer_->start();
+}
+
+// Stops an open that is still reading and leaves everything as it was. Once the new project is in, it is too late.
+void MainWindow::cancelOpening()
+{
+    if (!opening_ || openTask_ == nullptr)
+        return;
+    const QString name = openName_;
+    endOpening();
+    statusBar_->showMessage(tr("Opening %1 was cancelled. The open project stays as it was.").arg(name), false);
+}
+
+// Ends a background open, done or not: forgets its read and its steps and lets input through again.
+void MainWindow::endOpening()
+{
+    if (!opening_)
+        return;
+    opening_ = false;
+    ++openTicket_;
+    openStepTimer_->stop();
+    openSteps_.clear();
+    openedStamp_.reset();
+    prefetchedBuild_.reset();
+    prefetchedExport_.reset();
+    prefetchedFingerprint_.reset();
+    openGuard_->stop();
+    if (BackgroundTask* task = openTask_) {
+        openTask_ = nullptr;
+        taskStrip_->remove(task);
+        task->cancel();
+    }
+    home_->setOpening(QString());
+    canvas_->setDimmed(doc_.isReadOnly());
+    markPerf(QStringLiteral("open ended"));
+    setPerfBusy(false);
+}
+
+// For checks only: walks through the pages and one edit, two seconds apart, so the speed log shows each on its own.
+void MainWindow::runSpeedTour()
+{
+    auto* timer = new QTimer(this);
+    timer->setInterval(kTourStepMs);
+    setPerfBusy(true);
+    auto step = std::make_shared<int>(0);
+    connect(timer, &QTimer::timeout, this, [this, timer, step]() {
+        // Waits until the project is open and the 3D view, while it shows, has drawn its building.
+        if (opening_ || !doc_.hasFolder() || (centreStack_->currentWidget() == preview_ && !preview_->pictureReady()))
+            return;
+        switch ((*step)++) {
+        case 0:
+            break;
+        case 1:
+            markPerf(QStringLiteral("showing the 3D view"));
+            showPage(Step::View3d);
+            break;
+        case 2:
+            break;
+        case 3:
+            markPerf(QStringLiteral("showing the Export page"));
+            showPage(Step::Export);
+            break;
+        case 4:
+            markPerf(QStringLiteral("showing the plan"));
+            showPage(Step::Plan);
+            break;
+        case 5:
+            markPerf(QStringLiteral("editing the plan"));
+            if (const plynth::Floor* floor = focus_->floor())
+                doc_.execute(std::make_unique<plynth::SetFloorNameCommand>(floor->id, "Speed check"));
+            break;
+        case 6:
+            markPerf(QStringLiteral("undoing the edit"));
+            doc_.undo();
+            break;
+        default:
+            markPerf(QStringLiteral("tour ended"));
+            setPerfBusy(false);
+            timer->stop();
+            timer->deleteLater();
+            break;
+        }
+    });
+    timer->start();
 }
 
 // Puts the open project on the recent list and saves its small picture for the home screen.
@@ -4066,7 +4467,7 @@ bool MainWindow::setPlanImage(const QString& path, QString* error)
 }
 
 // Asks before leaving a project with unsaved changes. Returns false when the user cancels.
-bool MainWindow::confirmDiscardChanges()
+bool MainWindow::confirmDiscardChanges(bool keepAutosave)
 {
     if (screenshotMode_)
         return true;
@@ -4105,7 +4506,7 @@ bool MainWindow::confirmDiscardChanges()
         if (box.clickedButton() == save && !saveDocument())
             return false;
     }
-    if (doc_.hasFolder() && !recoveryPending_)
+    if (!keepAutosave && doc_.hasFolder() && !recoveryPending_)
         doc_.discardAutosave();
     return true;
 }
@@ -4145,6 +4546,8 @@ void MainWindow::newProject()
 // failure leaves the open project as it was.
 bool MainWindow::startNewProject(const QString& image)
 {
+    if (refuseWhileOpening())
+        return false;
     if (!image.isEmpty()) {
         QImage decoded;
         QString error;
@@ -4156,7 +4559,7 @@ bool MainWindow::startNewProject(const QString& image)
     const QString base = image.isEmpty() ? tr("New project") : QFileInfo(image).completeBaseName();
     QString name;
     QString folder;
-    if (!askNewProject(base, &name, &folder) || !confirmDiscardChanges())
+    if (!askNewProject(base, &name, &folder) || !confirmDiscardChanges(true))
         return false;
     return createAndOpen(newProjectContent(name, image), folder);
 }
@@ -4252,17 +4655,15 @@ bool MainWindow::showFloorMenuForCheck(const QString& floorId)
 // Asks for a project folder and opens it after the save question.
 void MainWindow::openProjectDialog()
 {
+    if (refuseWhileOpening())
+        return;
     const QString folder = QFileDialog::getExistingDirectory(dialogParent(), tr("Open project"), lastFolder_);
     if (folder.isEmpty())
         return;
     lastFolder_ = QFileInfo(folder).absolutePath();
-    if (!confirmDiscardChanges())
+    if (!confirmDiscardChanges(true))
         return;
-    QString error;
-    if (!openProject(folder, &error)) {
-        showError(tr("Cannot open project"), error);
-        return;
-    }
+    openProjectAsync(folder);
 }
 
 // Shows the floor of the tab that was right-clicked and asks for its plan image.
@@ -4443,6 +4844,8 @@ void MainWindow::closeEvent(QCloseEvent* event)
         event->ignore();
         return;
     }
+    // A project that is still opening is not wanted any more.
+    endOpening();
     // Every job is asked to stop now; their workers end Blender and the editor commands and are waited for when
     // the window goes, after it is already hidden.
     windowWork()->stopAll();

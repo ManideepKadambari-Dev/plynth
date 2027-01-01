@@ -171,7 +171,7 @@ class Context:
     # when the file is missing or is not a layout this version reads.
     def read_kit_layout(self):
         kit = self.job.get("kit")
-        if kit is None or "file" not in kit:
+        if kit is None or ("file" not in kit and not kit.get("bundle")):
             return None
         if self.kit_layout is None:
             name = kit_shared.layout_name(self.job["data_files"])
@@ -182,6 +182,11 @@ class Context:
                 self.kit_layout = kit_shared.read_layout(self.source(name))
             except ValueError as error:
                 raise LinkError("import_failed", str(error))
+            # The layout lists every piece of the kit. The ones the job does not name joined the building's own meshes.
+            if kit.get("bundle"):
+                sent = set(kit["pieces"])
+                self.kit_layout = dict(self.kit_layout, pieces=[piece for piece in self.kit_layout["pieces"]
+                                                                if piece["mesh"] in sent])
         return self.kit_layout
 
     # Returns the package paths of this building's kit pieces in the shared kit folder, in layout order.

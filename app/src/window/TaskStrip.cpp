@@ -20,7 +20,7 @@ TaskStrip::TaskStrip(QWidget* parent) : QWidget(parent)
     column_ = new QVBoxLayout(this);
     column_->setContentsMargins(t.gapTight(), t.unit(), t.gapTight(), t.unit());
     column_->setSpacing(t.unit());
-    setToolTip(tr("Work that runs in the background. The window stays usable while it runs"));
+    setToolTip(tr("Work that runs in the background. You can go on working, except while a project opens"));
     hide();
 }
 

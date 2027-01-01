@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "urn:plynth:schema:setup-report:1",
   "title": "Plynth setup check report",
-  "description": "The result of plynth doctor, the same checks the app's setup check screen shows. ready is false while any required item is missing or too old. Plynth never installs anything by itself: each item says what to do and may link an official page, and the Blender item may offer the portable Blender download, which runs only when the user asks (plynth blender get).",
+  "description": "The result of plynth doctor, the same checks the app's setup check screen shows. ready is false while any required item is missing or too old. Blender and the signed-in BlenderKit add-on are required. Plynth never installs anything by itself: each item says what to do and may link an official page, and the Blender item may offer the portable Blender download, which runs only when the user asks (plynth blender get).",
   "type": "object",
   "required": ["ready", "first_run", "updated", "probed", "items", "blender_installs"],
   "additionalProperties": false,
@@ -18,7 +18,7 @@
         "required": ["id", "name", "required", "state", "version", "path", "detail", "action", "link", "affects"],
         "additionalProperties": false,
         "properties": {
-          "id": { "enum": ["blender", "blender_version", "library_folder", "projects_folder", "graphics_driver", "addon_blenderkit", "addon_archimesh", "addon_home_builder", "addon_bool_tool", "addon_asset_optimizer", "addon_bagapie"] },
+          "id": { "enum": ["blender", "blender_version", "library_folder", "projects_folder", "graphics_driver", "addon_blenderkit"] },
           "name": { "type": "string", "minLength": 1 },
           "required": { "type": "boolean" },
           "state": { "enum": ["found", "missing", "too_old", "needs_attention", "not_checked"] },

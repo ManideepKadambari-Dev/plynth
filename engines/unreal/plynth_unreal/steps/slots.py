@@ -1,4 +1,4 @@
-from .. import ue, user_slots
+from .. import link_bundle, ue, user_slots
 from ..registry import step
 
 # The material the headless swap probe puts on a slot, as a user would.
@@ -57,6 +57,12 @@ def run(ctx):
             ctx.touched(mesh, path)
 
 
+# Puts a material on a slot, without building the mesh again when the plugin can.
+def put(mesh, index, material):
+    if not link_bundle.set_materials(mesh, [(index, material)]):
+        mesh.set_material(index, material)
+
+
 # Sets one slot. A slot holding the user's material keeps it; one with a remembered material gets it back; any
 # other gets its material's instance, or the default material without Pack with materials. Returns True when
 # the slot was changed.
@@ -67,7 +73,7 @@ def settle(ctx, mesh, path, index, slot, remembered):
         ctx.result.user_slot(path, name, user_slots.material_path(current), "kept")
         return False
     if remembered is not None:
-        mesh.set_material(index, ue.load(remembered["material"]))
+        put(mesh, index, ue.load(remembered["material"]))
         ctx.result.user_slot(path, name, remembered["material"], "kept")
         return True
     wanted = None
@@ -77,7 +83,7 @@ def settle(ctx, mesh, path, index, slot, remembered):
             ue.warn("%s has the slot %s, which the materials file has no material for" % (path, name))
             return False
     if current != wanted:
-        mesh.set_material(index, wanted)
+        put(mesh, index, wanted)
         return True
     return False
 

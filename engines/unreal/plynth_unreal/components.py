@@ -69,6 +69,12 @@ def read(blueprint):
     return handles[0], found
 
 
+# Returns the lower case names of the Blueprint's components, without looking at the components themselves.
+def names(blueprint):
+    handles = list(subsystem().k2_gather_subobject_data_for_blueprint(blueprint))
+    return set(name_of(handle).lower() for handle in handles[1:])
+
+
 # Returns what Plynth noted on each component, the form blueprint_plan.diff takes.
 def notes(found):
     return dict((name, bp.read_tags(ue.try_get(template, "component_tags", []))) for name, (_, template)
@@ -84,7 +90,8 @@ def add(blueprint, parent, key, name):
     if handle is None or (is_valid is not None and not is_valid(handle)):
         raise LinkError("level_failed", "The component %s could not be added to %s: %s"
                         % (name, blueprint.get_name(), reason))
-    subsystem().rename_subobject(handle, unreal.Text(name))
+    if subsystem().rename_subobject(handle, unreal.Text(name)) is False:
+        ue.warn("Unreal did not take the name %s for a new part of %s" % (name, blueprint.get_name()))
     return handle, template_of(handle)
 
 

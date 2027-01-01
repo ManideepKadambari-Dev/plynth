@@ -402,6 +402,7 @@ HttpResult httpGet(const HttpRequest& request, const HttpSink& sink, const HttpS
             }
             return static_cast<int>(value);
         }();
+        if (code == 0) return failed(GetLastError()); // a stop right after the answer came closes the request too
         result.httpStatus = code;
 
         if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {

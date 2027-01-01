@@ -57,7 +57,7 @@ TopBar::TopBar(QWidget* parent) : QWidget(parent)
     build_ = new QPushButton(tr("Build"), this);
     Theme::setRole(build_, Role::Primary);
     build_->setIcon(icon("build"));
-    build_->setToolTip(tr("Build the building in Blender (Ctrl+B)"));
+    build_->setToolTip(tr("Build the building (Ctrl+B)"));
     // While a build runs the same button is Cancel.
     connect(build_, &QPushButton::clicked, this, [this]() {
         if (building_)
@@ -132,7 +132,7 @@ void TopBar::setBuildState(const BuildState& state)
     if (building_)
         build_->setToolTip(tr("Stop the build"));
     else
-        build_->setToolTip(state.buildTip.isEmpty() ? tr("Build the building in Blender (Ctrl+B)") : state.buildTip);
+        build_->setToolTip(state.buildTip.isEmpty() ? tr("Build the building (Ctrl+B)") : state.buildTip);
 }
 
 // Opens the Build menu, for a picture of it.

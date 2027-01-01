@@ -131,6 +131,19 @@ class ApplyTests(unittest.TestCase):
         self.assertNotIn("max_distance", wall["values"])
         self.assertEqual(needed, [("glass_clear", "far")])
 
+    # The glass of a tower that goes 50 m from its middle stays see-through up to 60 m in front of it, whether Unreal
+    # measures to the middle or to the edges, and the twin throws no shadow, as the glass itself throws none.
+    def test_far_glass_starts_in_front_of_a_big_component(self):
+        tower = bp.spec("Shell_Glass", "mesh", "shell", mesh="/Game/G", materials=[], max_draw_cm=20000.0)
+        out, _ = looks.apply([tower], looks.read(job_looks(far_glass={"distance": 60})), lambda item: ["glass_clear"],
+                             lambda key: key in GLASS, lambda key: False, None, lambda item: 50.0)
+        glass, twin = out
+        self.assertEqual((glass["values"]["max_distance"], twin["values"]["min_distance"]), (11000.0, 11000.0))
+        self.assertIs(twin["values"]["cast_shadow"], False)
+        out, _ = looks.apply([tower], looks.read(job_looks(far_glass={"distance": 60})), lambda item: ["glass_clear"],
+                             lambda key: key in GLASS, lambda key: False, None, lambda item: 50.0, True)
+        self.assertEqual((out[0]["values"]["max_distance"], out[1]["values"]["min_distance"]), (6000.0, 16000.0))
+
     # A glass component with a farthest draw distance, such as one the far version takes over from, keeps it: the twin
     # stops there too, and a component that stops before the far glass distance gets no twin and no far glass limit.
     def test_far_glass_keeps_the_draw_limit(self):
@@ -380,9 +393,29 @@ class GraphTests(unittest.TestCase):
         for output in (base, glow):
             self.assertEqual(output.properties["parameter_name"], "UseInteriorMapping")
 
+    # Both readers of the vertex colours blend by their alpha to the values that change nothing, so a mesh without
+    # colours, which Unreal shows white, is neither dirty nor worn all over.
+    def test_mesh_without_vertex_colours_stays_clean(self):
+        recorder = self.build()
+        readers = [made for made in recorder.made if type(made).__name__ == "MaterialExpressionVertexColor"]
+        self.assertEqual(len(readers), 2)
+        clean = []
+        for reader in readers:
+            # The first output has only the three colours, so the alpha must come from the output named A.
+            alpha = [link[2] for link in recorder.links if link[0] is reader and link[1] == "A"]
+            colour = [link[2] for link in recorder.links if link[0] is reader and link[1] == ""]
+            self.assertEqual((len(alpha), len(colour)), (1, 1))
+            self.assertFalse(alpha[0].properties["a"])
+            self.assertFalse(colour[0].properties["a"])
+            blend = [link[2] for link in recorder.links if link[0] is alpha[0] and link[3] == "Alpha"]
+            self.assertEqual(len(blend), 1)
+            self.assertTrue(any(link[0] is colour[0] and link[2] is blend[0] and link[3] == "A" for link in recorder.links))
+            clean += [link[0].properties["constant"] for link in recorder.links if link[2] is blend[0] and link[3] == "B"]
+        self.assertEqual(len(clean), 2)
+
     # The graph version changed, so every project builds its master again once.
     def test_graph_version(self):
-        self.assertEqual(master_graph.GRAPH_VERSION, "master-graph-14")
+        self.assertEqual(master_graph.GRAPH_VERSION, "master-graph-17")
 
     # Glass hides the panes the second UV map marks by the PlynthLeafGlass custom data, which feeds the opacity.
     def test_leaf_panes(self):
@@ -600,6 +633,32 @@ class InteriorsFileTests(unittest.TestCase):
                 else:
                     with self.assertRaises(LinkError):
                         looks_step.read_interiors(path)
+
+    # A send whose export pictured no room keeps the glass and says why; one whose atlas is gone is refused.
+    def test_no_rooms_and_a_missing_atlas(self):
+        notes = []
+        with tempfile.TemporaryDirectory() as folder:
+            ctx = type("Context", (), {})()
+            ctx.source_folder = folder
+            ctx.source = lambda relative: os.path.join(folder, relative)
+            ctx.result = type("Result", (), {"note": lambda inner, text: notes.append(text)})()
+            self.assertIsNone(looks_step.import_interiors(ctx))
+            self.assertEqual(len(notes), 1)
+            self.assertIn("no room large enough to picture", notes[0])
+            # The file as the export writes it for one room and for three pictures of a folder.
+            doc = {"format": "plynth-interiors", "version": 1, "atlas": "Textures/T_Sample_Interiors.png", "columns": 1,
+                   "rows": 1, "rooms": 1, "room_size": [4.0, 2.7, 3.0], "far_fraction": 0.5,
+                   "pictures": [{"source": "room", "room": "r1"}]}
+            path = os.path.join(folder, "Sample_interiors.json")
+            for changes in ({}, {"columns": 3, "rooms": 3, "room_size": [4.0, 2.7, 4.0],
+                                 "pictures": [{"source": "folder", "file": "%s.png" % name} for name in "abc"]}):
+                with open(path, "w", encoding="utf-8") as handle:
+                    json.dump(dict(doc, **changes), handle)
+                self.assertEqual(looks_step.read_interiors(path)["rooms"], dict(doc, **changes)["rooms"])
+            with self.assertRaises(LinkError) as caught:
+                looks_step.import_interiors(ctx)
+            self.assertIn("T_Sample_Interiors.png is missing", str(caught.exception))
+            self.assertEqual(len(notes), 1)
 
 
 if __name__ == "__main__":

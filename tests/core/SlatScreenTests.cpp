@@ -1,3 +1,4 @@
+#include "NativeSceneSupport.h"
 #include "SchemaSupport.h"
 #include "SquareFixtures.h"
 #include "TestSupport.h"
@@ -514,22 +515,15 @@ TEST_CASE("a screen on a curved wall follows it", "[core][slats][parts]")
     for (const CollisionPiece& piece : part->collision) CHECK(areaOf(piece.outline) > 0.0);
 }
 
-TEST_CASE("a slat screen goes into the job in the parts form", "[core][slats][schema]")
+TEST_CASE("a slat screen reaches the native build with its collision", "[core][slats][native]")
 {
-    test::TempDir tmp("slat-screen-job");
     Id id;
     Project p = projectWithScreen(screenOnW1(), id);
-    const BuildPlan plan = makeBuildPlan(p, {});
-    const Json job = makeBuildJob(p, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    const Json& floor = job["params"]["floors"][0];
-    REQUIRE(floor.contains("parts"));
-    REQUIRE(floor["parts"].size() == 1);
-    CHECK(floor["parts"][0]["plynth_kind"] == "slat_screen");
-    CHECK(floor["parts"][0]["uv"] == "grain");
-    CHECK(floor["parts"][0]["collision"].size() == 1);
-    nlohmann::json parts = nlohmann::json::object();
-    parts["parts"] = nlohmann::json::parse(floor["parts"].dump());
-    const std::string problem = test::schemaProblem("blender-job-parts.schema.json", parts);
-    INFO(problem);
-    CHECK(problem.empty());
+    const auto built = test::buildNatively(p, "slats-native");
+    const auto screens = built->ofKind("slat_screen");
+    REQUIRE(screens.size() == 1);
+    CHECK(screens[0]->id == id);
+    const NativeMesh& mesh = built->scene.meshes[screens[0]->mesh];
+    CHECK_FALSE(mesh.indices.empty());
+    CHECK(mesh.collision != AssemblyCollision::None);
 }

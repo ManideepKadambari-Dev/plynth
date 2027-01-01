@@ -12,7 +12,7 @@ import fake_unreal  # noqa: E402
 unreal = fake_unreal.install()
 
 from plynth_unreal import component_state as state  # noqa: E402
-from plynth_unreal import components  # noqa: E402
+from plynth_unreal import components, ue  # noqa: E402
 
 
 class Template:
@@ -163,6 +163,27 @@ class GuardedWriteTests(unittest.TestCase):
     def test_snapshot_reads_only_what_the_class_has(self):
         found = components.snapshot(light())
         self.assertEqual(sorted(found), ["attenuation_radius", "cast_shadows", "intensity", "relative_location"])
+
+
+class ChangingTemplateTests(unittest.TestCase):
+    # A light of a placed building is only written where it differs, and the engine is not told about each value.
+    def test_only_changed_values_quietly(self):
+        writes = []
+
+        class Watched(Template):
+            def set_editor_property(self, name, value, notify=None):
+                writes.append((name, notify))
+                self.props[name] = value
+
+        modes = mock.Mock(NEVER="never")
+        with mock.patch.object(unreal, "PropertyAccessChangeNotifyMode", modes, create=True):
+            template = Watched(intensity=800.0, attenuation_radius=500.0)
+            with ue.changing_template(quiet=True):
+                ue.try_set(template, "intensity", 900.0)
+                ue.try_set(template, "attenuation_radius", 500.0)
+            ue.try_set(template, "attenuation_radius", 500.0)
+        self.assertEqual(writes, [("intensity", "never"), ("attenuation_radius", None)])
+        self.assertEqual(template.props["intensity"], 900.0)
 
 
 if __name__ == "__main__":

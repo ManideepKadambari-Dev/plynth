@@ -59,8 +59,7 @@ Json valueJson(const GeneratorValue& value, bool material, const MaterialUsable&
 }
 
 // Works out the generator part of a build.
-GeneratorBuildPlan makeGeneratorBuildPlan(const Plan& plan, const GeneratorLibrary* library,
-                                          const std::optional<AddonCache>& addons)
+GeneratorBuildPlan makeGeneratorBuildPlan(const Plan& plan, const GeneratorLibrary* library)
 {
     GeneratorBuildPlan out;
     const std::vector<double> levels = floorElevations(plan);
@@ -86,13 +85,6 @@ GeneratorBuildPlan makeGeneratorBuildPlan(const Plan& plan, const GeneratorLibra
                                                           " is not in the library.",
                                                       floor.id, item.id));
                 }
-                continue;
-            }
-            const GeneratorState state = generatorState(*info, addons);
-            if (state.availability == GeneratorAvailability::NeedsAddon) {
-                out.problems.push_back(problemFor(std::string(kGeneratorUnavailableProblem), BuildSeverity::Warning,
-                                                  info->name + " " + item.id + " was left out. " + state.message,
-                                                  floor.id, item.id));
                 continue;
             }
 
@@ -123,7 +115,6 @@ GeneratorBuildPlan makeGeneratorBuildPlan(const Plan& plan, const GeneratorLibra
                 const std::string* text = value ? std::get_if<std::string>(value) : nullptr;
                 if (text && !text->empty()) materials.insert(*text);
             }
-            if (!info->addons.empty()) out.needsAddons = true;
             used.insert(info->id);
             built.items.push_back(std::move(entry));
         }
@@ -131,7 +122,7 @@ GeneratorBuildPlan makeGeneratorBuildPlan(const Plan& plan, const GeneratorLibra
     }
     for (const std::string& id : used) {
         const GeneratorInfo* info = library->find(id);
-        out.generators.push_back({info->id, info->file, info->addons});
+        out.generators.push_back({info->id, info->file});
     }
     out.materials.assign(materials.begin(), materials.end());
     return out;
@@ -145,7 +136,6 @@ Json generatorJobList(const GeneratorBuildPlan& plan)
         Json entry = Json::object();
         entry["id"] = g.id;
         entry["file"] = pathToUtf8(g.file);
-        entry["addons"] = g.addons;
         list.push_back(std::move(entry));
     }
     return list;

@@ -3,7 +3,8 @@ import QtQuick3D
 import QtQuick3D.AssetUtils
 import QtQuick3D.Helpers
 
-// The 3D scene of the app: one model from an FBX file, lit, with a camera that orbits a target or flies.
+// The 3D scene of the app: the native building or one model from an FBX file, lit, with a camera that orbits a
+// target or flies.
 // "scene" is the C++ ModelView that hosts it, "Theme" holds every color and number.
 Item {
     id: root
@@ -79,6 +80,19 @@ Item {
         var fy = Math.max(Math.abs(c.y - lo.y), Math.abs(c.y - hi.y))
         var fz = Math.max(Math.abs(c.z - lo.z), Math.abs(c.z - hi.z))
         root.farReach = Math.sqrt(fx * fx + fy * fy + fz * fz)
+        scene.reportOrbit(root.yaw, root.pitch, root.distance, root.target, root.userMoved, root.flown)
+    }
+
+    // Takes the orbit of another view that moves together with this one.
+    function takeOrbit(yaw, pitch, distance, target, moved, flown) {
+        root.cameraActive = false
+        root.yaw = yaw
+        root.pitch = pitch
+        root.distance = distance
+        root.target = target
+        root.userMoved = moved
+        root.flown = flown
+        updateCamera()
     }
 
     // The direction the camera looks in, from the yaw and pitch.
@@ -408,6 +422,216 @@ Item {
         root.partList = scene.parts
     }
 
+    // The native building: one material for each key a drawn batch asks for, made when first asked. A new material is
+    // plain colour at once and gets its maps one material at a time on a timer, so the window never waits for a pile
+    // of image decodes. Maps show at the display size and the ones of materials near the camera go to full size.
+    property var nativeEntries: ({})
+    property var nativeCache: ({})
+    property var nativeSlots: ({})
+    property var nativeObjects: []
+    property var nativeJobs: []
+    property var nativeFallback: null
+    property var nativeBatchModel: []
+    readonly property string nativeFallbackColor: "#b4b4b4"
+
+    Component { id: nativeMaterialComponent; PrincipledMaterial { vertexColorsEnabled: false } }
+    Component { id: nativeTextureComponent; Texture { generateMipmaps: true; mipFilter: Texture.Linear; minFilter: Texture.Linear; magFilter: Texture.Linear } }
+
+    // One texture for a display and full image pair, shared by the materials that use it. It starts at the display size.
+    function nativeTexture(full, display) {
+        var id = full + "|" + display
+        var slot = root.nativeSlots[id]
+        if (slot)
+            return slot.texture
+        var t = nativeTextureComponent.createObject(root, {})
+        t.source = display
+        root.nativeObjects.push(t)
+        root.nativeSlots[id] = { texture: t, full: full, display: display, isFull: false, wantFull: false, order: 0 }
+        return t
+    }
+
+    // Makes the material of one entry with its colour only, and queues its maps. A painted one multiplies the colour by
+    // the vertex colours, which hold the weathering of the mesh.
+    function makeNativeMaterial(e, painted) {
+        var m = nativeMaterialComponent.createObject(root, { vertexColorsEnabled: painted })
+        root.nativeObjects.push(m)
+        m.baseColor = Qt.rgba(e.baseColor[0], e.baseColor[1], e.baseColor[2], e.baseColor[3])
+        m.roughness = e.roughness
+        m.metalness = e.metallic
+        m.emissiveFactor = Qt.vector3d(e.emission[0], e.emission[1], e.emission[2])
+        if (e.alpha === "blend") {
+            m.alphaMode = PrincipledMaterial.Blend
+        } else if (e.alpha === "mask") {
+            m.alphaMode = PrincipledMaterial.Mask
+            m.alphaCutoff = e.alphaCutoff
+        }
+        if (e.doubleSided)
+            m.cullMode = Material.NoCulling
+        if (e.baseColorMapDisplay || e.normalMapDisplay || e.ormMapDisplay || e.mrMapDisplay || e.roughnessMapDisplay ||
+            e.metallicMapDisplay || e.occlusionMapDisplay || e.opacityMapDisplay || e.emissionMapDisplay)
+            root.nativeJobs.push({ kind: "maps", material: m, entry: e })
+        return m
+    }
+
+    // Gives a material its maps.
+    function attachNativeMaps(m, e) {
+        if (e.baseColorMapDisplay)
+            m.baseColorMap = nativeTexture(e.baseColorMapFull, e.baseColorMapDisplay)
+        if (e.normalMapDisplay)
+            m.normalMap = nativeTexture(e.normalMapFull, e.normalMapDisplay)
+        if (e.ormMapDisplay) {
+            var orm = nativeTexture(e.ormMapFull, e.ormMapDisplay)
+            m.roughness = 1
+            m.metalness = 1
+            m.occlusionMap = orm
+            m.occlusionChannel = Material.R
+            m.roughnessMap = orm
+            m.roughnessChannel = Material.G
+            m.metalnessMap = orm
+            m.metalnessChannel = Material.B
+        }
+        if (e.mrMapDisplay && !e.ormMapDisplay) {
+            // One map with roughness in green and metal in blue, as in glTF.
+            var mr = nativeTexture(e.mrMapFull, e.mrMapDisplay)
+            m.roughness = 1
+            m.metalness = 1
+            m.roughnessMap = mr
+            m.roughnessChannel = Material.G
+            m.metalnessMap = mr
+            m.metalnessChannel = Material.B
+        }
+        if (!e.ormMapDisplay && !e.mrMapDisplay) {
+            // Separate grey maps read from the red channel.
+            if (e.roughnessMapDisplay) {
+                m.roughness = 1
+                m.roughnessMap = nativeTexture(e.roughnessMapFull, e.roughnessMapDisplay)
+                m.roughnessChannel = Material.R
+            }
+            if (e.metallicMapDisplay) {
+                m.metalness = 1
+                m.metalnessMap = nativeTexture(e.metallicMapFull, e.metallicMapDisplay)
+                m.metalnessChannel = Material.R
+            }
+        }
+        if (e.occlusionMapDisplay && !e.ormMapDisplay) {
+            m.occlusionMap = nativeTexture(e.occlusionMapFull, e.occlusionMapDisplay)
+            m.occlusionChannel = Material.R
+        }
+        if (e.opacityMapDisplay) {
+            m.opacityMap = nativeTexture(e.opacityMapFull, e.opacityMapDisplay)
+            m.opacityChannel = Material.R
+        }
+        if (e.emissionMapDisplay)
+            m.emissiveMap = nativeTexture(e.emissionMapFull, e.emissionMapDisplay)
+    }
+
+    // The material for a key, apart for meshes with painted weathering. A key the host does not know gets one plain grey
+    // material.
+    function nativeMaterialFor(key, painted) {
+        var id = painted ? "painted|" + key : key
+        var m = root.nativeCache[id]
+        if (m)
+            return m
+        var e = root.nativeEntries[key]
+        if (e) {
+            m = makeNativeMaterial(e, painted)
+            root.nativeCache[id] = m
+            nativeFeed.start()
+            return m
+        }
+        if (!root.nativeFallback) {
+            root.nativeFallback = nativeMaterialComponent.createObject(root, { baseColor: root.nativeFallbackColor, roughness: 0.8 })
+            root.nativeObjects.push(root.nativeFallback)
+        }
+        return root.nativeFallback
+    }
+
+    // The materials of a batch in submesh order.
+    function nativeMaterialList(keys, painted) {
+        var out = []
+        for (var i = 0; i < keys.length; i++)
+            out.push(nativeMaterialFor(keys[i], painted))
+        return out
+    }
+
+    // Takes the host's batches and materials for a new native scene. The old materials go first, and the batches are
+    // given to the repeater only after the entries are in place, so no batch ever asks before the list is there.
+    function takeNative() {
+        nativeFeed.stop()
+        root.nativeBatchModel = []
+        for (var i = 0; i < root.nativeObjects.length; i++)
+            root.nativeObjects[i].destroy()
+        root.nativeObjects = []
+        root.nativeJobs = []
+        root.nativeCache = ({})
+        root.nativeSlots = ({})
+        root.nativeFallback = null
+        var entries = ({})
+        var list = scene.nativeMaterials
+        for (var j = 0; j < list.length; j++)
+            entries[list[j].key] = list[j]
+        root.nativeEntries = entries
+        root.nativeBatchModel = scene.nativeBatches
+        root.nativeWantFull()
+    }
+
+    // Queues the switch of the maps the host chose to full size, nearest first, and of the others back to the display
+    // size. The ones that shrink go first, so the graphics memory has room before a bigger map comes in.
+    function nativeWantFull() {
+        var want = ({})
+        var maps = scene.nativeFullMaps
+        for (var i = 0; i < maps.length; i++)
+            want[maps[i]] = i + 1
+        var jobs = root.nativeJobs.filter(function(job) { return job.kind !== "size" })
+        var grow = []
+        for (var id in root.nativeSlots) {
+            var slot = root.nativeSlots[id]
+            slot.order = want[slot.full] || 0
+            slot.wantFull = slot.order > 0
+            if (slot.wantFull === slot.isFull || slot.full === slot.display)
+                continue
+            if (slot.wantFull)
+                grow.push(slot)
+            else
+                jobs.push({ kind: "size", slot: slot })
+        }
+        grow.sort(function(a, b) { return a.order - b.order })
+        for (var g = 0; g < grow.length; g++)
+            jobs.push({ kind: "size", slot: grow[g] })
+        root.nativeJobs = jobs
+        if (root.nativeJobs.length > 0)
+            nativeFeed.start()
+    }
+
+    // Does one queued job: the maps of one material, or one texture's size.
+    function nativeStep() {
+        var job = root.nativeJobs.shift()
+        if (!job)
+            return
+        if (job.kind === "maps") {
+            attachNativeMaps(job.material, job.entry)
+            nativeWantFull()
+        } else if (job.slot.wantFull !== job.slot.isFull) {
+            job.slot.isFull = job.slot.wantFull
+            job.slot.texture.source = job.slot.isFull ? job.slot.full : job.slot.display
+        }
+    }
+
+    Timer {
+        id: nativeFeed
+        interval: 25
+        repeat: true
+        onRunningChanged: scene.reportNativeBusy(running)
+        onTriggered: {
+            // A picture made without a window to keep smooth takes every map at once.
+            do {
+                root.nativeStep()
+            } while (!scene.interactive && root.nativeJobs.length > 0)
+            if (root.nativeJobs.length === 0)
+                stop()
+        }
+    }
+
     // Removes the textures and materials made for the last load.
     function destroyMade() {
         for (var i = 0; i < root.madeObjects.length; i++)
@@ -471,9 +695,12 @@ Item {
             else
                 root.applyPreset()
         }
+        function onOrbitGiven(yaw, pitch, distance, target, moved, flown) { root.takeOrbit(yaw, pitch, distance, target, moved, flown) }
         function onShowOnlyChanged() { if (root.applied) root.applyShowOnly() }
         function onBoundsChanged() { root.fit() }
         function onPartsChanged() { root.takeParts() }
+        function onNativeChanged() { root.takeNative() }
+        function onNativeCloseChanged() { root.nativeWantFull() }
     }
 
     // The 3D view is transparent so the viewport colour shows exactly, without the renderer's colour curve.
@@ -503,14 +730,15 @@ Item {
                     groundBottomColor: Theme.groundBottomColor
                 }
             }
-            probeExposure: Theme.probeExposure * scene.skyScale
-            aoEnabled: true
+            probeExposure: Theme.probeExposure * scene.skyScale * (scene.nativeInside ? 0.3 : 1.0)
+            aoEnabled: !scene.wireframe
             aoStrength: Theme.aoStrength
             aoDistance: 0.25
             aoSoftness: 30
             aoBias: 0.03
             aoSampleRate: 3
             aoDither: true
+            debugSettings: DebugSettings { wireframeEnabled: scene.wireframe }
         }
 
         PerspectiveCamera {
@@ -518,6 +746,11 @@ Item {
             fieldOfView: root.fieldOfView
             clipNear: root.flown ? root.flyNear : Math.max(root.flyNear, root.distance * 0.02)
             clipFar: Math.max(root.distance * 4, root.farReach * 1.2) + 10
+        }
+
+        Connections {
+            target: camera
+            function onPositionChanged() { scene.reportCamera(camera.position) }
         }
 
         OrthographicCamera {
@@ -546,6 +779,36 @@ Item {
             pcfFactor: root.shadowSoftRadius
             shadowMapFar: Math.max(root.distance * 4, root.farReach * 1.2) + 10
             shadowBias: root.shadowBias
+        }
+
+        Repeater3D {
+            id: nativeLoaders
+            model: root.nativeBatchModel
+            Model {
+                required property var modelData
+                geometry: modelData.geometry
+                instancing: modelData.instancing
+                materials: modelData.shown ? root.nativeMaterialList(modelData.materialKeys, modelData.painted) : []
+                castsShadows: modelData.castsShadow
+                visible: modelData.shown
+            }
+        }
+
+        // The lights nearest the camera. The renderer carries only a few at a time, so the host picks them by distance.
+        Repeater3D {
+            id: nativeLightLoaders
+            model: scene.nativeLights
+            Node {
+                required property var modelData
+                position: Qt.vector3d(modelData.x, modelData.y, modelData.z)
+                PointLight {
+                    color: Qt.rgba(modelData.r, modelData.g, modelData.b, 1)
+                    // About 1.3 for a 1000 lumen lamp, with the fade falling to a third at 2 m and a tenth at 5 m.
+                    brightness: Math.min(3.0, modelData.lumens / 750.0)
+                    quadraticFade: 0.5
+                    castsShadow: false
+                }
+            }
         }
 
         Repeater3D {

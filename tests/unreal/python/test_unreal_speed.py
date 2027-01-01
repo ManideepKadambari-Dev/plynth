@@ -13,7 +13,7 @@ sys.path.insert(0, HERE)
 import fake_engine  # noqa: E402
 from fake_engine import (Material, MaterialInstanceConstant, Obj, StaticMesh, Store, Texture, context, engine,  # noqa: E402
                          temp_folder)
-from plynth_unreal import check_cache, importing, library_manifest, mesh_settings, ue  # noqa: E402
+from plynth_unreal import check_cache, importing, library_manifest, link_bundle, mesh_settings, ue  # noqa: E402
 from plynth_unreal.checks import master as master_check  # noqa: E402
 from plynth_unreal.result import Result  # noqa: E402
 from plynth_unreal.steps import library_instances, library_meshes, openings  # noqa: E402
@@ -210,7 +210,6 @@ class BatchImportTests(unittest.TestCase):
                                  for name, value in saved.items()])
         patches = [mock.patch.object(ue, "package_path", lambda path: path.split(".")[0]),
                    mock.patch.object(ue, "collision_count", lambda mesh: 1),
-                   mock.patch.object(importing, "import_fbx", self.single_fbx),
                    mock.patch.object(importing, "import_texture", self.single_texture)]
         for patch in patches:
             patch.start()
@@ -218,12 +217,6 @@ class BatchImportTests(unittest.TestCase):
 
     def tools(self, tools):
         UNREAL.AssetToolsHelpers = type("Helpers", (), {"get_asset_tools": staticmethod(lambda: tools)})
-
-    def single_fbx(self, filename, folder, name, expected, vertex_colours=False):
-        self.singles.append(filename)
-        for item in expected:
-            self.store.add(StaticMesh(folder + "/" + item, ["Main"]))
-        return "classic FBX"
 
     def single_texture(self, filename, folder, name):
         self.singles.append(filename)
@@ -234,48 +227,6 @@ class BatchImportTests(unittest.TestCase):
         name = task.props["destination_name"] or "SM_" + os.path.basename(task.props["filename"]).split(".")[0]
         self.store.add(StaticMesh(folder + "/" + name, ["Main"]))
         return [folder + "/" + name]
-
-    def items(self, count):
-        return [{"filename": "C:/lib/a%d.fbx" % index, "folder": "/Game/Lib/A%d" % index, "name": "SM_A%d" % index,
-                 "expected_names": ["SM_A%d" % index]} for index in range(count)]
-
-    def test_every_file_goes_in_one_call(self):
-        tools = FakeTools(self.store, self.make_meshes)
-        self.tools(tools)
-        labels = importing.import_fbx_many(self.items(3))
-        self.assertEqual(tools.calls, [3])
-        self.assertEqual(labels, ["engine default"] * 3)
-        self.assertEqual(self.singles, [])
-        for index in range(3):
-            self.assertIn("/Game/Lib/A%d/SM_A%d" % (index, index), self.store.assets)
-
-    def test_a_call_that_fails_falls_back_to_one_file_at_a_time_and_says_so(self):
-        tools = FakeTools(self.store, self.make_meshes, fail=True)
-        self.tools(tools)
-        labels = importing.import_fbx_many(self.items(2))
-        self.assertEqual(labels, ["classic FBX", "classic FBX"])
-        self.assertEqual(self.singles, ["C:/lib/a0.fbx", "C:/lib/a1.fbx"])
-        self.assertTrue(any("on its own" in warning for warning in self.store.warnings))
-
-    def test_a_file_left_out_by_the_call_is_imported_on_its_own(self):
-        tools = FakeTools(self.store, self.make_meshes, skip={"C:/lib/a1.fbx"})
-        self.tools(tools)
-        labels = importing.import_fbx_many(self.items(3))
-        self.assertEqual(labels, ["engine default", "classic FBX", "engine default"])
-        self.assertEqual(self.singles, ["C:/lib/a1.fbx"])
-
-    def test_one_file_takes_the_single_import(self):
-        tools = FakeTools(self.store, self.make_meshes)
-        self.tools(tools)
-        importing.import_fbx_many(self.items(1))
-        self.assertEqual(tools.calls, [])
-        self.assertEqual(self.singles, ["C:/lib/a0.fbx"])
-
-    def test_large_sends_go_in_batches(self):
-        tools = FakeTools(self.store, self.make_meshes)
-        self.tools(tools)
-        importing.import_fbx_many(self.items(importing.BATCH_FILES + 2))
-        self.assertEqual(tools.calls, [importing.BATCH_FILES, 2])
 
     def test_textures_go_in_one_call_and_a_missing_one_on_its_own(self):
         def make(task):
@@ -300,31 +251,40 @@ class LibraryMeshNaniteTests(unittest.TestCase):
         self.manager = temp_folder()
         self.folder = self.manager.__enter__()
         self.addCleanup(self.manager.__exit__, None, None, None)
-        with open(self.folder + "/SM_Chair.fbx", "wb") as handle:
-            handle.write(b"fbx")
         self.nanite = []
         self.batches = []
         patches = [mock.patch.object(mesh_settings, "set_nanite",
                                      lambda mesh, on, apply=True: self.nanite.append((mesh.path, on, apply)) or True),
                    mock.patch.object(mesh_settings, "wants_nanite", lambda ctx, mesh, flagged: True),
-                   mock.patch.object(importing, "import_fbx_many", self.fake_many)]
+                   mock.patch.object(link_bundle, "prepare", self.fake_prepare),
+                   mock.patch.object(ue, "collision_count", lambda mesh: 0)]
         for patch in patches:
             patch.start()
             self.addCleanup(patch.stop)
 
-    def fake_many(self, items):
-        self.batches.append([item["filename"] for item in items])
+    # Stands in for the plugin: builds each library mesh that is not there yet.
+    def fake_prepare(self, ctx, names, items=()):
+        run = getattr(ctx, "link_run", None) or link_bundle.Run()
+        built = []
         for item in items:
-            for name in item["expected_names"]:
-                self.store.add(CountingMesh(item["folder"] + "/" + name, ["Main"]))
-        return ["engine default"] * len(items)
+            for entry in item["meshes"]:
+                path = "/Game/Plynth/Library/Assets/Chair/" + entry["name"]
+                if path in self.store.assets:
+                    run.library[path] = "cached"
+                    continue
+                self.store.add(CountingMesh(path, ["Main"]))
+                run.library[path] = "built"
+                built.append(path)
+        self.batches.append(built)
+        ctx.link_run = run
+        return run
 
     def context(self, pack):
         ctx = context(self.folder, pack_materials=pack, library={"content_path": "/Game/Plynth/Library",
                                                                   "manifest_file": "House_library.json"},
                       parts=None)
         ctx.library = {"assets": [{"id": "chair", "key": "k1", "variant": "", "folder": self.folder,
-                                   "mesh_file": "SM_Chair.fbx",
+                                   "mesh_file": "SM_Chair.fbx", "plugin_built": True,
                                    "meshes": [{"name": "SM_Chair", "translucent": False, "triangles": 12}],
                                    "materials_file": "Chair_materials.json"}], "materials": [], "textures": []}
         return ctx
@@ -332,24 +292,45 @@ class LibraryMeshNaniteTests(unittest.TestCase):
     def test_with_pack_the_nanite_setting_waits_for_the_slots(self):
         ctx = self.context(True)
         library_meshes.run(ctx)
-        self.assertEqual(self.batches, [[os.path.join(self.folder, "SM_Chair.fbx")]])
+        self.assertEqual(self.batches, [["/Game/Plynth/Library/Assets/Chair/SM_Chair"]])
         self.assertEqual(self.nanite, [])
         path = "/Game/Plynth/Library/Assets/Chair/SM_Chair"
         self.assertEqual(ctx.library_nanite, {path: True})
-        self.assertEqual(ctx.result.assets, [{"path": path, "kind": "static_mesh", "action": "created"}])
+        self.assertEqual(ctx.result.assets, [{"path": path, "kind": "static_mesh", "action": "updated"}])
 
     def test_without_pack_nanite_is_set_at_once(self):
         ctx = self.context(False)
         library_meshes.run(ctx)
         self.assertEqual(self.nanite, [("/Game/Plynth/Library/Assets/Chair/SM_Chair", True, True)])
 
-    def test_an_unchanged_asset_is_not_imported(self):
+    def test_an_unchanged_asset_is_not_built_again(self):
         library_meshes.run(self.context(True))
         self.batches.clear()
         ctx = self.context(True)
         library_meshes.run(ctx)
         self.assertEqual(self.batches, [[]])
         self.assertEqual(ctx.result.assets[0]["action"], "unchanged")
+
+    # Runs the step on a chair that is there already and returns the trace flag it ends up with.
+    def flag_after(self, shapes, collision="simple"):
+        path = "/Game/Plynth/Library/Assets/Chair/SM_Chair"
+        mesh = CountingMesh(path, ["Main"])
+        mesh.props["body_setup"] = Obj(collision_trace_flag="CTF_USE_DEFAULT")
+        self.store.add(mesh)
+        ctx = self.context(True)
+        ctx.quality = {"nanite": True, "lod_count": 3, "collision": collision, "extras": []}
+        with mock.patch.object(ue, "collision_count", lambda found: shapes):
+            library_meshes.run(ctx)
+        return str(mesh.props["body_setup"].props["collision_trace_flag"])
+
+    def test_furniture_with_a_box_answers_traces_with_the_box(self):
+        self.assertIn("CTF_USE_SIMPLE_AS_COMPLEX", self.flag_after(1))
+
+    def test_furniture_without_a_box_keeps_its_own_triangles(self):
+        self.assertIn("CTF_USE_DEFAULT", self.flag_after(0))
+
+    def test_detailed_collision_keeps_the_triangles_of_furniture(self):
+        self.assertIn("CTF_USE_DEFAULT", self.flag_after(1, "detailed"))
 
 
 class MasterNotesTests(unittest.TestCase):

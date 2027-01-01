@@ -101,14 +101,6 @@ struct PerformanceKitPlacement {
     bool operator==(const PerformanceKitPlacement&) const = default;
 };
 
-// Measures one export. materials is the export's material set (null when the export stopped before it was worked
-// out: floors then show no textures). floors lists the plan's floors; a mesh or light on a floor not listed goes to
-// the row with the empty id. kitPlacements are the placements of the kit written with the export, empty without
-// one; a placement whose mesh the worker did not measure adds nothing.
-PerformanceReport measurePerformance(const ExportWorkerOutput& output, const ExportMaterialSet* materials,
-                                     const std::vector<PerformanceFloorName>& floors,
-                                     const std::vector<PerformanceKitPlacement>& kitPlacements = {});
-
 // One limit of the budget that the measure is over.
 struct PerformanceOver {
     std::string limit;   // "draw_calls", "texture_memory", "lights" or "shadow_lights"

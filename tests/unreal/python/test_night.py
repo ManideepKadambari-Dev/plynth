@@ -191,8 +191,14 @@ class GraphTests(unittest.TestCase):
             self.assertEqual(fed[name].properties["parameter_name"], parameter)
         self.assertEqual(label(fed["Glow"]), "NightLitGlow")
         self.assertEqual(label(fed["Dark"]), "NightDarkGlow")
-        # A pane of the building glass brings its window's baked value in V of the leaf marks map.
-        self.assertEqual(type(fed["Win"]).__name__, "MaterialExpressionComponentMask")
+        # A pane of the building glass brings its window's baked value in V of the leaf marks map, read only on a component
+        # that says its mesh has the marks; on any other the factor is 0 and the value is worked out by the pixel.
+        self.assertEqual(type(fed["Win"]).__name__, "MaterialExpressionMultiply")
+        factors = [link[0] for link in recorder.links if link[2] is fed["Win"]]
+        self.assertEqual(sorted(type(node).__name__ for node in factors),
+                         ["MaterialExpressionComponentMask", "MaterialExpressionScalarParameter"])
+        self.assertIn(fed["Known"], factors)
+        self.assertEqual(label(fed["Known"]), "PlynthRoomKnown")
         self.assertIn("bool known = Win >= 0.5;", master_graph.NIGHT_CODE)
         self.assertIn("float value = Win - 1.0;", master_graph.NIGHT_CODE)
 

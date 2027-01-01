@@ -33,17 +33,9 @@ IMPORTERS = Registry("importer")
 CLEANUP_STEPS = Registry("cleanup step")
 CHECKS = Registry("check")
 EXPORTERS = Registry("exporter")
-BUILD_STEPS = Registry("build step")
-OPENING_FILLS = Registry("opening fill")
-JALI_PATTERNS = Registry("jali pattern")
 MATERIAL_SOURCES = Registry("material source")
 BAKERS = Registry("baker")
 MATERIAL_CHECKS = Registry("material check")
-EXPORT_STEPS = Registry("export step")
-QUALITY_CHECKS = Registry("quality check")
-EXPORT_PROFILES = Registry("export profile")
-ADDON_BRIDGES = Registry("add-on bridge")
-SHELL_TYPES = Registry("shell type")
 
 
 # Imports every module of a package, in name order, so each one registers itself.

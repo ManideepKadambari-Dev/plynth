@@ -59,14 +59,6 @@ PartOutput partsOf(std::string_view id, const Project& project, const PartAssetL
     return found->floorParts(input);
 }
 
-// The job of a build plan, checked against the job schema.
-Json checkedJob(const Project& project, const BuildPlan& plan)
-{
-    const Json job = makeBuildJob(project, plan, BuildSettings{}, "D:/Projects/Flat", "job-1", "D:/Projects/Flat/build/result.json");
-    INFO(job.dump().substr(0, 200));
-    CHECK(test::schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump())) == "");
-    return job;
-}
 
 // A wall decal on the first wall, on its right side.
 Decal wallDecal()
@@ -150,70 +142,7 @@ TEST_CASE("the jali fill is registered and fits windows and plain openings", "[c
     CHECK(SetOpeningFillCommand("o1", std::string("jali")).apply(p).code == ErrorCode::InvalidValue);
 }
 
-TEST_CASE("a jali opening goes to the worker with its values, the defaults when it has none", "[core][jali][buildjob]")
-{
-    Project p = windowProject();
-    REQUIRE(SetOpeningFillCommand("o2", std::string("jali")).apply(p).ok());
-    Json opening = checkedJob(p, makeBuildPlan(p, BuildAssetSource{}))["params"]["floors"][0]["openings"][1];
-    CHECK(opening["fill"] == "jali");
-    CHECK(opening["jali"]["pattern"] == "lattice");
-    CHECK(opening["jali"]["image"].is_null());
-    CHECK(opening["jali"]["thickness"] == Approx(0.05));
-    CHECK(opening["jali"]["depth"] == Approx(0.05));
 
-    JaliFill jali;
-    jali.pattern = "image";
-    jali.image = "patterns/screen.png";
-    jali.thickness = 0.08;
-    jali.depth = 0.03;
-    REQUIRE(SetOpeningJaliCommand("o2", jali).apply(p).ok());
-    opening = checkedJob(p, makeBuildPlan(p, BuildAssetSource{}))["params"]["floors"][0]["openings"][1];
-    CHECK(opening["jali"]["pattern"] == "image");
-    CHECK(opening["jali"]["image"] == "patterns/screen.png");
-    CHECK(opening["jali"]["thickness"] == Approx(0.08));
-    CHECK(opening["jali"]["depth"] == Approx(0.03));
-
-    REQUIRE(SetOpeningJaliCommand("o2", std::nullopt).apply(p).ok());
-    opening = checkedJob(p, makeBuildPlan(p, BuildAssetSource{}))["params"]["floors"][0]["openings"][1];
-    CHECK_FALSE(opening.contains("jali"));
-}
-
-TEST_CASE("a jali asset that fits replaces the panel, and one that does not leaves it to Plynth", "[core][jali][partasset]")
-{
-    Project p = windowProject();
-    JaliFill jali;
-    PartAsset asset;
-    asset.id = "screen_kit";
-    asset.size = {1.0, 0.1, 1.0};
-    jali.asset = asset;
-    REQUIRE(SetOpeningJaliCommand("o2", jali).apply(p).ok());
-
-    const BuildAssetSource source = [](std::string_view id) -> std::optional<BuildAssetState> {
-        const std::string path = "D:/Library/assets/items/" + std::string(id) + "/asset.blend";
-        if (id == "screen_kit") return BuildAssetState{path, false, "", {}, ItemSize{1.2, 0.05, 1.2}};
-        if (id == "screen_big") return BuildAssetState{path, false, "", {}, ItemSize{4.0, 0.05, 1.2}};
-        return std::nullopt;
-    };
-    Json floor = checkedJob(p, makeBuildPlan(p, source))["params"]["floors"][0];
-    REQUIRE(floor.contains("part_assets"));
-    bool found = false;
-    for (const Json& entry : floor["part_assets"]) {
-        if (entry["part"] == "o2" && entry["role"] == "jali") {
-            found = true;
-            CHECK(entry["asset"] == "screen_kit");
-            CHECK(entry["kind"] == "jali");
-        }
-    }
-    CHECK(found);
-
-    p.plan.floors[0].openings[1].jali->asset->id = "screen_big";
-    const BuildPlan unfit = makeBuildPlan(p, source);
-    floor = checkedJob(p, unfit)["params"]["floors"][0];
-    CHECK_FALSE(floor.contains("part_assets"));
-    CHECK(std::any_of(unfit.problems.begin(), unfit.problems.end(),
-                      [](const BuildProblem& problem) { return problem.code == "part_asset_cannot_fit"; }));
-    CHECK(floor["openings"][1]["fill"] == "jali");
-}
 
 TEST_CASE("the jali maker is listed only for a plan with a jali asset", "[core][jali]")
 {

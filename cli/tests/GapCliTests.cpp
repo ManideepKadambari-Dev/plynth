@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -73,6 +74,23 @@ TEST_CASE("project recover saves or discards the autosave", "[cli][gaps]") {
     REQUIRE(outcome.exitCode == kExitOk);
     CHECK(outcome.answer.at("result").at("recovered") == true);
     CHECK(plynth::loadProject(sample.folder).project.settings.gridSize == 0.25);
+}
+
+TEST_CASE("build report says a build of an older Plynth must be made again", "[cli][gaps]") {
+    Sample sample("gaps-old-build");
+    std::filesystem::create_directories(sample.folder / "build");
+    std::ofstream(sample.folder / "build" / "build.json", std::ios::binary) << R"({"format": "plynth-build-report", "version": 1,
+        "ok": true, "error": null, "job_id": "build-0a1b2c3d", "started_at": "2026-10-01T09:30:00Z", "elapsed_ms": 8200,
+        "blender_version": "5.2.0", "plan_fingerprint": "0123456789abcdef",
+        "outputs": {"blend_file": "D:/Flat/build/building.blend", "fbx_file": null, "materials_file": null, "log_file": null},
+        "objects": 12, "triangles": 4000,
+        "counts": {"wall_solids": 1, "openings_cut": 2, "fills": 2, "rooms": 2, "items": 1},
+        "steps": [], "problems": [], "error_count": 0, "warning_count": 0})";
+    const Outcome outcome = sample.run({"build", "report"});
+    REQUIRE(outcome.exitCode == kExitOk);
+    CHECK(outcome.answer.at("result").at("outputs").at("glb_file").is_null());
+    REQUIRE(outcome.answer.contains("warnings"));
+    CHECK(outcome.answer.at("warnings").at(0).at("code") == "out_of_date");
 }
 
 TEST_CASE("build report, build cancel and export cancel answer without a running job", "[cli][gaps]") {

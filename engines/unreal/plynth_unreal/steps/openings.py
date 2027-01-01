@@ -1,11 +1,9 @@
 import json
-import os
 import re
 
 import unreal
 
-from .. import importing, mesh_settings, ue
-from ..context import file_hash
+from .. import link_bundle, ue
 from ..errors import LinkError
 from ..registry import step
 
@@ -74,8 +72,6 @@ def read_sidecar(path):
         raise LinkError("bad_job", "The openings file %s could not be read: %s" % (path, error))
     if not isinstance(data, dict) or data.get("format") != SIDECAR_FORMAT or data.get("version") not in SIDECAR_VERSIONS:
         raise LinkError("bad_job", "The openings file %s is not a Plynth openings file of this version." % path)
-    if not isinstance(data.get("file"), str) or not re.match(r"^[A-Za-z0-9_-]+\.fbx$", data["file"]):
-        raise LinkError("bad_job", "The openings file %s names no FBX file." % path)
     pieces = data.get("pieces")
     if not isinstance(pieces, list):
         raise LinkError("bad_job", "The openings file %s has no pieces list." % path)
@@ -90,43 +86,39 @@ def read_sidecar(path):
     return data
 
 
-# Imports the file of the door leaves and window sashes into Openings/, one mesh per piece and one for each still copy,
-# and remembers each piece with the package path of its mesh and of its still copy (still_path, None without one).
+# Brings the door leaves and window sashes into the building's Meshes folder, one mesh per piece and one for each still
+# copy, and remembers each piece with the package path of its mesh and of its still copy (still_path, None without one).
 # ctx.still_meshes maps a leaf's path to its still copy's, or to None for a leaf of glass alone (glass_only), whose
-# panes the building's glass mesh shows, so its still leaf is the leaf hidden for good, kept for its collision. Skips the import when nothing in the file changed. A mesh
+# panes the building's glass mesh shows, so its still leaf is the leaf hidden for good, kept for its collision. A mesh
 # gets Nanite when the materials file shows every slot is opaque or masked, as a still copy without its glass does; a
 # window sash with glass, or a piece whose materials the job does not carry, stays an ordinary mesh.
 @step("openings", 45, "import_failed", applies=lambda ctx: sidecar_name(ctx) is not None and ctx.send_parts())
 def import_pieces(ctx):
     data = read_sidecar(ctx.source(sidecar_name(ctx)))
-    filename = ctx.source(data["file"])
-    if not os.path.isfile(filename):
-        raise LinkError("import_failed", "The openings file %s is missing." % filename)
+    if data.get("bundle") is not True:
+        raise LinkError("import_failed", "The openings file %s does not name link bundle meshes. Plynth no longer sends FBX files." % sidecar_name(ctx))
+    use_bundle_pieces(ctx, data)
+
+
+# Each leaf and sash is a mesh of the link bundle, built by the plugin into the building's Meshes folder with its hinge as
+# the pivot. The pieces are remembered with those paths.
+def use_bundle_pieces(ctx, data):
     names = mesh_names(data["pieces"])
     if not names:
         return
-    paths = [ctx.openings_folder + "/" + name for name in names]
-    source_hash = file_hash(filename, "openings", names)
-    before = [ue.load(path) for path in paths]
-    # A send of the props alone leaves the doors and windows as they are when they are all there (issue 285).
-    kept = not ctx.sends("openings") and all(asset is not None for asset in before)
-    if kept or all(ctx.unchanged(asset, source_hash) for asset in before):
-        for asset, path in zip(before, paths):
-            ctx.claim(asset, path, "unchanged")
-    else:
-        importing.import_fbx(filename, ctx.openings_folder, None, names)
-        for old, path in zip(before, paths):
-            ctx.claim(ue.load(path), path, "created" if old is None else "updated", source_hash)
-    ctx.pieces = [dict(piece, path=path, still_path=(ctx.openings_folder + "/" + piece["still"]["mesh"]
-                                                     if piece.get("still") else None))
-                  for piece, path in zip(data["pieces"], paths)]
+    link_bundle.prepare(ctx, names)
+    paths = [ctx.meshes_folder + "/" + name for name in names]
+    for name, path in zip(names, paths):
+        mesh = ue.load(path)
+        if mesh is None:
+            raise LinkError("import_failed", "The moving piece %s was not built from the link bundle at %s." % (name, path))
+        if path not in ctx.expected:
+            ctx.claim(mesh, path, "unchanged")
+    ctx.pieces = [dict(piece, path=ctx.meshes_folder + "/" + piece["mesh"],
+                       still_path=(ctx.meshes_folder + "/" + piece["still"]["mesh"] if piece.get("still") else None))
+                  for piece in data["pieces"]]
     ctx.still_meshes = dict((piece["path"], piece["still_path"]) for piece in ctx.pieces
                             if piece["still_path"] or piece.get("glass_only"))
-    for path in paths:
-        mesh = ue.load(path)
-        if mesh is not None:
-            wanted = mesh_settings.blends_known(ctx, mesh) and mesh_settings.wants_nanite(ctx, mesh, False)
-            mesh_settings.apply_nanite(ctx, mesh, path, wanted)
 
 
 # Returns what the Blueprint at a path lacks to swing a piece, or None when it is complete: a leaf mesh component,

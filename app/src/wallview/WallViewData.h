@@ -1,6 +1,5 @@
 #pragma once
 
-#include <plynth/core/Addons.h>
 #include <plynth/core/Generators.h>
 #include <plynth/core/Plan.h>
 #include <plynth/core/Project.h>
@@ -48,7 +47,7 @@ struct WallViewCladding {
 
 // An item mounted on the wall face: its front box, from the offset minus half its width to the offset plus
 // half, and from its bottom z up by its height. problem marks a warning from itemProblems. missing marks a gone
-// asset or generator, or a generator whose add-on is off, and missingText is written instead of the name.
+// asset or generator, and missingText is written instead of the name.
 struct WallViewItem {
     QString id;
     QString name;
@@ -97,13 +96,12 @@ struct WallViewData {
 
 // Builds the data for one wall of a floor, as seen from a side. selectedOpening and selectedItem are the ids to
 // show as selected, or empty. With a catalog the asset items are named and checked against it. With a generator
-// library the generator items are named by their generator and checked against it and the add-on cache.
+// library the generator items are named by their generator and checked against it.
 // selectedCladding is the zone to show as selected; with a material catalog the zones are named by their material.
 WallViewData buildWallViewData(const plynth::Floor& floor, const plynth::Wall& wall, plynth::WallSide side,
                                const QString& selectedOpening, const QString& selectedItem = QString(),
                                const plynth::AssetCatalog* catalog = nullptr,
                                const plynth::GeneratorLibrary* generators = nullptr,
-                               const std::optional<plynth::AddonCache>& addons = std::nullopt,
                                const QString& selectedCladding = QString(),
                                const plynth::MaterialCatalog* materials = nullptr);
 

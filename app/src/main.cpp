@@ -11,6 +11,8 @@
 #include "setup/SetupCheckDialog.h"
 #include "guide/GuideHost.h"
 #include "preview/RenderHost.h"
+#include "preview/PerfProbe.h"
+#include "preview/GraphicsProbe.h"
 #include "update/UpdateController.h"
 #ifdef _WIN32
 #include "links/CheckEditor.h"
@@ -20,7 +22,6 @@
 #include <plynth/core/CrashReport.h>
 #include <plynth/core/Geometry.h>
 #include <plynth/core/Settings.h>
-#include <plynth/core/UnrealRemote.h>
 #include <plynth/core/Update.h>
 #include <plynth/core/Version.h>
 
@@ -70,11 +71,6 @@ constexpr qint64 kDetectionWaitMs = 15000;
 constexpr qint64 kSetupWaitMs = 60000;
 constexpr qint64 kPreviewWaitMs = 30000;
 constexpr qint64 kBuildWaitMs = 1800000;
-// The multicast groups of the Unreal Engine check flags: one where the stand in editor answers and one where
-// nothing does. Both stay on this computer and never reach an editor the user has open.
-constexpr const char* kCheckEditorGroup = "239.0.0.78";
-constexpr int kCheckEditorPort = 6867;
-constexpr const char* kNoEditorEndpoint = "239.0.0.79:6868";
 
 // Reads "WxH" into a size. Returns false when the text is not two positive numbers.
 bool parseSize(const QString& text, QSize& out)
@@ -265,6 +261,14 @@ void showUpdateInProgress(const plynth::Status& status)
 
 }
 
+#ifdef _WIN32
+// Ask laptop drivers (NVIDIA Optimus, AMD PowerXpress) for the fast graphics card.
+extern "C" {
+__declspec(dllexport) unsigned long NvOptimusEnablement = 1;
+__declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
+}
+#endif
+
 // Parses the options, opens the window and optionally saves a screenshot.
 int main(int argc, char* argv[])
 {
@@ -286,6 +290,8 @@ int main(int argc, char* argv[])
     }
 
     plynth::app::keepLogForCrashes();
+    plynth::app::chooseGraphicsAdapter();
+    plynth::keepCrashLogLine("graphics card: " + plynth::app::chosenAdapterName());
     // Fractional scales such as 125 percent are used as they are, so text and hairlines stay sharp.
     QGuiApplication::setHighDpiScaleFactorRoundingPolicy(Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
     const int interfaceScale = applyInterfaceScale(argc, argv);
@@ -399,7 +405,7 @@ int main(int argc, char* argv[])
                                         QStringLiteral("Run Build > Check build after opening the project and show what it found "
                                                        "in the Problems tab. For checks only."));
     QCommandLineOption touchBuildOption(QStringLiteral("touch-build"),
-                                        QStringLiteral("Give build/building.blend the time of now, as a new build would, so the last "
+                                        QStringLiteral("Give build/building.glb the time of now, as a new build would, so the last "
                                                        "export dates from an older build. Only the file time changes. For checks only."));
     QCommandLineOption variationPreviewOption(QStringLiteral("variation-preview"),
                                               QStringLiteral("Preview the project's seed in the Variation group of the inspector. For checks only."));
@@ -440,9 +446,12 @@ int main(int argc, char* argv[])
                                        QStringLiteral("Open the Fab import dialog for this model zip. For checks only."),
                                        QStringLiteral("zip"));
     QCommandLineOption turnCheckOption(QStringLiteral("turn-check"),
-                                       QStringLiteral("dialog:<asset> opens Turn upright, run:<asset>:<x>,<y>,<z> turns it and shows the "
+                                       QStringLiteral("dialog:<asset> opens Front and top, run:<asset>:<x>,<y>,<z> turns it and shows the "
                                                       "Update sizes question. For checks only."),
                                        QStringLiteral("spec"));
+    QCommandLineOption lighterCheckOption(QStringLiteral("lighter-check"),
+                                          QStringLiteral("Open the Lighter copy window for this asset, or <asset>:wireframe to show the edges. :close looks at both models from near by. For checks only."),
+                                          QStringLiteral("asset"));
     QCommandLineOption integrationFileOption(QStringLiteral("integration-file"),
                                              QStringLiteral("Followed by an integration id and a file: does what its import button does with that file. For checks only."),
                                              QStringLiteral("id"));
@@ -614,12 +623,17 @@ int main(int argc, char* argv[])
                                                              "computer only, and open the Export window. For checks only."),
                                               QStringLiteral("project"));
     QCommandLineOption unrealNotOpenOption(QStringLiteral("unreal-not-open"),
-                                           QStringLiteral("Make the Unreal Engine link look where no editor answers, so it shows that Unreal "
+                                           QStringLiteral("Make the Unreal Engine link see no running editor, so it shows that Unreal "
                                                           "Engine is not open, and open the Export window. For checks only."));
+    QCommandLineOption unrealPluginOption(QStringLiteral("unreal-plugin"),
+                                          QStringLiteral("With --unreal-fake-editor: the Plynth Link state of its project, missing, "
+                                                         "installed (not loaded yet) or loaded (the default). For checks only."),
+                                          QStringLiteral("state"));
     parser.addOption(exportKitOffOption);
     parser.addOption(exportGameplayOnOption);
     parser.addOption(unrealFakeEditorOption);
     parser.addOption(unrealNotOpenOption);
+    parser.addOption(unrealPluginOption);
     parser.addOption(variationsDialogOption);
     parser.addOption(styleDialogOption);
     parser.addOption(changeManyDialogOption);
@@ -631,8 +645,20 @@ int main(int argc, char* argv[])
                                                                 "with this skills folder, keeping a skill file that is "
                                                                 "there. For checks only."),
                                                  QStringLiteral("folder"));
+    QCommandLineOption exportUnrealOption(QStringLiteral("export-unreal"),
+                                          QStringLiteral("Scroll the Export page to the Unreal Engine card before the picture. For checks only."));
+    parser.addOption(exportUnrealOption);
+    QCommandLineOption unrealSendOption(QStringLiteral("unreal-send"),
+                                        QStringLiteral("Press Send to Unreal on the Export page as soon as an editor can take the "
+                                                       "building; the picture waits for the send to end. For checks only."));
+    parser.addOption(unrealSendOption);
+    QCommandLineOption settingsPageOption(QStringLiteral("settings-page"),
+                                          QStringLiteral("Open File > Settings on this page: folders, interface, engines or "
+                                                         "assistant. For checks only."),
+                                          QStringLiteral("page"));
     parser.addOption(settingsDialogOption);
     parser.addOption(settingsSkillFolderOption);
+    parser.addOption(settingsPageOption);
     parser.addOption(openingAssetPickerOption);
     QCommandLineOption homeOption(QStringLiteral("home"), QStringLiteral("Show the home screen. For checks only."));
     QCommandLineOption newProjectDialogOption(QStringLiteral("new-project-dialog"),
@@ -666,6 +692,10 @@ int main(int argc, char* argv[])
     parser.addOption(viewOption);
     parser.addOption(cameraOption);
     parser.addOption(homeOption);
+    QCommandLineOption openFromHomeOption(QStringLiteral("open-from-home"), QStringLiteral("Open a project as a click on its home screen card does. For checks only."), QStringLiteral("folder"));
+    parser.addOption(openFromHomeOption);
+    QCommandLineOption speedTourOption(QStringLiteral("speed-tour"), QStringLiteral("With --open-from-home: once the project is open, shows the 3D view, the Export page and the plan one after the other, renames a floor and undoes it, with a mark in the PLYNTH_PERF log before each. The project is not saved. For checks only."));
+    parser.addOption(speedTourOption);
     QCommandLineOption helpPageOption(QStringLiteral("help-page"), QStringLiteral("Open the Help window at a page. For checks only."),
                                       QStringLiteral("id"));
     QCommandLineOption helpSearchOption(QStringLiteral("help-search"),
@@ -679,6 +709,7 @@ int main(int argc, char* argv[])
     parser.addOption(blenderKitAddressOption);
     parser.addOption(fabImportOption);
     parser.addOption(turnCheckOption);
+    parser.addOption(lighterCheckOption);
     parser.addOption(integrationFileOption);
     parser.addOption(alignImageOption);
     parser.addOption(roofSectionsOption);
@@ -702,10 +733,7 @@ int main(int argc, char* argv[])
     parser.addOption(addSamplesOption);
     QCommandLineOption addSampleGeneratorsOption(QStringLiteral("add-sample-generators"),
                                                  QStringLiteral("Copy the sample generators as the Catalog menu does. For checks only."));
-    QCommandLineOption checkAddonsOption(QStringLiteral("check-addons"),
-                                         QStringLiteral("Run the add-on check as the Catalog menu does, then wait for it. For checks only."));
     parser.addOption(addSampleGeneratorsOption);
-    parser.addOption(checkAddonsOption);
     parser.addOption(addAssetMaterialOption);
     parser.addOption(catalogOption);
     parser.addOption(selectAssetOption);
@@ -1224,25 +1252,22 @@ int main(int argc, char* argv[])
             return kExitBadArguments;
         positional.removeAt(at);
     }
-    if (quiet)
-        plynth::app::LibraryHost::setAutoProbe(false);
-    // The Unreal Engine check flags point the link at a group of their own before anything looks for an editor.
-    const QByteArray endpointVariable = QByteArray::fromStdString(std::string(plynth::kUnrealEndpointVariable));
+    // The Unreal Engine check flags give the link a process list of their own before anything looks for an editor.
 #ifdef _WIN32
     std::unique_ptr<plynth::app::CheckEditor> checkEditor;
-    if (parser.isSet(unrealFakeEditorOption)) {
-        qputenv(endpointVariable.constData(), QByteArray(kCheckEditorGroup) + ':' + QByteArray::number(kCheckEditorPort));
-        checkEditor = std::make_unique<plynth::app::CheckEditor>(kCheckEditorGroup, kCheckEditorPort,
-                                                                 parser.value(unrealFakeEditorOption).trimmed().toStdString());
+    if (unrealCheck) {
+        const QString pluginState = parser.isSet(unrealPluginOption) ? parser.value(unrealPluginOption).trimmed() : QStringLiteral("loaded");
+        if (!QStringList{QStringLiteral("missing"), QStringLiteral("installed"), QStringLiteral("loaded")}.contains(pluginState))
+            return kExitBadArguments;
+        const std::string project = parser.isSet(unrealFakeEditorOption) ? parser.value(unrealFakeEditorOption).trimmed().toStdString() : std::string();
+        checkEditor = std::make_unique<plynth::app::CheckEditor>(project, pluginState.toStdString());
         if (!checkEditor->ready())
             return kExitBadArguments;
     }
 #else
-    if (parser.isSet(unrealFakeEditorOption))
+    if (unrealCheck)
         return kExitBadArguments;
 #endif
-    if (parser.isSet(unrealNotOpenOption))
-        qputenv(endpointVariable.constData(), QByteArray(kNoEditorEndpoint));
     plynth::app::MainWindow window;
     window.setScreenshotMode(quiet);
     if (hasSize)
@@ -1276,7 +1301,9 @@ int main(int argc, char* argv[])
     QString loadTitle;
     bool loadFailed = false;
     const bool hasProject = !positional.isEmpty();
-    if (hasProject) {
+    // A plain start shows its window first and reads the project in the background. A check needs it at once.
+    const bool openLater = hasProject && !checkMode;
+    if (hasProject && !openLater) {
         loadFailed = !window.openProject(positional.first(), &loadError);
         loadTitle = QObject::tr("Cannot open project");
     }
@@ -1410,6 +1437,15 @@ int main(int argc, char* argv[])
     if (!quiet && !hasSize && !window.restorePlace())
         placeFirstWindow(window);
     window.show();
+    plynth::app::installPerfProbe(&window);
+    if (openLater)
+        QTimer::singleShot(0, &window, [&window, folder = positional.first()]() { window.openInBackground(folder); });
+    if (parser.isSet(openFromHomeOption))
+        QTimer::singleShot(1500, &window, [&window, folder = parser.value(openFromHomeOption), tour = parser.isSet(speedTourOption)]() {
+            window.openInBackground(folder);
+            if (tour)
+                window.runSpeedTour();
+        });
     if (!quiet && !hasSize)
         QTimer::singleShot(0, &window, [&window]() { keepWindowOnScreen(window); });
     if (!quiet)
@@ -1508,6 +1544,10 @@ int main(int argc, char* argv[])
         const QString skills = parser.value(settingsSkillFolderOption);
         QTimer::singleShot(0, &window, [&window, skills]() { window.showSettingsDialog(false, skills); });
     }
+    if (parser.isSet(settingsPageOption)) {
+        const QString page = parser.value(settingsPageOption);
+        QTimer::singleShot(0, &window, [&window, page]() { window.showSettingsPageForCheck(page); });
+    }
     if (parser.isSet(newProjectDialogOption)) {
         const QString name = parser.value(newProjectNameOption);
         const QString location = parser.value(newProjectLocationOption);
@@ -1530,6 +1570,10 @@ int main(int argc, char* argv[])
     if (parser.isSet(turnCheckOption)) {
         const QString spec = parser.value(turnCheckOption);
         QTimer::singleShot(0, &window, [&window, spec]() { window.turnCheck(spec); });
+    }
+    if (parser.isSet(lighterCheckOption)) {
+        const QString spec = parser.value(lighterCheckOption);
+        QTimer::singleShot(0, &window, [&window, spec]() { window.lighterCheck(spec); });
     }
     if (parser.isSet(integrationFileOption)) {
         const QString id = parser.value(integrationFileOption);
@@ -1580,8 +1624,6 @@ int main(int argc, char* argv[])
     }
     if (parser.isSet(addSampleGeneratorsOption))
         window.addSampleGenerators();
-    if (parser.isSet(checkAddonsOption))
-        window.checkAddonsAndWait();
     if (parser.isSet(addSamplesOption))
         QTimer::singleShot(0, &window, [&window]() { window.addSampleMaterials(); });
     if (parser.isSet(packDialogOption)) {
@@ -1632,7 +1674,13 @@ int main(int argc, char* argv[])
         waited.start();
         auto* poll = new QTimer(&app);
         poll->setInterval(wantsTerminal ? 100 : 400);
-        QObject::connect(poll, &QTimer::timeout, &app, [&window, file, target, loadFailed, wantsTerminal, wantsBuild, poll, waited, wallCheckDone, focusTabs]() {
+        const bool toUnreal = parser.isSet(exportUnrealOption) || parser.isSet(unrealSendOption);
+        const bool sending = parser.isSet(unrealSendOption);
+        if (sending && window.exportPanel() != nullptr) {
+            window.showExportTab();
+            window.exportPanel()->sendToUnrealForCheck();
+        }
+        QObject::connect(poll, &QTimer::timeout, &app, [&window, file, target, loadFailed, wantsTerminal, wantsBuild, poll, waited, wallCheckDone, focusTabs, toUnreal, sending]() {
             if (wantsTerminal && !window.terminalPictureReady())
                 return;
             if (!*wallCheckDone)
@@ -1645,16 +1693,23 @@ int main(int argc, char* argv[])
                 return;
             if (!window.turnPictureReady() && !waited.hasExpired(kSetupWaitMs))
                 return;
+            if (!window.lighterPictureReady() && !waited.hasExpired(kBuildWaitMs))
+                return;
             if (!window.materialsPictureReady() && !waited.hasExpired(kBuildWaitMs))
                 return;
             if (!window.integrationsPictureReady() && !waited.hasExpired(kSetupWaitMs))
                 return;
-            if (window.exportPanel() != nullptr && !window.exportPanel()->linkPictureReady() && !waited.hasExpired(kSetupWaitMs))
+            if (window.exportPanel() != nullptr && !window.exportPanel()->linkPictureReady() &&
+                !waited.hasExpired(sending ? kBuildWaitMs : kSetupWaitMs))
                 return;
             poll->stop();
             // Panels rebuilt just before need a few passes to show and lay out their rows.
             for (int pass = 0; pass < 4; ++pass)
                 QApplication::processEvents();
+            if (toUnreal && window.exportPanel() != nullptr) {
+                window.exportPanel()->scrollToUnrealForCheck();
+                QApplication::processEvents();
+            }
             // A focus order check presses Tab the asked number of times, then the picture shows where focus is.
             // Each step gives the focus to the next widget in the chain that Tab would reach, with the Tab reason, so
             // the focus ring shows as it does for a user; a widget that keeps Tab for itself is passed over.

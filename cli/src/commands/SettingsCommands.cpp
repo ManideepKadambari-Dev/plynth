@@ -141,7 +141,7 @@ Answer settingsSet(const RunContext& context, const SetOptions& options) {
 std::vector<CommandSpec> settingsCommands() {
     CommandSpec show;
     show.words = {"settings", "show"};
-    show.description = "Show the machine settings: library, projects folder, Blender, interface scale, autosave and import options.";
+    show.description = "Show the machine settings: library, projects folder, Blender, build engine, interface scale, autosave and import options.";
     show.setup = [](CLI::App&) -> Handler {
         return [](const RunContext&) { return settingsShow(); };
     };

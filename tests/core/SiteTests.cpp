@@ -1,4 +1,5 @@
 #include "BuildFixtures.h"
+#include "NativeSceneSupport.h"
 #include "SchemaSupport.h"
 #include "TestSupport.h"
 
@@ -896,6 +897,46 @@ TEST_CASE("a door without a casing cuts the foundation band only at its width", 
     CHECK(prismArea(out.parts[0]) == Approx(4.26 * 4.26 - 4.2 * 4.2 - 0.9 * 0.03).margin(1e-4));
 }
 
+TEST_CASE("the foundation band is left out behind cladding that covers it", "[site][parts][cladding]")
+{
+    Project project = buildProject();
+    project.plan.foundation.enabled = true;
+    project.plan.foundation.height = 0.45;
+    project.plan.foundation.stepOut = 0.03;
+    const auto bandArea = [&] {
+        const PartOutput out = foundationParts(project);
+        REQUIRE(out.parts.size() == 1);
+        return prismArea(out.parts[0]);
+    };
+    const double bare = bandArea();
+    CladdingZone zone;
+    zone.id = "cl1";
+    zone.start = 1.0;
+    zone.end = 3.0;
+    zone.top = 2.0;
+    zone.depth = 0.03;
+    // Wall w3 has an outside face on one of its sides only.
+    const auto cut = [&] {
+        double most = 0.0;
+        for (const WallSide side : {WallSide::Left, WallSide::Right}) {
+            zone.side = side;
+            project.plan.floors[0].walls[2].cladding = {zone};
+            most = std::max(most, bare - bandArea());
+        }
+        return most;
+    };
+    CHECK(cut() == Approx(2.0 * 0.03).margin(1e-4));
+    // Cladding that ends below the band's top, starts above the ground or is thinner than the band leaves it whole.
+    zone.top = 0.3;
+    CHECK(cut() == Approx(0.0).margin(1e-6));
+    zone.top = 2.0;
+    zone.bottom = 0.2;
+    CHECK(cut() == Approx(0.0).margin(1e-6));
+    zone.bottom = 0.0;
+    zone.depth = 0.02;
+    CHECK(cut() == Approx(0.0).margin(1e-6));
+}
+
 TEST_CASE("the foundation band stands a little out even with no step out", "[site][parts]")
 {
     Project project = buildProject();
@@ -930,37 +971,6 @@ TEST_CASE("the foundation band is only on the ground level floor", "[site][parts
     CHECK(foundationParts(project, 1).parts.size() == 1);
 }
 
-TEST_CASE("the site goes through the build into the job", "[site][parts][schema]")
-{
-    plynth::test::TempDir tmp("site-job");
-    Project project = groundProject(3.0);
-    project.plan.foundation.enabled = true;
-    SiteBoundary fence = fenceOf("sb1", rectangle(-4.0, -4.0, 9.0, 9.0), true);
-    fence.gates = {gateOf("g1", 6.5, 1.2)};
-    project.plan.site.boundaries = {fence};
-    project.plan.site.surfaces = {surfaceOf("ss1", rectangle(1.5, -4.0, 2.5, -0.1))};
-    requirePlanValid(project.plan);
-    const BuildPlan plan = makeBuildPlan(project, sampleAssetSource(), sampleMaterialSource());
-    const auto named = [&](const std::string& object) {
-        return std::any_of(plan.siteParts.begin(), plan.siteParts.end(), [&](const BuildPart& p) { return p.object == object; });
-    };
-    CHECK(named("Site_Ground"));
-    CHECK(named("sb1_Fence"));
-    CHECK(named("g1_Gate"));
-    CHECK(named("ss1_Surface"));
-    REQUIRE(plan.floorParts.size() == 1);
-    CHECK(std::any_of(plan.floorParts[0].begin(), plan.floorParts[0].end(), [](const BuildPart& p) { return p.object == "Foundation"; }));
-    CHECK(withCode(plan.problems, "part_invalid").empty());
-    CHECK(withCode(plan.problems, "site_outline_invalid").empty());
-    CHECK(withCode(plan.problems, "gate_off_boundary").empty());
-
-    const Json job = makeBuildJob(project, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    REQUIRE(job["params"].contains("site_parts"));
-    CHECK(job["params"]["site_parts"].size() == plan.siteParts.size());
-    const std::string problem = schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump()));
-    INFO(problem);
-    CHECK(problem.empty());
-}
 
 TEST_CASE("boundaryLine measures the pieces and closes on a repeated first point", "[site]")
 {
@@ -1065,4 +1075,94 @@ TEST_CASE("siteProblems gives the build problems of one site element", "[site]")
     CHECK(siteProblems(plan, "ss2").empty());
     CHECK(siteProblems(plan, "w1").empty());
     CHECK(siteProblems(plan, "").empty());
+}
+
+namespace {
+
+// The area of every prism of every surface part of a built project.
+double surfacePrismArea(const BuildPlan& plan)
+{
+    double area = 0.0;
+    for (const BuildPart& part : plan.siteParts) {
+        if (part.kind == "site") area += prismArea(part);
+    }
+    return area;
+}
+
+// A building with paving, and what the paving covers once wall w3, whose outside face is at y = 4.1, carries cladding on
+// a side.
+double pavedAreaWithCladding(std::optional<WallSide> side, const std::vector<PlanXY>& paving = rectangle(-3.0, -3.0, 8.0, 8.0))
+{
+    Project project = buildProject();
+    project.plan.site.surfaces = {surfaceOf("ss1", paving, SiteSurfaceKind::Paving, 0.1)};
+    if (side) {
+        CladdingZone zone;
+        zone.id = "cl1";
+        zone.side = *side;
+        zone.start = 0.0;
+        zone.end = 4.0;
+        zone.bottom = 0.0;
+        zone.top = 2.0;
+        project.plan.floors[0].walls[2].cladding = {zone};
+    }
+    return surfacePrismArea(makeBuildPlan(project, {}));
+}
+
+}
+
+TEST_CASE("paving is cut back round cladding that stands outside the wall", "[site][parts][cladding]")
+{
+    const double bare = pavedAreaWithCladding(std::nullopt);
+    const double left = bare - pavedAreaWithCladding(WallSide::Left);
+    const double right = bare - pavedAreaWithCladding(WallSide::Right);
+    CHECK(std::max(left, right) == Approx(4.0 * kDefaultCladdingDepth).margin(1e-3));
+    CHECK(std::min(left, right) == Approx(0.0).margin(1e-6));
+
+    // Paving on the other side of the building keeps its whole area.
+    const std::vector<PlanXY> across = rectangle(-3.0, -8.0, 8.0, -1.0);
+    const double whole = pavedAreaWithCladding(std::nullopt, across);
+    CHECK(pavedAreaWithCladding(WallSide::Left, across) == Approx(whole).margin(1e-6));
+    CHECK(pavedAreaWithCladding(WallSide::Right, across) == Approx(whole).margin(1e-6));
+}
+
+TEST_CASE("paving is cut back round a band that starts at the ground", "[site][parts][band]")
+{
+    Project project = buildProject();
+    project.plan.site.surfaces = {surfaceOf("ss1", rectangle(-3.0, -3.0, 8.0, 8.0), SiteSurfaceKind::Paving, 0.1)};
+    const double bare = surfacePrismArea(makeBuildPlan(project, {}));
+    FacadeBand band;
+    band.height = 0.0;
+    band.profileHeight = 0.2;
+    band.profileDepth = 0.1;
+    band.walls = {"w3"};
+    band.id = "b1";
+    project.plan.floors[0].bands = {band};
+    const double cut = bare - surfacePrismArea(makeBuildPlan(project, {}));
+    // The band is as long as the wall's outside face, corner to corner, and stands its depth out of it.
+    CHECK(cut == Approx(4.2 * 0.1).margin(1e-3));
+
+    // A band all round a building with no openings, its four corners included.
+    project.plan.floors[0].openings.clear();
+    project.plan.floors[0].bands[0].walls.clear();
+    const double round = bare - surfacePrismArea(makeBuildPlan(project, {}));
+    CHECK(round == Approx(4.0 * 4.2 * 0.1 + 4.0 * 0.1 * 0.1).margin(1e-3));
+}
+
+TEST_CASE("the site reaches the native build with its object names", "[site][parts][native]")
+{
+    Project project = groundProject(3.0);
+    project.plan.foundation.enabled = true;
+    SiteBoundary fence = fenceOf("sb1", rectangle(-4.0, -4.0, 9.0, 9.0), true);
+    fence.gates = {gateOf("g1", 6.5, 1.2)};
+    project.plan.site.boundaries = {fence};
+    project.plan.site.surfaces = {surfaceOf("ss1", rectangle(1.5, -4.0, 2.5, -0.1))};
+    requirePlanValid(project.plan);
+    const auto built = plynth::test::buildNatively(project, "site-native");
+    for (const char* object : {"Site_Ground", "sb1_Fence", "g1_Gate", "ss1_Surface", "Foundation"}) {
+        INFO(object);
+        CHECK(built->named(object) != nullptr);
+    }
+    CHECK(built->problems("part_invalid") == 0);
+    CHECK(built->problems("site_outline_invalid") == 0);
+    CHECK(built->problems("gate_off_boundary") == 0);
 }

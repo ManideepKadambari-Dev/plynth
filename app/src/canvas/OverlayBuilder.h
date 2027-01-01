@@ -2,7 +2,6 @@
 
 #include "canvas/PlanCanvas.h"
 
-#include <plynth/core/Addons.h>
 #include <plynth/core/Dormers.h>
 #include <plynth/core/Generators.h>
 #include <plynth/core/Plan.h>
@@ -19,18 +18,16 @@ namespace plynth::app {
 // and rooms come from the outlines core makes (wallBand, roomShape), so curved walls and rounded corners
 // look the same here as in every other program. Items come from core's itemFootprint and itemProblems; with a
 // catalog, items whose asset is gone or has a new size are marked, and without one they are not. The same
-// goes for generator items with a generator library and the add-on cache: a generator that is gone, one that
-// needs an add-on that is off, or one whose values no longer fit is marked. Nothing when a plan image waits for its scale
+// goes for generator items with a generator library: a generator that is gone or one whose values no longer
+// fit is marked. Nothing when a plan image waits for its scale
 // (viewPixelsPerMetre). A floor without an image asks for a blank sheet (OverlayData::blankSheet).
 OverlayData buildOverlay(const plynth::Plan& plan, const plynth::AssetCatalog* catalog = nullptr,
-                         const plynth::GeneratorLibrary* generators = nullptr,
-                         const std::optional<plynth::AddonCache>* addons = nullptr);
+                         const plynth::GeneratorLibrary* generators = nullptr);
 
 // The same for the floor with this id. Also gives the floor's image offset and the faint outline of the walls
 // of the floor below. Scene units are plan metres times the scale, so the floor's image sits at its offset.
 OverlayData buildOverlay(const plynth::Plan& plan, const std::string& floorId, const plynth::AssetCatalog* catalog,
-                         const plynth::GeneratorLibrary* generators = nullptr,
-                         const std::optional<plynth::AddonCache>* addons = nullptr);
+                         const plynth::GeneratorLibrary* generators = nullptr);
 
 // The blank sheet shown for a floor without a plan image, in scene units at ppm pixels per metre (core's
 // blankSheetBox).

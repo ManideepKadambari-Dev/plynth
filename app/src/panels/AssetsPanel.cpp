@@ -3,6 +3,8 @@
 #include "catalog/CatalogLook.h"
 #include "catalog/LibraryHost.h"
 #include "furniture/AssetPreview.h"
+#include "optimize/LighterCompare.h"
+#include "optimize/LighterDetail.h"
 #include "preview/AssetStage.h"
 #include "theme/ElideLabel.h"
 #include "theme/Icons.h"
@@ -14,13 +16,16 @@
 #include "widgets/EmptyState.h"
 #include "widgets/InspectorSection.h"
 #include "widgets/ProgressLine.h"
+#include "widgets/SideCube.h"
 
 #include <plynth/core/RoomTypes.h>
 #include <plynth/core/catalog/AssetInfo.h>
 #include <plynth/core/catalog/AssetJobs.h>
+#include <plynth/core/catalog/AssetMount.h>
 #include <plynth/core/ProjectFiles.h>
 
 #include <array>
+#include <cmath>
 #include <filesystem>
 #include <system_error>
 
@@ -41,6 +46,7 @@
 #include <QLineEdit>
 #include <QListView>
 #include <QListWidget>
+#include <QLocale>
 #include <QMimeData>
 #include <QPainter>
 #include <QPushButton>
@@ -64,6 +70,8 @@ constexpr int kPixmapRole = Qt::UserRole + 2;
 constexpr int kStateRole = Qt::UserRole + 3;
 constexpr int kStateColorRole = Qt::UserRole + 4;
 constexpr int kSizeRole = Qt::UserRole + 5;
+constexpr int kMarkRole = Qt::UserRole + 6;
+constexpr int kMarkColorRole = Qt::UserRole + 7;
 constexpr int kSearchDelayMs = 200;
 
 // Turns a core text into Qt text.
@@ -160,6 +168,20 @@ public:
             p->setPen(index.data(kStateColorRole).value<QColor>());
             p->setFont(t.font(TextRole::Label));
             p->drawText(image, Qt::AlignCenter | Qt::TextWordWrap, state);
+        }
+        // The triangle count of a heavy asset, or of the lighter copy in use, on a small pill in the corner.
+        const QString mark = index.data(kMarkRole).toString();
+        if (!mark.isEmpty()) {
+            p->setFont(t.font(TextRole::Small));
+            const QFontMetrics metrics = p->fontMetrics();
+            const int height = t.textStyle(TextRole::Small).lineHeight;
+            const int width = std::min(tile - 2 * t.unit(), metrics.horizontalAdvance(mark) + 2 * t.gapTight());
+            const QRect pill(image.right() + 1 - t.unit() - width, image.top() + t.unit(), width, height);
+            p->setPen(Qt::NoPen);
+            p->setBrush(t.overlay());
+            p->drawRoundedRect(pill, t.radiusControl(), t.radiusControl());
+            p->setPen(index.data(kMarkColorRole).value<QColor>());
+            p->drawText(pill, Qt::AlignCenter, metrics.elidedText(mark, Qt::ElideRight, width - t.gapTight()));
         }
         const qreal edge = selected ? qreal(t.focusRing()) : 1.0;
         p->setBrush(Qt::NoBrush);
@@ -265,7 +287,12 @@ AssetsPanel::AssetsPanel(LibraryHost& host, QWidget* parent) : QWidget(parent), 
         showDetails();
     });
     connect(&host_, &LibraryHost::assetsChanged, this, &AssetsPanel::refresh);
-    connect(&host_, &LibraryHost::libraryChanged, this, &AssetsPanel::refresh);
+    connect(&host_, &LibraryHost::libraryChanged, this, [this]() {
+        // The window works on an asset of the library that was open before.
+        if (lighter_ && !lighter_->isHidden())
+            lighter_->closeNow();
+        refresh();
+    });
     connect(&host_, &LibraryHost::rescanRunning, this, [this](bool materials, bool running) {
         if (materials == false)
             showRescan(running);
@@ -576,9 +603,9 @@ void AssetsPanel::buildDetails()
         if (current_)
             emit retryRequested(fromCore(current_->id));
     });
-    turnUpright_ = new QPushButton(tr("Turn upright"), body);
+    turnUpright_ = new QPushButton(tr("Front and top"), body);
     Theme::setRole(turnUpright_, Role::Secondary);
-    turnUpright_->setToolTip(tr("Turn the model in quarter turns, clean it again and render a new thumbnail"));
+    turnUpright_->setToolTip(tr("Set which side of the model is its front and its top, clean it again and render a new thumbnail"));
     turnUpright_->setEnabled(false);
     connect(turnUpright_, &QPushButton::clicked, this, &AssetsPanel::askTurnUpright);
     openFolder_ = new QPushButton(tr("Open folder"), body);
@@ -609,8 +636,12 @@ void AssetsPanel::buildDetails()
     box->addLayout(buttons);
     auto* last = new QHBoxLayout();
     last->setContentsMargins(0, 0, 0, t.gapWide());
+    optimize_ = new QPushButton(tr("Optimize"), body);
+    Theme::setRole(optimize_, Role::Secondary);
+    connect(optimize_, &QPushButton::clicked, this, &AssetsPanel::showLighter);
     last->addWidget(remove_);
     last->addStretch(1);
+    last->addWidget(optimize_);
     box->addLayout(last);
     box->addStretch(1);
     detailsScroll_->setWidget(body);
@@ -621,6 +652,7 @@ void AssetsPanel::refresh()
 {
     const QString keep = current_ ? fromCore(current_->id) : QString();
     tileCache_.clear();
+    lighterCache_.clear();
     const bool open = host_.hasLibrary();
     controls_->setVisible(open);
     if (!open) {
@@ -736,6 +768,21 @@ void AssetsPanel::fillGrid()
                 item->setData(pixmap, kPixmapRole);
             }
         }
+        QString weight;
+        if (const plynth::LighterInfo* lighter = lighterOf(record)) {
+            const QLocale locale;
+            if (lighter->state == plynth::LighterState::Accepted) {
+                item->setData(tr("Lighter, %1").arg(fromCore(shortCount(lighter->lighterTriangles))), kMarkRole);
+                item->setData(t.success(), kMarkColorRole);
+                weight = tr("Uses a lighter copy with %1 of %2 triangles.")
+                             .arg(locale.toString(lighter->lighterTriangles), locale.toString(lighter->originalTriangles));
+            } else if (lighter->heavy) {
+                item->setData(tr("Heavy, %1").arg(fromCore(shortCount(lighter->originalTriangles))), kMarkRole);
+                item->setData(t.warning(), kMarkColorRole);
+                weight = tr("Heavy: %1 triangles. Optimize in the details makes a lighter copy.")
+                             .arg(locale.toString(lighter->originalTriangles));
+            }
+        }
         item->setData(state, kStateRole);
         item->setData(color, kStateColorRole);
         const bool placeable = record.state != plynth::AssetState::Broken && plynth::isMeasured(record.size);
@@ -749,6 +796,8 @@ void AssetsPanel::fillGrid()
                 item->setToolTip(plainToolTip(tr("%1 is not measured yet, so it cannot be placed. Use Retry render in the details")
                                                   .arg(fromCore(record.name))));
         }
+        if (!weight.isEmpty())
+            item->setToolTip(item->toolTip() + plainToolTip(weight));
         model_->appendRow(item);
     }
     countLabel_->setText(found.size() == 1 ? tr("1 asset") : tr("%1 assets").arg(found.size()));
@@ -858,7 +907,12 @@ void AssetsPanel::showDetails()
     idLabel_->setText(fromCore(record.id));
     idLabel_->setToolTip(plainToolTip(tr("The id of the asset, used by the command line: %1").arg(fromCore(record.id))));
     sizeLabel_->setText(AssetPreview::sizeText(record.size));
-    trianglesLabel_->setText(tr("%1 triangles").arg(record.triangles));
+    const plynth::LighterInfo* lighter = lighterOf(record);
+    const bool light = lighter != nullptr && lighter->state == plynth::LighterState::Accepted;
+    const bool heavy = lighter != nullptr && lighter->heavy && !light;
+    trianglesLabel_->setText(light   ? tr("%1 triangles, lighter copy of %2").arg(lighter->lighterTriangles).arg(lighter->originalTriangles)
+                             : heavy ? tr("%1 triangles, heavy").arg(lighter->originalTriangles)
+                                     : tr("%1 triangles").arg(record.triangles));
     sourceLabel_->setText(fromCore(record.sourceKind) +
                           (record.sourceReference.empty() ? QString() : QStringLiteral(": ") + fromCore(record.sourceReference)));
     sourceLabel_->setToolTip(plainToolTip(tr("Where the asset came from: %1").arg(sourceLabel_->text())));
@@ -922,9 +976,16 @@ void AssetsPanel::showDetails()
 
     const bool busy = busy_.contains(fromCore(record.id));
     turnUpright_->setEnabled(retryEnabled_ && !busy);
-    turnUpright_->setToolTip(!retryEnabled_ ? tr("Turning arrives with the import queue")
+    turnUpright_->setToolTip(!retryEnabled_ ? tr("Changing the front and top arrives with the import queue")
                              : busy         ? tr("A render or turn of this asset is already running")
-                                            : tr("Turn the model in quarter turns, clean it again and render a new thumbnail"));
+                                            : tr("Set which side of the model is its front and its top, clean it again and render a new thumbnail"));
+    const bool broken = record.state == plynth::AssetState::Broken;
+    optimize_->setEnabled(!busy && !broken);
+    optimize_->setToolTip(broken ? tr("The asset cannot be read, so no lighter copy can be made")
+                          : busy ? tr("A render or turn of this asset is already running")
+                          : light ? tr("The asset uses its lighter copy. Compare it with the original again, or go back to the original")
+                                  : tr("Make a copy with fewer triangles, compare it with the original and choose which one to use. "
+                                       "The original always stays"));
     retry_->setEnabled(retryEnabled_ && !busy);
     retry_->setToolTip(!retryEnabled_ ? tr("Retry arrives with the import queue")
                        : busy         ? tr("A render of this asset is already running")
@@ -1151,54 +1212,170 @@ void AssetsPanel::applyEdit(const plynth::AssetEdit& edit)
     QTimer::singleShot(0, this, [this]() { host_.assetsEdited(); });
 }
 
-// Asks for the three quarter turns and sends them on. Placed items keep their size until the question after the job.
+// What is known about the lighter copy of an asset. Null for one that is neither heavy nor has a copy, so filling the
+// grid reads no more files than it must.
+const plynth::LighterInfo* AssetsPanel::lighterOf(const plynth::AssetRecord& record)
+{
+    std::error_code ignored;
+    if (record.state == plynth::AssetState::Broken ||
+        (record.triangles < plynth::kHeavyAssetTriangles &&
+         !std::filesystem::exists(record.folder / plynth::kLighterInfoFileName, ignored)))
+        return nullptr;
+    const QString id = fromCore(record.id);
+    auto found = lighterCache_.find(id);
+    if (found == lighterCache_.end())
+        found = lighterCache_.insert(id, plynth::lighterInfo(host_.paths().root, record.id));
+    return found->status.ok() ? &found.value() : nullptr;
+}
+
+LighterCompare* AssetsPanel::lighterWindow() const
+{
+    return lighter_;
+}
+
+// Opens the Lighter copy window beside the Assets window, which stays usable. One is open at a time: a copy that is
+// still being made keeps its window, any other window gives way.
+LighterCompare* AssetsPanel::showLighter()
+{
+    if (!current_)
+        return nullptr;
+    if (lighter_ && !lighter_->isHidden()) {
+        const bool same = lighter_->assetId() == fromCore(current_->id);
+        if (same || lighter_->making()) {
+            if (!same)
+                emit message(tr("A lighter copy of another asset is being made. Wait for it or cancel it first."));
+            lighter_->raise();
+            lighter_->activateWindow();
+            return lighter_;
+        }
+        lighter_->closeNow();
+    }
+    lighter_ = new LighterCompare(host_.paths(), *current_, this);
+    connect(lighter_, &LighterCompare::modelChanged, this, [this](const QString& id, bool lighter) {
+        QTimer::singleShot(0, this, [this, id, lighter]() {
+            host_.assetsEdited();
+            emit assetModelChanged(id, lighter);
+        });
+    });
+    lighter_->show();
+    return lighter_;
+}
+
+// Asks which side of the model is its front and which is its top, shows both on the model, and sends the quarter
+// turns that make it so. Placed items keep their size until the question after the job.
 void AssetsPanel::askTurnUpright()
 {
     if (!current_)
         return;
     const Theme& t = Theme::instance();
-    DialogFrame dialog(tr("Turn upright"),
-                       tr("Turn %1 in quarter turns. X is made first, then Y, then Z. The model is cleaned again "
-                          "and its size and thumbnail are measured again. The result shows in the picture "
-                          "of the asset when the job ends.")
-                           .arg(fromCore(current_->name)),
-                       this);
+    const plynth::AssetRecord record = *current_;
+    DialogFrame dialog(tr("Front and top"),
+                       tr("Pick the side of %1 that is its front and the side that is its top, as the model is "
+                          "now. Plynth turns the model once so those sides face the way every item faces. Each "
+                          "project still sets its own turn, tilt and size per item.")
+                           .arg(fromCore(record.name)),
+                       this, true);
     dialog.setModal(true);
 
-    auto* turns = new InspectorSection(tr("Turns"), &dialog);
-    QComboBox* combos[3] = {nullptr, nullptr, nullptr};
-    const QString names[3] = {tr("Turn X"), tr("Turn Y"), tr("Turn Z")};
-    const QString tips[3] = {tr("Turn about the X axis first. Use 90 for a model that lies on its back"),
-                             tr("Turn about the Y axis second"),
-                             tr("Turn about the Z axis last, to face the model another way")};
-    for (int i = 0; i < 3; ++i) {
-        combos[i] = new QComboBox(&dialog);
-        combos[i]->setStyle(t.controlStyle());
-        for (const int degrees : {0, 90, 180, 270})
-            combos[i]->addItem(tr("%1 degrees").arg(degrees), degrees);
-        combos[i]->setToolTip(tips[i]);
-        WheelGuard::guard(combos[i]);
-        turns->addRow(names[i], combos[i]);
+    auto* row = new QHBoxLayout();
+    row->setSpacing(t.gap());
+    auto* stage = new AssetStage(true, 220, &dialog);
+    stage->thumbnail()->setToolTip(tr("The model as it is stored now. Drag to look around it"));
+    const QPixmap pixmap = record.state != plynth::AssetState::Broken && record.thumbnail == plynth::ThumbnailState::Ok
+                               ? AssetPreview::loadPixmap(QString::fromStdWString(record.thumbFile.wstring()), 220,
+                                                          devicePixelRatioF())
+                               : QPixmap();
+    if (!pixmap.isNull())
+        stage->thumbnail()->setPixmap(pixmap);
+    stage->showModel(record);
+    stage->setToolTip(tr("The model as it is stored now. Drag to look around it"));
+    auto* cube = new SideCube(&dialog);
+    cube->setSize(record.size.width, record.size.depth, record.size.height);
+    cube->setToolTip(tr("The sides of the model as it is stored now. The side you pick as the front is blue and has an "
+                        "arrow, the side you pick as the top is amber"));
+    row->addWidget(stage, 0, Qt::AlignTop);
+    row->addWidget(cube, 1);
+    dialog.content()->addLayout(row);
+
+    auto* sides = new InspectorSection(tr("Sides"), &dialog);
+    struct SideName {
+        plynth::MountFace face;
+        QString text;
+    };
+    const SideName names[] = {{plynth::MountFace::Front, tr("Front")},   {plynth::MountFace::Back, tr("Back")},
+                              {plynth::MountFace::Left, tr("Left")},     {plynth::MountFace::Right, tr("Right")},
+                              {plynth::MountFace::Top, tr("Top")},       {plynth::MountFace::Bottom, tr("Bottom")}};
+    QComboBox* frontBox = new QComboBox(&dialog);
+    QComboBox* topBox = new QComboBox(&dialog);
+    for (QComboBox* box : {frontBox, topBox}) {
+        box->setStyle(t.controlStyle());
+        for (const SideName& name : names)
+            box->addItem(name.text, static_cast<int>(name.face));
+        WheelGuard::guard(box);
     }
-    dialog.content()->addWidget(turns);
+    frontBox->setToolTip(tr("The side of the model, as it is now, that must face forward. At 0 degrees an item's front "
+                            "faces down the plan"));
+    topBox->setToolTip(tr("The side of the model, as it is now, that must point up. It must be at a right angle to the "
+                          "front, so the sides that lie along the front or opposite it are greyed out"));
+    frontBox->setCurrentIndex(frontBox->findData(static_cast<int>(plynth::MountFace::Front)));
+    topBox->setCurrentIndex(topBox->findData(static_cast<int>(plynth::MountFace::Top)));
+    sides->addRow(tr("Front is"), frontBox);
+    sides->addRow(tr("Top is"), topBox);
+    auto* result = new QLabel(&dialog);
+    result->setWordWrap(true);
+    result->setFont(t.font(TextRole::Small));
+    result->setToolTip(tr("What the turn does to the model"));
+    sides->addWide(result);
+    dialog.content()->addWidget(sides);
     dialog.content()->addStretch(1);
 
-    QPushButton* go = dialog.setMainAction(tr("Turn"));
+    QPushButton* go = dialog.setMainAction(tr("Apply"));
     QPushButton* cancel = dialog.setCancel();
-    go->setToolTip(tr("Add the turn to the import queue"));
-    cancel->setToolTip(tr("Close without turning anything"));
-    const auto anyTurn = [&combos, go]() {
-        go->setEnabled(combos[0]->currentData().toInt() != 0 || combos[1]->currentData().toInt() != 0 ||
-                       combos[2]->currentData().toInt() != 0);
+    go->setToolTip(tr("Turn the model once, clean it again and render a new thumbnail. Every project that uses it "
+                      "shows it this way on its next build"));
+    cancel->setToolTip(tr("Close without changing the model"));
+
+    const auto face = [](QComboBox* box) { return static_cast<plynth::MountFace>(box->currentData().toInt()); };
+    const auto refresh = [&]() {
+        const plynth::MountFace front = face(frontBox);
+        // A top beside the front only: grey out the same side and the opposite one.
+        auto* model = qobject_cast<QStandardItemModel*>(topBox->model());
+        for (int i = 0; i < topBox->count(); ++i) {
+            const bool ok = plynth::turnsForFrontAndTop(front, static_cast<plynth::MountFace>(topBox->itemData(i).toInt())).has_value();
+            if (model != nullptr && model->item(i) != nullptr)
+                model->item(i)->setEnabled(ok);
+        }
+        if (!plynth::turnsForFrontAndTop(front, face(topBox)).has_value()) {
+            for (int i = 0; i < topBox->count(); ++i)
+                if (plynth::turnsForFrontAndTop(front, static_cast<plynth::MountFace>(topBox->itemData(i).toInt()))) {
+                    QSignalBlocker block(topBox);
+                    topBox->setCurrentIndex(i);
+                    break;
+                }
+        }
+        const auto turns = plynth::turnsForFrontAndTop(front, face(topBox));
+        cube->setSides(front, face(topBox));
+        const bool turn = turns && (*turns)[0] + (*turns)[1] + (*turns)[2] != 0;
+        go->setEnabled(turn);
+        if (!turn) {
+            result->setText(tr("The model already faces this way, so nothing needs to change."));
+            return;
+        }
+        const std::array<double, 3> turned = plynth::turnVector({record.size.width, record.size.depth, record.size.height}, *turns);
+        result->setText(tr("The model turns %1, %2 and %3 degrees about X, Y and Z. Its new size is %4 x %5 x %6 m.")
+                            .arg((*turns)[0]).arg((*turns)[1]).arg((*turns)[2])
+                            .arg(std::abs(turned[0]), 0, 'f', 2).arg(std::abs(turned[1]), 0, 'f', 2).arg(std::abs(turned[2]), 0, 'f', 2));
     };
-    for (QComboBox* combo : combos)
-        connect(combo, &QComboBox::currentIndexChanged, &dialog, anyTurn);
-    anyTurn();
-    combos[0]->setFocus();
+    connect(frontBox, &QComboBox::currentIndexChanged, &dialog, refresh);
+    connect(topBox, &QComboBox::currentIndexChanged, &dialog, refresh);
+    refresh();
+    frontBox->setFocus();
     if (dialog.exec() != QDialog::Accepted)
         return;
-    emit turnUprightRequested(fromCore(current_->id), combos[0]->currentData().toInt(), combos[1]->currentData().toInt(),
-                              combos[2]->currentData().toInt());
+    const auto turns = plynth::turnsForFrontAndTop(face(frontBox), face(topBox));
+    if (!turns)
+        return;
+    emit turnUprightRequested(fromCore(record.id), (*turns)[0], (*turns)[1], (*turns)[2]);
 }
 
 // Asks, then deletes the selected asset with its folder.
@@ -1206,6 +1383,10 @@ void AssetsPanel::removeSelected()
 {
     if (!current_ || !host_.catalog())
         return;
+    if (stage_->reading() || (lighter_ && lighter_->assetId() == fromCore(current_->id))) {
+        emit message(tr("The model of this asset is in use. Close its Lighter copy window, wait a moment and remove it then."));
+        return;
+    }
     if (!confirmDelete(this, tr("Remove asset"),
                        tr("Remove %1 and its folder from the library? This cannot be undone.").arg(fromCore(current_->name)),
                        tr("Remove"), tr("Delete the asset and its folder"), tr("Keep the asset")))

@@ -1,6 +1,7 @@
 #include "PlanCanvas.h"
 
 #include "canvas/OpeningPaint.h"
+#include "canvas/OverlayCut.h"
 #include "canvas/LightPaint.h"
 #include "canvas/RailingPaint.h"
 #include "canvas/StairPaint.h"
@@ -216,21 +217,10 @@ void PlanCanvas::setDimmed(bool dimmed)
 void PlanCanvas::setOverlay(const OverlayData& overlay)
 {
     overlay_ = overlay;
+    cutOpenings(overlay_);
     if (overlay.blankSheet && !hasImage())
         setBlankSheet(overlay.blankSheetRect, overlay.blankGridStep);
     setImageOffset(overlay.imageOffset);
-    QPainterPath gaps;
-    for (const OverlayOpening& opening : overlay_.openings) {
-        QPainterPath cut;
-        cut.addPolygon(opening.footprint);
-        cut.closeSubpath();
-        gaps.addPath(cut);
-    }
-    if (!gaps.isEmpty())
-        for (OverlayWall& wall : overlay_.walls) {
-            wall.band = wall.band.subtracted(gaps);
-            wall.outline = wall.outline.subtracted(gaps);
-        }
     viewport()->update();
 }
 
@@ -1618,7 +1608,7 @@ void PlanCanvas::paintCanopies(QPainter* painter)
     painter->restore();
 }
 
-// Paints the posts of every canopy as a ring with a cross over the item, then the canopy name in a chip. The
+// Paints the posts of every canopy as a ring with a cross over the column, then the canopy name in a chip. The
 // painter works in canvas pixels here.
 void PlanCanvas::paintCanopyMarks(QPainter* painter)
 {
@@ -1754,7 +1744,7 @@ bool PlanCanvas::event(QEvent* event)
 // Paints every placed item as its footprint at true size: paper fill, ink outline, a tick on the front
 // edge, a line on the back of a wall item, and the name when it fits. The selected one is amber, one with a
 // problem has a dashed amber outline, and a missing asset reads "Missing asset" with its name in mono. A
-// generator that needs an add-on has a solid amber outline and reads "Needs" and the add-on. An item whose
+// generator reads "Missing generator". An item whose
 // asset carries lights is drawn as a light fixture symbol, not as a square, and shows its footprint only while
 // it is selected or has a problem. The names go to the label placer.
 void PlanCanvas::paintItems(QPainter* painter)
@@ -1814,7 +1804,7 @@ void PlanCanvas::paintItems(QPainter* painter)
 
         painter->setBrush(fill);
         QPen outline(selected ? t.planSelection() : item.problem ? t.planSelection() : t.sheetInk(), selected ? 2.0 : 1.5);
-        if (item.problem && !selected && (!item.unavailable || item.otherProblem))
+        if (item.problem && !selected)
             outline.setDashPattern({4.0, 3.0});
         painter->setPen(outline);
         if (item.outline.size() >= 3) {

@@ -247,7 +247,6 @@ void WallView::refresh()
     const WallViewData view =
         buildWallViewData(*floor, *wall, side_, selectedOpening, selectedItem, controller_.catalog(),
                           library != nullptr ? &library->generators() : nullptr,
-                          library != nullptr ? library->addonCache() : std::optional<plynth::AddonCache>{},
                           selectedCladding, library != nullptr ? library->materialCatalog() : nullptr);
     claddingButton_->setEnabled(!document_.isReadOnly());
     face_->setData(view);

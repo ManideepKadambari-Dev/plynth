@@ -27,7 +27,7 @@ using Json = nlohmann::ordered_json;
 // draws with its own real-time 3D view, the same scene as the 3D page. Core never starts Blender for a picture.
 // The app's "Save 3D picture" and "plynth render" both call renderBuilding.
 //
-// A render reads build/built-plan.json and build/building.fbx (with build/preview/ when it is there). It never
+// A render reads build/built-plan.json and build/building.glb. It never
 // builds and writes nothing but the PNG. A plan changed since the build still gives a picture, with the warning
 // build_out_of_date.
 //
@@ -136,7 +136,7 @@ struct RenderPlan {
     Status status;
     Plan built;                  // read from build/built-plan.json
     std::filesystem::path folder; // the project folder, absolute
-    std::filesystem::path fbx;   // build/building.fbx, absolute
+    std::filesystem::path glb;   // build/building.glb, absolute
     std::filesystem::path out;   // the PNG to write, absolute
     RenderOptions options;       // with yaw and pitch filled in
     int cutFloorIndex = -1;      // the cut floor's place in built.floors, -1 for none

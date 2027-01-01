@@ -1,14 +1,14 @@
 # Writing generators
 
-This page explains how to add to Plynth without changing the program. It covers generators, opening shapes, roof types, stair types, importers, exporters, group rules, the Blender worker registries, build steps, opening fills, export steps and quality checks.
+This page explains how to add to Plynth without changing the program. It covers generators, opening shapes, roof types, stair types, importers, group rules and the Blender worker registries.
 
 For the commands see the [Command line guide](CLI_GUIDE.md). For the screens see the [User guide](USER_GUIDE.md).
 
 ## Generators
 
-A generator is one Python file that Blender runs during the build to make a piece of the building from a few values. Adding one is adding one file to the `generators` folder of your library. Plynth reads only its declaration and never runs the file itself. Only the build in Blender runs it.
+A generator is one Python file that Blender ran during the build to make a piece of the building from a few values. **Since 0.7.0 generators are not built.** The build runs inside Plynth and does not start Blender, so a generator item is left out of the building with the warning `generator_unavailable` ("Generator items are not built, so they were left out."). Generators are still read, listed and placed, and this page still describes the file, so they can build again if a later release brings them back. Adding one is adding one file to the `generators` folder of your library. Plynth reads only its declaration and never runs the file itself. 
 
-`samples/generators/column.py` is a full example. `railing.py` is a second one, and `archimesh_column.py`, `home_builder_cabinets.py`, `bool_tool_screen.py` and `bagapie_fence.py` show generators that use an add-on.
+`samples/generators/column.py` is a full example. `railing.py` is a second one. Generators use plain Blender Python only, with no add-on.
 
 ### The file
 
@@ -20,7 +20,6 @@ The first thing in the file, after blank lines and `#` comment lines, is a docst
 """plynth-generator
 {"format": "plynth-generator", "version": 1, "name": "Column",
  "description": "A round or square column from the floor up.",
- "addons": [],
  "size": {"width": {"param": "diameter"}, "depth": {"param": "diameter"}, "height": {"param": "height"}},
  "params": [
   {"id": "diameter", "label": "Diameter", "type": "number", "unit": "m", "default": 0.3, "min": 0.05, "max": 2.0},
@@ -34,7 +33,7 @@ The first thing in the file, after blank lines and `#` comment lines, is a docst
 The full rules are in `schema/generator.schema.json`.
 
 - `name` is shown in the app. `description` is one or two plain sentences for the picker.
-- `addons` lists the short names of the Blender add-ons it needs, such as `archimesh` or `bagapie`. Leave it empty when it needs none.
+- An `addons` list in an older file is read and ignored. No Blender add-on is used.
 - `params` holds 1 to 32 values. Each has an `id`, a `label`, a `type` and a `default`, and may have a `help` sentence for the tooltip.
 - `size` says how large the result is, with `width` along its own x, `depth` along its own y and `height` up. Each side is a fixed length in metres, or `{"param": "<id>", "times": 1, "plus": 0}` for a number or integer parameter. The plan draws this footprint, so fit and overlap checks work without running Blender.
 
@@ -61,43 +60,22 @@ The file defines `generate(gen)`. It makes the mesh around the origin, with its 
 | `gen.item` | The id of the item in the plan |
 | `gen.seed` | A number that stays the same for the item, for anything random |
 | `gen.mesh_object(name, verts, faces)` | Makes a mesh object from vertices and faces and returns it |
-| `gen.link(obj)` | Takes an object made another way, such as by an add-on, into the generator's collection |
+| `gen.link(obj)` | Takes an object made another way into the generator's collection |
 | `gen.material(param_id)` | The Blender material of a material parameter, named after its slot in the export |
-| `gen.bridge(short_name)` | The bridge of an add-on the declaration lists, with the add-on switched on |
 | `gen.log(text)` | Writes a line to the build log |
 
-When the generator gives no material to a face, the first material parameter is used, or a neutral material when it has none. Everything else the generator made is removed after the build has taken the result.
-
-### Using an add-on
-
-List the add-on in `addons` and ask for its bridge. A bridge is a small Plynth module in `blender/plynth/bridges/` that calls the add-on with fixed settings and hands back plain objects:
-
-```python
-def generate(gen):
-    p = gen.params
-    api = gen.bridge("archimesh").api
-    made = api.column(height=p["height"], width=p["width"] / 1.3, shape=p["shape"], plates=True,
-                      plate_width=p["width"])
-    for obj in made:
-        gen.link(obj)
-        obj.data.materials.clear()
-        obj.data.materials.append(gen.material("material"))
-    return made
-```
-
-A new bridge registers itself with `register(addon, modules, api)` from `plynth.bridges`, so adding one is adding one file there. Without the add-on switched on, the generator shows as unavailable in the picker, the command line refuses to place it, and an item that uses it is left out of the build with the warning `generator_unavailable`. The build only ever switches an add-on on in its own Blender run, never in your saved Blender preferences.
+When the generator gives no material to a face, the first material parameter was used, or a neutral material when it had none.
 
 ### Rules and checks
 
 - A declaration that breaks a rule makes the file refused. `plynth generator list` names each refused file and why, and the app leaves it out.
-- An error inside `generate(gen)` is the build problem `generator_failed`, with the last line of the error.
-- A result that reaches more than 1 cm past the declared size is the warning `generator_size`.
+- `generate(gen)` is not run since 0.7.0. The build gives the warning `generator_unavailable` for each floor with generator items and leaves them out.
 - When you change a file, placed items keep their stored values. **Update** in the app, or `plynth item params <id> --fit`, keeps the values that still fit and defaults the rest.
-- A generator is code that runs inside Blender with your rights. Only use generators from people you trust.
+- A generator is code written to run inside Blender with your rights. Only use generators from people you trust.
 
 ### Trying one
 
-Copy the file into `Library\generators\`, then choose **Catalog > Reload generators** in the app, or run `plynth generator list`. `plynth generator info <id>` shows its parameters and default size, and `plynth place --generator <id> --room <room>` places it. Build to see the result.
+Copy the file into `Library\generators\`, then choose **Catalog > Reload generators** in the app, or run `plynth generator list`. `plynth generator info <id>` shows its parameters and default size, and `plynth place --generator <id> --room <room>` places it. The plan shows its footprint. A build leaves it out.
 
 ## Opening shapes
 
@@ -231,7 +209,7 @@ A roof type is one C++ file. Nothing else is edited.
 | `parapet` | Every face of the low wall round a flat roof. |
 | `glazing` | Vertical glass, as on a sawtooth roof. |
 
-The points of a face must lie on one plane, and the outline must run anticlockwise as seen from the side the face looks toward. Blender does not fix a face that is wrong. It only makes a mesh from what it is given, so keep every rule in the C++ file. `core/src/roofs/RoofParts.h` has helpers for the common work: cutting a polygon by a line, shrinking it, flat and vertical faces, a face on a plane, gable fills, and `pitchedFaces`, which makes the covering, underside, edge and gable faces of a roof made of planes. The hip roof gets its faces by letting the lowest plane win where planes meet.
+The points of a face must lie on one plane, and the outline must run anticlockwise as seen from the side the face looks toward. The build does not fix a face that is wrong. It only makes a mesh from what it is given, so keep every rule in the C++ file. `core/src/roofs/RoofParts.h` has helpers for the common work: cutting a polygon by a line, shrinking it, flat and vertical faces, a face on a plane, gable fills, and `pitchedFaces`, which makes the covering, underside, edge and gable faces of a roof made of planes. The hip roof gets its faces by letting the lowest plane win where planes meet.
 
 Add a test next to the roof tests. Check that every face is flat within 1e-6 m, that the faces cover the eaves outline, and that the type falls back as it should on a section it does not fit. Nothing else changes: the type shows up in `plynth roof types`, in the inspector, in the roof sections on the plan and in the build.
 
@@ -255,7 +233,7 @@ A stair type is one C++ file.
 
 **What `shape` returns.** A `StairShape`: a list of steps from the bottom up, and a walk line from (0, 0) to where the climb reaches the upper floor. The plan draws the walk line as an arrow.
 
-Each `StairStep` has a `part` (`step`, `landing` or `column`), an outline, a `bottom` and a `top`. The outline is one convex polygon with the points anticlockwise. Blender raises it from `bottom` to `top` as a closed solid, with no gap and no overlap. A step in a straight flight is a box from the floor up to its tread, so the stair is solid underneath. Cut curves with `arcSegmentCount`, so every type follows the same smoothness rule.
+Each `StairStep` has a `part` (`step`, `landing` or `column`), an outline, a `bottom` and a `top`. The outline is one convex polygon with the points anticlockwise. The build raises it from `bottom` to `top` as a closed solid, with no gap and no overlap. A step in a straight flight is a box from the floor up to its tread, so the stair is solid underneath. Cut curves with `arcSegmentCount`, so every type follows the same smoothness rule.
 
 The footprint of the stair, which is the hole in the slab and the ceilings, is the union of the step outlines. Add a test next to the stair tests: every outline has a positive area and is convex, the last step reaches the rise, the walk line ends at the arrival, and the number of steps matches the risers.
 
@@ -340,17 +318,17 @@ The highest score wins and ties go to the lower id, as for assets. A new importe
 
 ## Blender worker registries
 
-Blender does the heavy work in the background. Its side is Python, in `blender/plynth/`, and it follows the same idea as the C++ side: **a registry, and one file for each entry**. This section is for developers.
+Blender cleans up imported models and materials in the background and draws their thumbnails. Its side is Python, in `blender/plynth/`, and it follows the same idea as the C++ side: **a registry, and one file for each entry**. This section is for developers.
 
 ### How a file registers itself
 
-`blender/plynth/registry.py` has a small `Registry` class and thirteen registries: `TASKS`, `IMPORTERS`, `CLEANUP_STEPS`, `CHECKS`, `EXPORTERS`, `BUILD_STEPS`, `OPENING_FILLS`, `MATERIAL_SOURCES`, `BAKERS`, `MATERIAL_CHECKS`, `EXPORT_STEPS`, `QUALITY_CHECKS` and `ADDON_BRIDGES`. Each has `register(id, thing)`, which refuses a duplicate id, plus `get`, `all` and `ids`.
+`blender/plynth/registry.py` has a small `Registry` class and its registries: `TASKS`, `IMPORTERS`, `CLEANUP_STEPS`, `CHECKS`, `EXPORTERS`, `MATERIAL_SOURCES`, `BAKERS` and `MATERIAL_CHECKS`. Each has `register(id, thing)`, which refuses a duplicate id, plus `get`, `all` and `ids`.
 
-Each package (`tasks/`, `importers/`, `cleanup/`, `checks/`, `exporters/`, `building/`, `fills/`, `exporting/`, `quality/`, `bridges/`) is loaded with `discover(package)`, which imports every module in the folder in name order. A module registers itself on its last line as it is imported. So adding an entry is adding one file. Nothing else is edited: no list, no import. Only the Python standard library and `bpy` are used.
+Each package (`tasks/`, `importers/`, `cleanup/`, `checks/`, `exporters/`) is loaded with `discover(package)`, which imports every module in the folder in name order. A module registers itself on its last line as it is imported. So adding an entry is adding one file. Nothing else is edited: no list, no import. Only the Python standard library and `bpy` are used.
 
 ### Tasks
 
-A task is what a job asks for. Files in `plynth/tasks/`: `probe`, `cleanup_asset`, `render_thumbnail`, `build`, `cleanup_material`, `export`, `blenderkit_fetch`. A task is a function `run(ctx)` registered with `TASKS.register("name", run)`. It reads `ctx.params`, fills `ctx.output`, adds warnings with `ctx.warn(code, message)`, and raises `WorkerError(code, message)` to fail with a named error. The C++ side must also know the task name and its parameters and output: see `core/include/plynth/core/BlenderJob.h` and `catalog/AssetJobs.h`.
+A task is what a job asks for. Files in `plynth/tasks/`: `probe`, `cleanup_asset`, `render_thumbnail`, `cleanup_material`, `blenderkit_fetch`, `convert_asset_glb` and `render_glb_views`. Building and exporting are not Blender tasks any more. A task is a function `run(ctx)` registered with `TASKS.register("name", run)`. It reads `ctx.params`, fills `ctx.output`, adds warnings with `ctx.warn(code, message)`, and raises `WorkerError(code, message)` to fail with a named error. The C++ side must also know the task name and its parameters and output: see `core/include/plynth/core/BlenderJob.h` and `catalog/AssetJobs.h`.
 
 ### File format importers
 
@@ -397,118 +375,11 @@ One file for each check in `plynth/checks/`, run by the `run_checks` step. A che
 C++ and Python talk through files, described in `schema/blender-job.schema.json` and `schema/blender-result.schema.json`.
 
 - Plynth writes `job.json`: `format`, `version`, `task`, `job_id`, `result_file` and `params`. The folder holding `result_file` is the job's work folder.
-- For every task but a store fetch it starts `blender --background --factory-startup -noaudio --python-exit-code 3 --python plynth_worker.py -- --job <file>`, with Blender's user folders (`BLENDER_USER_RESOURCES`, `_CONFIG`, `_SCRIPTS`, `_EXTENSIONS`, `_DATAFILES`) set to a private folder of Plynth's, so these jobs never write your own Blender folders. Of these, only the add-on probe reads your saved settings, as plain data (see [Setting up Plynth](SETUP.md)). A store fetch (`blenderkit_fetch`) is the one exception: it starts in the background without `--factory-startup`, with your own settings and enabled add-ons. The entry point `plynth_worker.py` reads the job, finds the task in the registry and runs it.
+- For every task but a store fetch it starts `blender --background --factory-startup -noaudio --python-exit-code 3 --python plynth_worker.py -- --job <file>`, with Blender's user folders (`BLENDER_USER_RESOURCES`, `_CONFIG`, `_SCRIPTS`, `_EXTENSIONS`, `_DATAFILES`) set to a private folder of Plynth's, so these jobs never write your own Blender folders. Of these, only the setup check's BlenderKit probe reads your saved settings, as plain data (see [Setting up Plynth](SETUP.md)). A store fetch (`blenderkit_fetch`) is the one exception: it starts in the background without `--factory-startup`, with your own settings and enabled add-ons. The entry point `plynth_worker.py` reads the job, finds the task in the registry and runs it.
 - While running, the worker prints progress lines: `PLYNTH:{"progress":{"step":"set_pivot","index":4,"count":11,"message":"Setting the pivot"}}`. Use `jobs.progress(...)`.
 - At the end it writes `result.json` through a temporary file and a rename: `ok`, `error`, `blender_version`, `warnings`, `elapsed_ms` and `output`. The worker never lets an exception escape without trying to write a result. An uncaught error exits with code 3 and C++ reports `blender_failed` with the end of the log.
 
-Error codes a task may raise: `bad_job`, `unknown_task`, `unsupported_format`, `import_failed`, `no_geometry`, `several_models`, `unpack_failed`, `save_failed`, `render_failed`, `export_failed`, `preferences_unreadable`, `internal`, and for store fetches `addon_missing`, `not_signed_in`, `download_failed`, `download_timeout`, `wrong_asset_kind`. Warning codes: `high_polycount`, `scale_suspicious`, `missing_texture`, `removed_objects`, `unsupported_object`, `fbx_failed`. The `build` task reports its problems in the result's `output.problems` instead, see "Adding a build step".
-
-### Adding a build step
-
-The `build` task makes the building out of a job that core prepares. It does nothing itself except run **build steps** in order. Each step is one file in `blender/plynth/building/`. Look at `bevel.py` for a small one and `openings.py` for a bigger one.
-
-A step has an `ORDER` number, a sentence shown as progress, and `run(ctx)`:
-
-```python
-from . import Step, report
-from ..registry import BUILD_STEPS
-
-ORDER = 27
-
-
-# Warns about a floor whose walls have a very large number of triangles.
-def run(ctx):
-    for floor_id, walls in ctx.state.get("walls_objects", {}).items():
-        triangles = sum(len(face.vertices) - 2 for face in walls.data.polygons)
-        if triangles > 200000:
-            report(ctx, "heavy_walls", "warning", "The walls of this floor are very heavy.", floor_id, floor_id)
-
-
-BUILD_STEPS.register("heavy_walls", Step(ORDER, "Checking the walls", run))
-```
-
-Drop that file in `building/` and the step runs between `opening_fills` (26) and `floors` (30). Nothing else is edited. The task finds every file, sorts the steps by `ORDER`, prints one progress line per step, times each one, and lists the steps and their times in the result.
-
-What a step can use:
-
-- `ctx.params` is the job: the plan (`plan`), the shapes core worked out (`floors`, each with `wall_solids`, `openings`, `rooms` and `items`, all in world coordinates in metres), the `assets` list and the `settings`. The shapes are described at the top of `core/include/plynth/core/BuildJob.h`. A step never works out a shape again: core already did, with the same code the plan view uses.
-- `ctx.state` is a dictionary the steps share. `walls_objects` maps a floor id to its walls object, and `collections` maps a floor id to the collection its objects go into.
-- `report(ctx, code, severity, message, floor, obj)` records a problem for one object and carries on. `severity` is `"error"` when the object was left out or is incomplete and `"warning"` when it was built and should be checked. `obj` is the plan id the app marks on the plan. The code uses lower case letters and `_`.
-- `count(ctx, name)` adds to one of the numbers in the report: `openings_cut`, `fills`, `rooms`, `items`, `wall_solids`.
-- `meshes.py` has the shared mesh code: polygons with holes to faces, prisms, volume, and a manifold check. `surfaces.py` has the surface names and their neutral looks. Name every object `<floor>_<what>`, for example `f1_Walls`, and give it the custom properties `plynth_id` and `plynth_kind`. `meshes.make_object` does both.
-
-An exception that escapes `run` fails the whole build with the error `internal`. Catch what you expect and use `report` instead.
-
-The order numbers. The gaps are for new steps, and the reserved ones belong to later releases.
-
-| Order | Step | What it does |
-|---|---|---|
-| 5 | `prepare_scene` | An empty scene in metres, one collection for each floor |
-| 10 | `walls` | One walls mesh for each floor, every face tagged with its wall, side and room |
-| 20 | `openings` | Cuts every opening with a Boolean, lays thresholds through doorways |
-| 24 | `bevel` | Rounds the wall edges a little |
-| 25 | `triangulate` | Splits wall faces with more than four corners into triangles |
-| 26 | `opening_fills` | Fits a door or window into each opening |
-| 30 | `floors` | A floor and a ceiling for each room |
-| 35 | `slabs` | The slab above each floor that has one, with its edges, undersides, ledge tops, the sides of the stair wells and covers on the walls below and under the walls above |
-| 40 | `stairs` | One solid step at a time for every stair |
-| 50 | `roofs` | A mesh for each roof section, by its type: covering, underside, edge, gables, parapets and glazing |
-| 60 | `assets` | Places every item as a copy of its asset |
-| 70 | `generators` | Runs the generator of each generator item and puts what it makes at the item's place as one mesh. One whose add-on cannot be switched on is left out with a warning |
-| 80 | `materials` | The library material of every surface, built from its image maps, with UVs at the material's tile size. A surface without one gets its neutral look |
-| 90 | reserved | Trim |
-| 110 | `collision` | A closed convex mesh named `<object>_Collision_<NN>` for each collision shape core worked out, and for each furniture item one convex hull, or the collision shapes its model file brought. They go in a `Collision` collection and are left out of `building.fbx`. The plain export leaves them out too |
-| 120 | `save_blend` | Saves `building.blend` |
-| 130 | `export_fbx` | Makes the item copies real objects, exports `building.fbx` and writes `materials.json` beside it |
-| 135 | `preview_parts` | Writes the preview folder for the 3D view: for each floor one file for the floor, one for its slab and one for its roofs, and `parts.json` that lists them. Collision is left out |
-
-A few things to know when you choose a number:
-
-- A step that changes the walls mesh goes after `openings` (20) if it needs the holes, and before `triangulate` (25) if its result should be split too.
-- `triangulate` is there because the 3D view loads the FBX, and its loader drops wall faces that have a hole joined to the edge by a thin slit. Splitting those faces into triangles keeps them.
-- Steps after `save_blend` (120) are not in `building.blend`. `export_fbx` (130) turns the items into real objects after the blend is saved, so the blend keeps the cheap copies. `preview_parts` (135) runs last and only writes files for the 3D view.
-
-### How the openings are cut
-
-The `openings` step is the one most likely to break, so it checks itself. Every opening is cut with Blender's Boolean modifier, one opening at a time. It tries the fast Manifold solver first and the slower Exact solver if that fails. A cut counts only if two things are true afterwards: the walls are still one closed solid, and the volume that was removed is between half and double the volume the opening's outline should remove. Otherwise the walls are put back as they were and the opening gets the problem `cut_failed`. Without the second check, a bad Exact cut at a T junction once removed the walls of a whole apartment and still looked like a success.
-
-### Adding an opening fill
-
-A **fill** is what stands in an opening once it is cut: the door leaf, the window glass, the frames. `door.py` and `window.py` in `blender/plynth/fills/` are the built-in ones. A fill is one file with a `build(ctx, floor, opening)` function and a list of opening types it serves:
-
-```python
-import bmesh
-
-from . import FillEntry
-from . import common
-from .. import meshes
-from ..registry import OPENING_FILLS
-
-SURFACES = ["Glass"]
-
-
-# Closes a plain opening with a thin glass pane inside the inner outline.
-def build(ctx, floor, opening):
-    place = common.placer(floor, opening)
-    bm = bmesh.new()
-    meshes.add_prism_uv(bm, opening["inner_outline"], [], -0.003, 0.003, place, 0)
-    return [common.finish(ctx, floor, opening, bm, "Pane", "window", SURFACES)]
-
-
-OPENING_FILLS.register("pane", FillEntry(("plain",), build))
-```
-
-Put it in `blender/plynth/fills/`, and the `opening_fills` step (26) finds it. Nothing else is edited.
-
-- `opening` holds the opening's exact shape in the opening's own flat frame: `outline` and `inner_outline` as lists of `(u, v)` points, where `u` runs along the wall from the middle of the opening and `v` runs up from the sill, in metres. `thickness` is the wall's thickness. `hinge`, `swing`, `sill`, `type` and `shape` come from the plan. `inner_outline` is the outline pulled in by the frame width (5 cm). It is empty when the opening is too small for a frame, and the step then reports `fill_failed` for you.
-- `common.placer(floor, opening)` gives `place(u, v, w)`, which turns a point of that frame into a world point (`w` is across the wall). `meshes.add_prism_uv` extrudes a polygon, with holes, between two `w` values. `common.frame_band` makes the band between the outline and the inner outline, and `common.add_box` a box. `common.finish` makes the object, names it `<floor>_<opening>_<Suffix>`, and gives it its surface slots.
-- A fill follows the exact outline, so arches and custom shapes get matching doors and windows. On a curved wall a fill is flat, in the plane that touches the wall at the middle of the opening.
-- The surface names in `SURFACES` must exist in `surfaces.py`. Add a new surface and its neutral look there if you need one.
-- If two fills serve the same type, the one whose file name sorts first is used. An opening whose type no fill serves is left empty without a problem, which is how `plain` openings work by default.
-- A fill that raises an error gives the problem `fill_failed` for that opening, and the build goes on.
-- Fills are skipped when `fill_openings` is false in the job's settings.
-
-Fitting catalog door and window assets into the opening's frame is planned for a later release. The built-in fills are the plain default.
+Error codes a task may raise: `bad_job`, `unknown_task`, `unsupported_format`, `import_failed`, `no_geometry`, `several_models`, `unpack_failed`, `save_failed`, `render_failed`, `preferences_unreadable`, `internal`, and for store fetches `addon_missing`, `not_signed_in`, `download_failed`, `download_timeout`, `wrong_asset_kind`. Warning codes: `high_polycount`, `scale_suspicious`, `missing_texture`, `removed_objects`, `unsupported_object`, `fbx_failed`. The `build` task reports its problems in the result's `output.problems` instead, see "Adding a build step".
 
 ### Adding a material source, a baker or a material check
 
@@ -573,25 +444,9 @@ MATERIAL_CHECKS.register("roughness_file", CheckEntry(ORDER, run))
 
 Worker codes of this task: errors `import_failed`, `no_base_color`, `several_materials`, `bake_failed`, `unpack_failed`, `save_failed`; warnings `ambiguous_map`, `unused_image`, `map_size_mismatch`, `visible_seams`, `low_resolution`, `picked_material` and `normal_convention`. The files and conventions every cleaned material follows are described at the top of `core/include/plynth/core/catalog/MaterialInfo.h`. Image names are matched in `materials/names.py`, a plain table you can extend. The tests are `blender/tests/test_materials.py` and `test_materials_blend.py`.
 
-### Adding an exporter
-
-An exporter decides which FBX files an export writes and which built objects go into each. It lives in core, because core knows the project. It is one file, and nothing else is edited.
-
-1. Make one new file in `core/src/exporters/`, for example `GroupedExporter.cpp`. CMake finds every `.cpp` in that folder and builds it into the OBJECT library `plynth_exporters`, so you do not edit `CMakeLists.txt`.
-2. In it, write a class that derives from `Exporter` (`core/include/plynth/core/Exporter.h`) and implements `id()`, `name()`, `description()` and `groups(project, out)`. The id is the project's export mode name, so `single` serves the single mode. `groups` fills a list of `ExportGroup`, one for each file: its `id`, its `file` name, and which kinds of objects or plan ids it takes. An empty list of kinds or ids does not narrow the group. A group with no members, kinds or ids takes everything only when no group of the export is marked `rest`, as in a single export. When the project cannot be exported this way, return `InvalidValue` with a plain sentence.
-3. At the bottom of the file, register it:
-
-```cpp
-const ExporterRegistrar registrar(std::make_unique<GroupedExporter>());
-```
-
-`SingleExporter.cpp` is the worked example, about twenty lines. `GroupedExporter.cpp` is the exporter of the grouped mode. It does not list the groups itself. It asks every group rule (next section). `exportFileStem(name)` turns a project name into a safe file name. The export runs the exporter's groups through the same Blender task and the same checks, and every group is written with the same FBX profile.
-
-On the Blender side, the file format is a registry too. One file in `blender/plynth/exporters/` registers an `ExporterEntry(extension, export)`. `export(objects, filepath, path_mode)` writes the given objects, or the whole scene when `objects` is `None`. `exporters/__init__.py` has `write_file`, which writes under a temporary name and renames the result, so a failed export leaves nothing behind. `fbx.py` is the one profile Plynth uses for `asset.fbx`, `building.fbx` and the export.
-
 ### Adding a group rule
 
-A grouped export writes one file for each group. The groups are made by group rules, and each rule is one file in core. Core knows the plan, so the rules live there and not in Blender. A new rule needs no other edit.
+A grouped export writes one file for each group. The groups are made by group rules, and each rule is one file in core. Core knows the plan, so the rules live there. A new rule needs no other edit.
 
 1. Make one new file in `core/src/exporters/`, named `GroupRule<Name>.cpp`. The same glob that finds exporters builds it, so `CMakeLists.txt` stays as it is.
 2. In it, write a class that derives from `ExportGroupRule` (`core/include/plynth/core/ExportGroups.h`) and implements three functions:
@@ -642,66 +497,12 @@ The example was written for this page and has not been built.
 What to know when you write one:
 
 - **A member is a kind and a plan id.** Every built object carries a `plynth_kind` and a `plynth_id`, for example `door` and `o3`, or `item` and `i1`. A member with an empty id takes every object of that kind. `ExportGroups.h` lists the kinds as `kKind...` constants, including kinds that later releases make (`generator`, `light`). A member for a kind nothing has is harmless. An item has one member, never two: `item` for an asset, `generator` for an item a generator makes, both with the item's id.
-- **An object goes to one group.** The Blender side picks the group by this order: a group with the exact member, then a group with the kind as an empty id member, then the first group with no members whose `kinds` and `ids` filters take it, then the group marked `rest`. When a group is marked `rest`, a group with no members, kinds or ids is skipped in the third step, so an empty group takes nothing. If a rule gives a member that an earlier rule already has, core drops it from the later group. A group that loses all its members to earlier rules is dropped, and only one group keeps `rest`.
+- **An object goes to one group.** The export picks the group by this order: a group with the exact member, then a group with the kind as an empty id member, then the first group with no members whose `kinds` and `ids` filters take it, then the group marked `rest`. When a group is marked `rest`, a group with no members, kinds or ids is skipped in the third step, so an empty group takes nothing. If a rule gives a member that an earlier rule already has, core drops it from the later group. A group that loses all its members to earlier rules is dropped, and only one group keeps `rest`.
 - **List only what the build makes.** Give a member only for objects the plan says exist, such as a door for each door opening. Then the review shows what an export will really write.
 - **Edits come on top.** Whatever your rule makes, the user can rename, merge and move its groups, and the edits are applied to your groups by id. Keep ids stable from one build to the next, so a user's edit keeps finding its group.
 - **Collision follows its object.** Collision meshes (`<object>_Collision_<NN>`) only matter to the Unreal Engine link, which is coming. They go into the file of the object they belong to, so a rule never mentions collision.
 
-`GroupRuleStructure.cpp` and `GroupRuleFurniture.cpp` are the readable examples. The tests are `tests/core/ExportGroupsTests.cpp`. On the Blender side, the one helper that sorts objects into groups is `blender/plynth/exporting/groups.py` (`assign`). The writer and the `groups` check both call it, so they always agree.
-
-### Adding a quality check
-
-A quality check is one file in `blender/plynth/quality/`. It has an `ORDER`, a phase, a name shown in the Export window, `run(ctx)`, and the export profiles it runs for. The plain export uses `PLAIN`. Checks about engine rules, such as collision and the modular kit, name only `UNREAL`, the profile of the coming Unreal Engine link. The export task finds every file, so nothing else is edited.
-
-```python
-from . import PLAIN, UNREAL, QualityCheck, finding, result
-from ..registry import QUALITY_CHECKS
-
-ORDER = 95
-
-
-# Fails for a mesh with more than 100 materials.
-def run(ctx):
-    findings = []
-    for obj in ctx.state["meshes"]:
-        if len(obj.data.materials) > 100:
-            findings.append(finding("%s has too many materials." % obj.name, obj.name, obj.get("plynth_id")))
-    if findings:
-        return result("fail", "Some meshes have too many materials.", findings)
-    return result("pass", "No mesh has too many materials.")
-
-
-QUALITY_CHECKS.register("material_count", QualityCheck(ORDER, "scene", "Material count", run, (PLAIN, UNREAL)))
-```
-
-- The phase is `"scene"` for a check that looks at the objects before the FBX is written, or `"file"` for one that reads the written files back.
-- `result(status, message, findings)` gives the answer. The status is `pass`, `warning`, `fail` or `skipped`. Only `fail` blocks an export, and only when it is not forced. At most 50 findings are kept.
-- `finding(message, object, plan_id)` makes one finding. The plan id is what the app selects when you click the finding, so give one when the object comes from the plan.
-- `ctx.state["meshes"]` holds the building and furniture objects, `ctx.state["collision"]` the collision objects (empty in a plain export). `ctx.state["profile"]` is the export profile, `plain` or `unreal`. `ctx.params` is the export job, with the `limits` and the `expected_bounds` that core worked out.
-- A check never stops the export. Do not raise an error for a problem you can report.
-
-Look at `naming.py` for a bigger one. Two checks came with grouped export. `groups.py` (105, scene) fails for an object that no group takes and warns about a group with no object. It uses `assign` from `exporting/groups.py`, the same helper the writer uses, so the check and the files cannot disagree. `kit_file.py` (120, file) reads the kit file back and fails when a piece is missing, moved or has no collision. It says "skipped" when the job has no kit, so a check can stay quiet when its part of the export was not asked for. A new check shows up in the Export window and in the report at once. Core only needs a change if the check needs a number it does not pass yet.
-
-### Adding an export step
-
-The `export` task, like the build, only runs steps in order. Each step is one file in `blender/plynth/exporting/`. The steps are `open_blend` (10), `prepare` (20), `name_objects` (30), `kit_pieces` (35), `textures` (40), `checks` (50), `write_fbx` (60), `write_kit` (65) and `file_checks` (70).
-
-```python
-from . import Step
-from ..registry import EXPORT_STEPS
-
-ORDER = 45
-
-
-# Does one thing between collecting textures and running the checks.
-def run(ctx):
-    ctx.state["my_note"] = len(ctx.state["meshes"])
-
-
-EXPORT_STEPS.register("my_step", Step(ORDER, "Doing my step", run))
-```
-
-Drop the file in `exporting/` and the step runs between `textures` (40) and `checks` (50). `kit_pieces.py` and `write_kit.py` are real examples. `kit_pieces` (35) makes the modular kit's meshes from the outlines core sends in the job. `write_kit` (65) writes them to their own FBX after the group files. Both do nothing when the job has no `kit`, which is how an optional step stays out of the way. The sentence is shown as progress. `ctx.state` is shared between the steps. A step may fail the whole job by raising `WorkerError`, which is meant for real errors such as a missing file. A quality problem is a check, not a step. The export never saves `building.blend`.
+`GroupRuleStructure.cpp` and `GroupRuleFurniture.cpp` are the readable examples. The tests are `tests/core/ExportGroupsTests.cpp`. The step that sorts the objects into files is `core/src/native/steps/WriteGlb.cpp`.
 
 ### Testing
 
@@ -717,7 +518,7 @@ $env:BLENDER_USER_EXTENSIONS = $s
 $env:BLENDER_USER_DATAFILES = $s
 ```
 
-Set these in the same window, and use the same window to run the command. The run starts a second Blender with user folders of its own and a prepared extensions folder, and an add-on is only ever switched on in such a folder. The tests that need add-ons skip unless `PLYNTH_TEST_ADDONS` names a folder with copies of them, laid out like an extensions folder (`<repository>\<add-on>\blender_manifest.toml`). The tests never take add-ons from your own Blender folders: they refuse a folder inside them. Every registry has a test that refuses a duplicate id. The sample chair in `samples/models/chair` is the model most tests use.
+Set these in the same window, and use the same window to run the command. The run starts a second Blender with user folders of its own and a prepared extensions folder, so the tests never touch your own Blender folders. Every registry has a test that refuses a duplicate id. The sample chair in `samples/models/chair` is the model most tests use.
 
 ## Adding a source
 

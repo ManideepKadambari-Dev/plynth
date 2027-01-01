@@ -15,7 +15,7 @@ constexpr std::array kAllCodes = {
     ErrorCode::DatabaseError, ErrorCode::QualityFailed,    ErrorCode::GraphicsUnavailable, ErrorCode::RenderFailed,
     ErrorCode::UpdateNotAvailable, ErrorCode::UpdateNotInstalled, ErrorCode::UpdateBlocked, ErrorCode::UpdateInProgress,
     ErrorCode::SignatureInvalid, ErrorCode::NetworkFailed, ErrorCode::EngineNotFound, ErrorCode::EngineFailed,
-    ErrorCode::ChecksumFailed, ErrorCode::PathTooLong,
+    ErrorCode::ChecksumFailed, ErrorCode::PathTooLong, ErrorCode::EnginePluginMissing,
 };
 
 }
@@ -65,6 +65,7 @@ std::string_view errorCodeName(ErrorCode code)
     case ErrorCode::EngineFailed: return "engine_failed";
     case ErrorCode::ChecksumFailed: return "checksum_failed";
     case ErrorCode::PathTooLong: return "path_too_long";
+    case ErrorCode::EnginePluginMissing: return "engine_plugin_missing";
     }
     return "invalid_value";
 }
@@ -103,6 +104,7 @@ std::string_view errorCodeDescription(ErrorCode code)
     case ErrorCode::EngineNotFound: return "No running game engine editor answered, or not the one asked for.";
     case ErrorCode::EngineFailed: return "The game engine editor ran the import and it failed.";
     case ErrorCode::ChecksumFailed: return "A download did not match its published checksum, so it was deleted.";
+    case ErrorCode::EnginePluginMissing: return "The game engine project does not have Plynth's plugin, has an older one, or the editor has not loaded it yet. Install it, then restart the editor.";
     case ErrorCode::PathTooLong: return "A file the build or export would write has a path longer than Windows allows (260 characters), so the project folder is too deep.";
     }
     return "";

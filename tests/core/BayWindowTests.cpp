@@ -1,3 +1,4 @@
+#include "NativeSceneSupport.h"
 #include "SchemaSupport.h"
 #include "SquareFixtures.h"
 #include "TestSupport.h"
@@ -375,25 +376,6 @@ TEST_CASE("a bay whose wall is gone or whose shape is unknown is reported", "[co
     CHECK(partFor(plan, id) == nullptr);
 }
 
-TEST_CASE("a bay goes into the build job and fits the job schema", "[core][bay][schema]")
-{
-    Id id;
-    const Project p = projectWithBay(bayOnW1(), id);
-    const BuildPlan plan = makeBuildPlan(p, {});
-    test::TempDir tmp("bay-job");
-    const Json job = makeBuildJob(p, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    bool found = false;
-    for (const Json& part : job["params"]["floors"][0]["parts"]) {
-        if (part["plynth_kind"] == "bay_window") {
-            found = true;
-            CHECK(part["plynth_id"] == id);
-        }
-    }
-    CHECK(found);
-    const std::string problem = test::schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump()));
-    INFO(problem);
-    CHECK(problem.empty());
-}
 
 TEST_CASE("a plan with no bay window builds no bay part", "[core][bay][parts]")
 {
@@ -432,4 +414,16 @@ TEST_CASE("a bay window's roof that would reach into the main roof's eaves is bu
     });
     REQUIRE(warned != under.problems.end());
     CHECK(warned->severity == BuildSeverity::Warning);
+}
+
+TEST_CASE("a bay reaches the native build", "[core][bay][native]")
+{
+    Id id;
+    const Project p = projectWithBay(bayOnW1(), id);
+    const auto built = test::buildNatively(p, "bay-native");
+    const auto bays = built->ofKind("bay_window");
+    REQUIRE(bays.size() == 1);
+    CHECK(bays[0]->id == id);
+    CHECK_FALSE(built->scene.meshes[bays[0]->mesh].indices.empty());
+    CHECK(built->problems("part_failed") == 0);
 }

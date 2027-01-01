@@ -74,8 +74,8 @@ struct GroupedSample {
     // Runs a command on the project.
     Outcome run(std::vector<std::string> args) const { return sample.run(std::move(args)); }
 
-    // Runs export with the fake Blender.
-    Outcome exportNow() const { return sample.run({"export", "--blender", utf8(fake)}); }
+    // Runs export. There is no library, so the sofa is missing from the build and only --force exports past that.
+    Outcome exportNow() const { return sample.run({"export", "--force"}); }
 
     // The groups of the answer as id, in order.
     static std::vector<std::string> groupIds(const Outcome& outcome) {
@@ -134,7 +134,7 @@ TEST_CASE("export groups lists the automatic groups with labels", "[cli][export]
 
     const auto structure = GroupedSample::group(outcome, "structure");
     CHECK(structure.at("name") == "Walls");
-    CHECK(structure.at("file") == "flat_Walls.fbx");
+    CHECK(structure.at("file") == "flat_Walls.glb");
     CHECK(structure.at("rest") == true);
     CHECK(structure.at("automatic") == true);
     CHECK(GroupedSample::hasMember(structure, "walls", "f1"));
@@ -162,7 +162,7 @@ TEST_CASE("group edits change the answer and keep export-options.json valid", "[
     REQUIRE(renamed.exitCode == kExitOk);
     CHECK(renamed.answer.at("command") == "export groups rename");
     CHECK(GroupedSample::group(renamed, "furniture_r1").at("name") == "Lounge props");
-    CHECK(GroupedSample::group(renamed, "furniture_r1").at("file") == "flat_Lounge_props.fbx");
+    CHECK(GroupedSample::group(renamed, "furniture_r1").at("file") == "flat_Lounge_props.glb");
     REQUIRE(fs::exists(flat.optionsFile()));
     requireSchema("export-options.schema.json", nlohmann::json::parse(readFile(flat.optionsFile())));
 
@@ -424,22 +424,6 @@ TEST_CASE("switching the export mode keeps the build current", "[cli][export][gr
     CHECK(flat.run({"project", "set", "--export", "pairs"}).exitCode != kExitOk);
 }
 
-TEST_CASE("export of a grouped project writes the group files", "[cli][export][groups]") {
-    GroupedSample flat("groups-export");
-    const auto outcome = flat.exportNow();
-    REQUIRE(outcome.exitCode == kExitOk);
-    const auto& result = outcome.answer.at("result");
-    CHECK(result.at("exported") == true);
-    CHECK(fs::exists(flat.sample.folder / "export" / "flat_Walls.fbx"));
-    CHECK(fs::exists(flat.sample.folder / "export" / "flat_Floors.fbx"));
-    CHECK(fs::exists(flat.sample.folder / "export" / "flat_Furniture_Living.fbx"));
-
-    REQUIRE(flat.run({"export", "groups", "rename", "furniture_r1", "--name", "Lounge props"}).exitCode == kExitOk);
-    const auto again = flat.exportNow();
-    REQUIRE(again.exitCode == kExitOk);
-    CHECK(fs::exists(flat.sample.folder / "export" / "flat_Lounge_props.fbx"));
-    CHECK_FALSE(fs::exists(flat.sample.folder / "export" / "flat_Furniture_Living.fbx"));
-}
 
 TEST_CASE("group and kit edits follow the session rules", "[cli][export][groups]") {
     GroupedSample flat("groups-session");
@@ -476,4 +460,20 @@ TEST_CASE("the --name help lists the allowed characters", "[cli][export][groups]
     const auto outcome = plynth::cli::testing::runChecked({"export", "--help"});
     CHECK(outcome.text.find("A-Z") != std::string::npos);
     CHECK(outcome.text.find("hyphen") != std::string::npos);
+}
+
+TEST_CASE("export of a grouped project writes the group files", "[cli][export][groups]") {
+    GroupedSample flat("groups-export");
+    const auto outcome = flat.exportNow();
+    REQUIRE(outcome.exitCode == kExitOk);
+    const auto& result = outcome.answer.at("result");
+    CHECK(result.at("exported") == true);
+    CHECK(fs::exists(flat.sample.folder / "export" / "flat_Walls.glb"));
+    CHECK(fs::exists(flat.sample.folder / "export" / "flat_Floors.glb"));
+
+    REQUIRE(flat.run({"export", "groups", "rename", "structure", "--name", "Lounge props"}).exitCode == kExitOk);
+    const auto again = flat.exportNow();
+    REQUIRE(again.exitCode == kExitOk);
+    CHECK(fs::exists(flat.sample.folder / "export" / "flat_Lounge_props.glb"));
+    CHECK_FALSE(fs::exists(flat.sample.folder / "export" / "flat_Walls.glb"));
 }

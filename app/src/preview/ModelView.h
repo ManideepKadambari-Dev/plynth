@@ -1,7 +1,9 @@
 #pragma once
 
 #include <plynth/core/Lighting.h>
+#include <plynth/core/native/ViewScene.h>
 
+#include <QAbstractItemModel>
 #include <QQuickWidget>
 #include <QString>
 #include <QStringList>
@@ -11,9 +13,11 @@
 #include <QVector3D>
 
 #include <filesystem>
+#include <memory>
 
 namespace plynth::app {
 
+class NativeViewModel;
 class ThemeQml;
 
 // One 3D scene in a widget: a model loaded from an FBX file, lit, with a camera that orbits it. It is the
@@ -46,6 +50,12 @@ class ModelView : public QQuickWidget {
     Q_PROPERTY(QVector3D cameraTarget READ cameraTarget NOTIFY cameraChanged)
     Q_PROPERTY(double cameraFov READ cameraFov NOTIFY cameraChanged)
     Q_PROPERTY(QStringList showOnly READ showOnly NOTIFY showOnlyChanged)
+    Q_PROPERTY(QAbstractItemModel* nativeBatches READ nativeBatches NOTIFY nativeChanged)
+    Q_PROPERTY(QVariantList nativeMaterials READ nativeMaterials NOTIFY nativeChanged)
+    Q_PROPERTY(bool nativeInside READ nativeInside NOTIFY nativeCloseChanged)
+    Q_PROPERTY(QStringList nativeFullMaps READ nativeFullMaps NOTIFY nativeCloseChanged)
+    Q_PROPERTY(QVariantList nativeLights READ nativeLights NOTIFY nativeLightsChanged)
+    Q_PROPERTY(bool wireframe READ wireframe NOTIFY wireframeChanged)
 public:
     enum class Preset { ThreeQuarter = 0, Top = 1 };
     enum class State { Empty, Loading, Ready, Failed };
@@ -120,6 +130,22 @@ public:
     QVariantList partUrls() const;
     QVariantList partVisible() const { return partVisible_; }
     int partCount() const { return static_cast<int>(parts_.size()); }
+    // Shows a native building (ViewScene.h) with Qt Quick 3D instancing instead of FBX parts. The file is only the
+    // name of what is shown. Bounds as for setModel. The state turns Ready when the first groups are in.
+    void setNativeModel(std::shared_ptr<const plynth::ViewScene> view, const QUrl& file, const QVector3D& boundsMin,
+                        const QVector3D& boundsMax);
+    bool nativeActive() const { return native_ != nullptr && nativeShown_; }
+    QAbstractItemModel* nativeBatches() const;
+    QVariantList nativeMaterials() const;
+    bool nativeInside() const;
+    QStringList nativeFullMaps() const;
+    QVariantList nativeLights() const;
+    // The scene tells whether it still has maps to put on materials; a picture waits for that.
+    Q_INVOKABLE void reportNativeBusy(bool busy);
+    // The plain sentence core gives when the building is over the view's memory budget, empty otherwise.
+    QString nativeWarning() const;
+    // Called by the QML scene when its camera moves, in scene metres.
+    Q_INVOKABLE void reportCamera(const QVector3D& position);
     // Loads this FBX file. The bounds are the box of the model in scene metres (X right, Y up, Z toward the
     // front of the plan), worked out by the caller because the loader reports them wrongly.
     void setModel(const QUrl& file, const QVector3D& boundsMin, const QVector3D& boundsMax);
@@ -150,12 +176,32 @@ public:
     // A point of the build's world (X plan x, Y minus plan y, Z up) as a scene point.
     static QVector3D fromBuildWorld(double x, double y, double z);
 
-    // Shows only the nodes of the loaded FBX files with these object names, with their children. Every other
-    // node is hidden. An empty list shows everything. When no loaded node has any of the names the scene hides
-    // nothing and showOnlyMatched is 0.
+    // Where the orbit camera is: the angles in degrees, the distance to the target in metres and the target in scene
+    // metres. moved is true once the user moved it and flown once it flew.
+    struct Orbit {
+        double yaw = 45.0;
+        double pitch = 25.0;
+        double distance = 10.0;
+        QVector3D target;
+        bool moved = false;
+        bool flown = false;
+    };
+    const Orbit& orbit() const { return orbit_; }
+    // Puts the camera where another view has it, so two views move as one. It does not send orbitChanged.
+    void followOrbit(const Orbit& orbit);
+    // Called by the QML scene each time its orbit camera moves.
+    Q_INVOKABLE void reportOrbit(double yaw, double pitch, double distance, const QVector3D& target, bool moved, bool flown);
+
+    // Draws only the edges of the triangles.
+    void setWireframe(bool on);
+    bool wireframe() const { return wireframe_; }
+
+    // Shows only the objects of the building with these names, or the nodes of loaded FBX files with their children.
+    // Every other one is hidden. An empty list shows everything. When nothing has any of the names nothing is hidden
+    // and showOnlyMatched is 0.
     void setShowOnly(const QStringList& names);
     QStringList showOnly() const { return showOnly_; }
-    // How many nodes carried one of the names after the last load: -1 before a load or with no names.
+    // How many objects carried one of the names after the last load: -1 before a load or with no names.
     int showOnlyMatched() const { return showOnlyMatched_; }
     // Called by the QML scene after it applied the names.
     Q_INVOKABLE void reportShowOnly(int matched);
@@ -189,7 +235,16 @@ signals:
     void materialsChanged();
     void lightingChanged();
     void cameraChanged();
+    // The user or a fit moved the orbit camera of this view.
+    void orbitChanged();
+    // Tells the scene to take this orbit.
+    void orbitGiven(double yaw, double pitch, double distance, const QVector3D& target, bool moved, bool flown);
+    void wireframeChanged();
     void showOnlyChanged();
+    void nativeChanged();
+    void nativeCloseChanged();
+    void nativeLightsChanged();
+    void nativeWarningChanged();
     // The scene counted the nodes that matched the showOnly names.
     void showOnlyApplied(int matched);
 
@@ -197,6 +252,8 @@ private:
     void startFrameCount();
     void startLoad();
     void continueHold();
+    // True when no part, camera move or map still waits to be shown.
+    bool settled() const;
 
     // The renderer keeps a mesh or texture by its file path until a frame is drawn without it, so a file loaded
     // again at the same path waits for a few frames without any model, or the old building shows again.
@@ -239,8 +296,14 @@ private:
     QVector3D cameraPosition_;
     QVector3D cameraTarget_;
     double cameraFov_ = 40.0;
+    Orbit orbit_;
+    bool following_ = false;
+    bool wireframe_ = false;
     QStringList showOnly_;
     int showOnlyMatched_ = -1;
+    NativeViewModel* native_ = nullptr;
+    bool nativeShown_ = false;
+    bool nativeBusy_ = false;
 };
 
 }

@@ -1,5 +1,7 @@
 #include "MainWindow.h"
 
+#include <plynth/core/native/NativeBuild.h>
+
 #include "StatusBar.h"
 #include "TopBar.h"
 #include "dialogs/Prompts.h"
@@ -8,10 +10,12 @@
 #include "building/ExportController.h"
 #include "building/OutsideJobWatch.h"
 #include "catalog/LibraryHost.h"
+#include "document/FileStamp.h"
 #include "panels/ExportPanel.h"
 
 #include <plynth/core/Build.h>
 #include <plynth/core/Export.h>
+#include <plynth/core/ExportFormat.h>
 #include <plynth/core/ExportGroups.h>
 #include <plynth/core/ExportReady.h>
 #include <plynth/core/Exporter.h>
@@ -36,18 +40,6 @@ namespace {
 QString fromCore(const std::string& text)
 {
     return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
-}
-
-// A text that changes whenever the file changes: its size and write time, or "none" when it is not there.
-QString fileStamp(const std::filesystem::path& file)
-{
-    std::error_code error;
-    const auto size = std::filesystem::file_size(file, error);
-    if (error)
-        return QStringLiteral("none");
-    const auto written = std::filesystem::last_write_time(file, error);
-    return QString::number(size) + QLatin1Char('@') +
-           QString::number(static_cast<qint64>(written.time_since_epoch().count()));
 }
 
 }
@@ -98,12 +90,7 @@ QString MainWindow::exportNotice(bool* offerBuild) const
         if (!options.status.ok())
             return fromCore(options.status.message);
     }
-    // The answer of the setup check kept for the window, so a refresh of this page does not look for Blender again.
-    if (!setupReport_)
-        buildBlocked(nullptr);
     plynth::ExportNeeds needs;
-    if (setupReport_)
-        needs.setup = &*setupReport_;
     const std::vector<plynth::ExportBlocker> blockers = plynth::exportBlockers(doc_.folder(), host_->settings(), needs);
     if (blockers.empty())
         return QString();
@@ -132,10 +119,15 @@ void MainWindow::startExport(bool write, bool force)
     request.settings.force = force;
     request.settings.shaping.packOrm = exportPanel_->packOrm();
     request.settings.shaping.removeHiddenFaces = !exportPanel_->keepHiddenFaces();
+    // Users see GLB only: a project that saved FBX (the default of its options) exports GLB.
+    const plynth::ExportOptionsRead saved = plynth::readExportOptions(doc_.folder());
+    if (!saved.status.ok() || saved.options.plain.format == plynth::kFbxFormatId)
+        request.format = std::string(plynth::kGlbFormatId);
     if (host_->hasLibrary())
         request.library = host_->paths();
     buildProgressText_ = tr("Starting");
     buildProgressPercent_ = 0;
+    exportedProject_ = doc_.folder();
     exporter_->start(std::move(request), host_->settings());
     updateBuildUi();
 }
@@ -159,6 +151,17 @@ void MainWindow::exportAnyway()
 // Takes the finished export: keeps its report and shows the Export page, or its own window when the user chose it.
 void MainWindow::exportFinished(const plynth::ExportReport& report)
 {
+    // Another project was opened meanwhile. The result is in the folder of the one that was exported and is not this one's.
+    if (exportedProject_ != doc_.folder()) {
+        const QString name = QString::fromStdWString(exportedProject_.filename().wstring());
+        statusBar_->showMessage(report.status.ok()
+                                    ? tr("The export of %1 ended.").arg(name)
+                                    : tr("The export of %1 did not finish. %2").arg(name, fromCore(report.status.message)),
+                                !report.status.ok());
+        updateBuildUi();
+        outsideJob_->recheck();
+        return;
+    }
     if (report.status.code == plynth::ErrorCode::Cancelled) {
         statusBar_->showMessage(tr("The export was cancelled. The last export stays as it was."), false);
     } else if (report.status.ok() || report.status.code == plynth::ErrorCode::QualityFailed) {
@@ -188,7 +191,11 @@ void MainWindow::loadExportReport()
 {
     exportReport_.reset();
     exportError_.clear();
-    if (doc_.hasFolder()) {
+    if (prefetchedExport_.has_value()) {
+        if (prefetchedExport_->status.ok())
+            exportReport_ = prefetchedExport_->report;
+        prefetchedExport_.reset();
+    } else if (doc_.hasFolder()) {
         const plynth::ExportReportRead read = plynth::readExportReport(doc_.folder());
         if (read.status.ok())
             exportReport_ = read.report;
@@ -196,7 +203,9 @@ void MainWindow::loadExportReport()
     updateExportUi();
 }
 
-// Fills the Export page and the Export items of the Build menu from the last export and the state of the work.
+// Fills the Export page and the Export items of the Build menu from the last export and the state of the work. While
+// the page is hidden only the menu is kept up to date: the groups, the last build and the cards are read and built when
+// the page shows, because they take long on a large project and every edit of the plan comes through here.
 void MainWindow::updateExportUi()
 {
     if (exportPanel_ == nullptr || exportAction_ == nullptr)
@@ -217,10 +226,15 @@ void MainWindow::updateExportUi()
     exportFolderAction_->setEnabled(state.folderExists);
     sheetsPdfAction_->setEnabled(doc_.hasFolder());
     sheetsSvgAction_->setEnabled(doc_.hasFolder());
+    connectExportPanel();
+    if (!screenshotMode_ && !exportPanel_->isVisible()) {
+        exportPanel_->waitForShow(doc_.hasFolder() ? doc_.folder() : std::filesystem::path(), running);
+        return;
+    }
     state.grouped = doc_.project().settings.exportMode == plynth::ExportMode::Grouped;
     state.exportMode = doc_.project().settings.exportMode;
     state.built = doc_.hasFolder() &&
-                  std::filesystem::exists(plynth::buildFolder(doc_.folder()) / "building.blend", ignored);
+                  std::filesystem::exists(plynth::buildFolder(doc_.folder()) / std::string(plynth::kBuildGlbFileName), ignored);
     state.reportOutOfDate = exportReport_ && exportReport_->status.ok() && doc_.hasFolder() &&
                             plynth::exportReportOutOfDate(*exportReport_, doc_.folder());
     state.project = &doc_.project();
@@ -245,6 +259,12 @@ void MainWindow::updateExportUi()
         state.projectFolder = doc_.folder();
         state.review = &exportReviewNow();
     }
+    exportPanel_->setReport(exportReport_ ? &*exportReport_ : nullptr, state);
+}
+
+// Listens to the Export page and gives its Unreal Engine section the project, each once however often it is called.
+void MainWindow::connectExportPanel()
+{
     connect(exportPanel_, &ExportPanel::refreshRequested, this, &MainWindow::updateExportUi, Qt::UniqueConnection);
     connect(exportPanel_, &ExportPanel::packRequested, this, &MainWindow::packProjectDialog, Qt::UniqueConnection);
     connect(exportPanel_, &ExportPanel::cancelRequested, this, &MainWindow::cancelWork, Qt::UniqueConnection);
@@ -264,7 +284,6 @@ void MainWindow::updateExportUi()
         context.settings = host_->settings();
         return context;
     });
-    exportPanel_->setReport(exportReport_ ? &*exportReport_ : nullptr, state);
 }
 
 // Opens the export folder of the project in Explorer.

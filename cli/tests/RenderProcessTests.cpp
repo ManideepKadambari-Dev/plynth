@@ -41,56 +41,7 @@ std::filesystem::path renderProgram() {
     return plynth::pathFromUtf8(text);
 }
 
-// Writes a box from low to high, in centimetres with Y up, as an ASCII FBX file.
-void writeBoxFbx(const std::filesystem::path& file, double x0, double y0, double z0, double x1, double y1, double z1) {
-    const double v[8][3] = {{x0, y0, z0}, {x1, y0, z0}, {x1, y1, z0}, {x0, y1, z0},
-                            {x0, y0, z1}, {x1, y0, z1}, {x1, y1, z1}, {x0, y1, z1}};
-    const int faces[6][4] = {{4, 5, 6, 7}, {1, 0, 3, 2}, {5, 1, 2, 6}, {0, 4, 7, 3}, {7, 6, 2, 3}, {0, 1, 5, 4}};
-    std::ostringstream vertices;
-    for (int i = 0; i < 8; ++i) {
-        for (int k = 0; k < 3; ++k) {
-            vertices << (i == 0 && k == 0 ? "" : ",") << v[i][k];
-        }
-    }
-    std::ostringstream indices;
-    for (int f = 0; f < 6; ++f) {
-        for (int k = 0; k < 4; ++k) {
-            const int index = k == 3 ? -faces[f][k] - 1 : faces[f][k];
-            indices << (f == 0 && k == 0 ? "" : ",") << index;
-        }
-    }
-    std::ofstream out(file, std::ios::binary);
-    out << "; FBX 7.4.0 project file\n"
-           "FBXHeaderExtension:  {\n\tFBXHeaderVersion: 1003\n\tFBXVersion: 7400\n}\n"
-           "GlobalSettings:  {\n\tVersion: 1000\n\tProperties70:  {\n"
-           "\t\tP: \"UpAxis\", \"int\", \"Integer\", \"\",1\n"
-           "\t\tP: \"UpAxisSign\", \"int\", \"Integer\", \"\",1\n"
-           "\t\tP: \"FrontAxis\", \"int\", \"Integer\", \"\",2\n"
-           "\t\tP: \"FrontAxisSign\", \"int\", \"Integer\", \"\",1\n"
-           "\t\tP: \"CoordAxis\", \"int\", \"Integer\", \"\",0\n"
-           "\t\tP: \"CoordAxisSign\", \"int\", \"Integer\", \"\",1\n"
-           "\t\tP: \"UnitScaleFactor\", \"double\", \"Number\", \"\",1\n"
-           "\t}\n}\n"
-           "Objects:  {\n"
-           "\tGeometry: 1000, \"Geometry::Box\", \"Mesh\" {\n"
-           "\t\tVertices: *24 {\n\t\t\ta: "
-        << vertices.str()
-        << "\n\t\t}\n"
-           "\t\tPolygonVertexIndex: *24 {\n\t\t\ta: "
-        << indices.str()
-        << "\n\t\t}\n"
-           "\t\tGeometryVersion: 124\n"
-           "\t}\n"
-           "\tModel: 2000, \"Model::Box\", \"Mesh\" {\n\t\tVersion: 232\n\t\tProperties70:  {\n\t\t}\n"
-           "\t\tShading: T\n\t\tCulling: \"CullingOff\"\n\t}\n"
-           "\tMaterial: 3000, \"Material::Grey\", \"\" {\n\t\tVersion: 102\n\t\tShadingModel: \"phong\"\n"
-           "\t\tMultiLayer: 0\n\t\tProperties70:  {\n"
-           "\t\t\tP: \"DiffuseColor\", \"Color\", \"\", \"A\",0.8,0.8,0.8\n\t\t}\n\t}\n"
-           "}\n"
-           "Connections:  {\n\tC: \"OO\",1000,2000\n\tC: \"OO\",2000,0\n\tC: \"OO\",3000,2000\n}\n";
-}
-
-// A saved project with a 4 m square room on two floors and a build of it whose model is one box.
+// A saved project with a 4 m square room on two floors and a native build of it.
 std::filesystem::path makeBuiltProject(const std::filesystem::path& parent) {
     const std::filesystem::path folder = parent / std::filesystem::path(u8"Haus ä b");
     plynth::Project project = plynth::makeNewProject();
@@ -122,12 +73,11 @@ std::filesystem::path makeBuiltProject(const std::filesystem::path& parent) {
     project.plan.floors.push_back(upper);
     REQUIRE(plynth::saveProject(project, folder, {}).ok());
 
-    std::filesystem::create_directories(folder / "build");
-    plynth::Json built = plynth::Json::object();
-    built["plan_fingerprint"] = plynth::planFingerprint(project);
-    built["plan"] = plynth::planToJson(project.plan);
-    std::ofstream(folder / "build" / "built-plan.json", std::ios::binary) << built.dump(2);
-    writeBoxFbx(folder / "build" / "building.fbx", -10, 0, -10, 410, 540, 410);
+    plynth::BuildRequest request;
+    request.projectFolder = folder;
+    request.project = project;
+    const plynth::BuildReport built = plynth::runBuild(request);
+    REQUIRE(built.status.ok());
     return folder;
 }
 

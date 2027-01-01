@@ -62,7 +62,7 @@ std::filesystem::path linkFolder(const std::filesystem::path& projectFolder, std
 
 // One running editor a link can deliver into.
 struct EngineEditor {
-    std::string id;          // the link's own handle for it, for example the remote execution node id
+    std::string id;          // the link's own handle for it, for example the editor's process id
     EngineTarget target;     // its project and engine version
     std::string user;        // who runs it, for the picker; empty when unknown
     std::string machine;
@@ -146,8 +146,6 @@ struct EngineDelivery {
     EngineChanges changes;                     // issue 241: what changed since the last good send; everything when unsure
     // Issue 168: what the link needs to export the library items the building uses, from the request.
     std::optional<LibraryPaths> library;
-    BlenderInstall blender;
-    BlenderRunOptions run{true, kBuildTimeout, {}};
     bool reuse = true;
 };
 
@@ -290,6 +288,9 @@ public:
     virtual ExportShaping shaping() const { return {}; }
     // Looks for running editors, waiting at most wait. Blocks.
     virtual EngineEditorSearch findEditors(std::chrono::milliseconds wait, std::stop_token stop) const = 0;
+    // Checks before a native send or sync exports anything that the chosen editor can take it, for example that its
+    // project has the link's plugin loaded. The default accepts every editor.
+    virtual Status checkEditor(const EngineEditor&, std::stop_token) const { return {}; }
     // Hands the prepared files to the editor and fills assets, actors, contentPath and logFile of the report.
     // EngineFailed with the editor's message when the editor refused or failed. Blocks.
     virtual Status deliver(const EngineDelivery& delivery, EngineLinkReport& report,
@@ -317,11 +318,9 @@ inline constexpr std::chrono::milliseconds kSyncEditorWait{1500};
 inline constexpr std::chrono::milliseconds kSendEditorWait{3000};
 
 struct EngineLinkRequest {
-    std::filesystem::path projectFolder; // must hold build/building.blend
+    std::filesystem::path projectFolder; // must hold build/building.glb
     Project project;                     // as in memory, saved or not
     std::string link;                    // the link id
-    BlenderInstall blender;              // for the prepare step
-    BlenderRunOptions run{true, kBuildTimeout, {}};
     std::optional<LibraryPaths> library; // for the kit, as ExportRequest::library
     ExportSettings settings;             // force and write; profile is replaced by the link's
     // The editor to deliver into, by EngineEditor::id. Empty: the stored target's editor when it is open, else

@@ -344,6 +344,59 @@ class ShaderLayoutTests(MaterialTest):
         self.assertTrue(result["ok"], result["error"])
         np.testing.assert_allclose(self.mean(result, "base_color"), [188, 0, 188], atol=3)
 
+    # Crystal made of a red, a green and a blue glass added together is clear, not the colour of the first one.
+    def test_added_glass_colours_add_up(self):
+        material, principled = bh.new_material("Crystal")
+        tree = material.node_tree
+        tree.nodes.remove(principled)
+        glasses = []
+        for colour in ((1.0, 0.0, 0.0, 1.0), (0.0, 1.0, 0.0, 1.0), (0.0, 0.0, 1.0, 1.0)):
+            glass = tree.nodes.new("ShaderNodeBsdfGlass")
+            glass.inputs["Color"].default_value = colour
+            glasses.append(glass)
+        two, three = tree.nodes.new("ShaderNodeAddShader"), tree.nodes.new("ShaderNodeAddShader")
+        tree.links.new(glasses[0].outputs[0], two.inputs[0])
+        tree.links.new(glasses[1].outputs[0], two.inputs[1])
+        tree.links.new(two.outputs[0], three.inputs[0])
+        tree.links.new(glasses[2].outputs[0], three.inputs[1])
+        output = next(n for n in tree.nodes if n.bl_idname == "ShaderNodeOutputMaterial")
+        tree.links.new(three.outputs[0], output.inputs["Surface"])
+        result = self.clean_material(material)
+        self.assertTrue(result["ok"], result["error"])
+        np.testing.assert_allclose(self.mean(result, "base_color"), [255, 255, 255], atol=2)
+        self.assertIn("transmission", result["output"]["maps"])
+
+    # Makes a half and half mix of two Principled BSDFs with the given emission colours and strengths, and cleans it.
+    def clean_glow_mix(self, first_glow, second_glow):
+        material, first = bh.new_material("Mixed glow")
+        tree = material.node_tree
+        second = tree.nodes.new("ShaderNodeBsdfPrincipled")
+        for shader, (colour, strength) in ((first, first_glow), (second, second_glow)):
+            shader.inputs["Emission Color"].default_value = (*colour, 1.0)
+            shader.inputs["Emission Strength"].default_value = strength
+        second.inputs["Base Color"].default_value = (0.0, 0.0, 1.0, 1.0)
+        mix = tree.nodes.new("ShaderNodeMixShader")
+        mix.inputs[0].default_value = 0.5
+        tree.links.new(first.outputs["BSDF"], mix.inputs[1])
+        tree.links.new(second.outputs["BSDF"], mix.inputs[2])
+        output = next(n for n in tree.nodes if n.bl_idname == "ShaderNodeOutputMaterial")
+        tree.links.new(mix.outputs[0], output.inputs["Surface"])
+        result = self.clean_material(material)
+        self.assertTrue(result["ok"], result["error"])
+        return result
+
+    # Files from before Blender 4 store no glow as black at strength 1, newer ones as white at strength 0. A mix of
+    # both has no glow either.
+    def test_mix_without_glow_stays_dark(self):
+        result = self.clean_glow_mix(((0.0, 0.0, 0.0), 1.0), ((1.0, 1.0, 1.0), 0.0))
+        self.assertNotIn("emission", result["output"]["maps"])
+
+    # When one shader of a mix gives light, its strength stays and its colour is halved by a half mix.
+    def test_mix_with_one_glow(self):
+        result = self.clean_glow_mix(((1.0, 0.0, 0.0), 2.0), ((1.0, 1.0, 1.0), 0.0))
+        self.assertIn("emission", result["output"]["maps"])
+        np.testing.assert_allclose(self.mean(result, "emission"), [188, 0, 0], atol=3)
+
     # A diffuse shader alone is read as a rough Principled BSDF of its colour.
     def test_diffuse_shader(self):
         material, principled = bh.new_material("Matte")

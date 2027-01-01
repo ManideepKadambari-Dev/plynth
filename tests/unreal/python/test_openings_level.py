@@ -14,7 +14,7 @@ import fake_unreal  # noqa: E402
 fake_unreal.install()
 
 import fake_engine_pieces  # noqa: E402
-from plynth_unreal import importing, jobfile  # noqa: E402
+from plynth_unreal import jobfile  # noqa: E402
 from plynth_unreal.checks import lighting, openings as openings_check  # noqa: E402
 from plynth_unreal.context import Context  # noqa: E402
 from plynth_unreal.errors import LinkError  # noqa: E402
@@ -44,7 +44,7 @@ def make_job(source, starter=None, data_files=("Square_openings.json",)):
 
 # Returns the openings file of a door and a window.
 def make_sidecar():
-    return {"format": "plynth-openings", "version": 2, "unit": "m", "file": "Square_Openings.fbx", "pieces": [
+    return {"format": "plynth-openings", "version": 2, "unit": "m", "file": "Square_Openings.fbx", "bundle": True, "pieces": [
         {"mesh": "SM_f1_o1_Leaf", "opening": "o1", "kind": "door", "part": "leaf", "hinge": [1.0, 2.0, 0.0],
          "axis": [0.0, 0.0, 1.0], "open_angle": -90.0, "size": [0.9, 0.04, 2.1], "triangles": 40},
         {"mesh": "SM_f1_o2_Sash", "opening": "o2", "kind": "window", "part": "sash", "hinge": [3.0, 0.5, 0.9],
@@ -52,34 +52,27 @@ def make_sidecar():
 
 
 class Fixture(unittest.TestCase):
-    # Opens a fake editor, writes the openings file and its FBX into a source folder and makes a context.
+    # Opens a fake editor, writes the openings file into a source folder and makes a context.
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
         self.source = self.folder.name.replace("\\", "/")
         self.sidecar = make_sidecar()
         self.write_sidecar()
-        with open(self.source + "/Square_Openings.fbx", "wb") as handle:
-            handle.write(b"UCX_ fake")
         engine = fake_engine_pieces.installed()
         self.world = engine.__enter__()
         self.addCleanup(engine.__exit__, None, None, None)
-        self.imports = []
-        self.original_import = importing.import_fbx
-        importing.import_fbx = self.fake_import
-        self.addCleanup(setattr, importing, "import_fbx", self.original_import)
 
     # Writes the openings file.
     def write_sidecar(self):
         with open(self.source + "/Square_openings.json", "w", encoding="utf-8") as handle:
             json.dump(self.sidecar, handle)
 
-    # Takes the place of the FBX import: makes a mesh asset for each expected name.
-    def fake_import(self, filename, folder, name, expected):
-        self.imports.append((filename, folder, list(expected)))
-        for item in expected:
-            self.world.assets[folder + "/" + item] = fake_engine_pieces.StaticMesh(item)
-        return "fake"
+    # Puts the meshes the plugin would have built into the Meshes folder.
+    def build_meshes(self):
+        names = openings.mesh_names(self.sidecar["pieces"])
+        for name in names:
+            self.world.assets[CONTENT + "/Meshes/" + name] = fake_engine_pieces.StaticMesh(name)
 
     # Makes a context for a job.
     def context(self, **kwargs):
@@ -88,6 +81,7 @@ class Fixture(unittest.TestCase):
     # Runs the step that brings the pieces in and returns the context.
     def deliver(self, **kwargs):
         ctx = self.context(**kwargs)
+        self.build_meshes()
         openings.import_pieces(ctx)
         return ctx
 
@@ -133,7 +127,6 @@ class OpeningsFileTests(Fixture):
         self.sidecar["pieces"][1]["glass_only"] = True
         self.write_sidecar()
         ctx = self.deliver()
-        self.assertEqual(self.imports[0][2], ["SM_f1_o1_Leaf", "SM_f1_o2_Sash"])
         self.assertEqual(ctx.still_meshes, {})
 
     # A file with the wrong format, a bad hinge or a bad mesh name is refused with bad_job.
@@ -174,57 +167,37 @@ class OpeningsFileTests(Fixture):
         self.assertFalse(openings.sidecar_name(ctx))
 
 
-class ImportTests(Fixture):
-    # The pieces are imported once into Openings/ and an unchanged file is not imported again.
-    def test_import_then_unchanged(self):
+class BundlePiecesTests(Fixture):
+    # The file says the plugin built the pieces: they sit in Meshes.
+    def test_bundle_pieces_are_taken_from_meshes(self):
         ctx = self.deliver()
-        self.assertEqual(len(self.imports), 1)
-        self.assertEqual(self.imports[0][1], CONTENT + "/Openings")
         self.assertEqual([p["path"] for p in ctx.pieces],
-                         [CONTENT + "/Openings/SM_f1_o1_Leaf", CONTENT + "/Openings/SM_f1_o2_Sash"])
-        for piece in ctx.pieces:
-            self.assertEqual(ctx.result.asset_action(piece["path"]), "created")
-        again = self.deliver()
-        self.assertEqual(len(self.imports), 1)
-        self.assertEqual(again.result.asset_action(again.pieces[0]["path"]), "unchanged")
-        self.assertIn(again.pieces[0]["path"], again.all_mesh_paths())
+                         [CONTENT + "/Meshes/SM_f1_o1_Leaf", CONTENT + "/Meshes/SM_f1_o2_Sash"])
+        self.assertEqual(ctx.still_meshes, {})
 
-    # A sash of glass alone has no still copy to import, and its leaf maps to no still mesh.
+    # A piece the plugin did not build stops the send with import_failed.
+    def test_a_missing_bundle_piece_is_refused(self):
+        with self.assertRaises(LinkError) as caught:
+            openings.import_pieces(self.context())
+        self.assertEqual(caught.exception.code, "import_failed")
+
+    # A file that does not name bundle meshes is refused: Plynth no longer sends FBX files.
+    def test_a_file_without_bundle_meshes_is_refused(self):
+        del self.sidecar["bundle"]
+        self.write_sidecar()
+        with self.assertRaises(LinkError) as caught:
+            openings.import_pieces(self.context())
+        self.assertEqual(caught.exception.code, "import_failed")
+
+
+class ImportTests(Fixture):
+    # A sash of glass alone has no still copy, and its leaf maps to no still mesh.
     def test_glass_only_sash(self):
         self.sidecar["pieces"][1]["glass_only"] = True
         self.write_sidecar()
         ctx = self.deliver()
-        self.assertEqual(self.imports[0][2], ["SM_f1_o1_Leaf", "SM_f1_o2_Sash"])
-        self.assertEqual(ctx.still_meshes, {CONTENT + "/Openings/SM_f1_o2_Sash": None})
+        self.assertEqual(ctx.still_meshes, {CONTENT + "/Meshes/SM_f1_o2_Sash": None})
         self.assertEqual([p["still_path"] for p in ctx.pieces], [None, None])
-
-    # A changed FBX is imported again and reported as updated.
-    def test_changed_file(self):
-        self.deliver()
-        with open(self.source + "/Square_Openings.fbx", "wb") as handle:
-            handle.write(b"UCX_ other")
-        again = self.deliver()
-        self.assertEqual(len(self.imports), 2)
-        self.assertEqual(again.result.asset_action(again.pieces[0]["path"]), "updated")
-
-    # A send of the props alone leaves the doors and windows that are there as they are, even when their file changed
-    # (issue 285).
-    def test_props_send_leaves_the_pieces(self):
-        self.deliver()
-        with open(self.source + "/Square_Openings.fbx", "wb") as handle:
-            handle.write(b"UCX_ other")
-        ctx = self.context()
-        ctx.job["send"] = {"shell": False, "openings": False, "props": True}
-        openings.import_pieces(ctx)
-        self.assertEqual(len(self.imports), 1)
-        self.assertEqual(ctx.result.asset_action(ctx.pieces[0]["path"]), "unchanged")
-
-    # A missing FBX is an import failure.
-    def test_missing_fbx(self):
-        os.remove(self.source + "/Square_Openings.fbx")
-        with self.assertRaises(LinkError) as caught:
-            openings.import_pieces(self.context())
-        self.assertEqual(caught.exception.code, "import_failed")
 
 
 class PieceTests(Fixture):
@@ -339,6 +312,64 @@ class StarterLevelTests(Fixture):
         self.assertEqual(self.world.level, "/Game/Untitled")
         self.assertTrue(any("not saved" in w for w in self.world.warnings))
         self.assertEqual(lighting.run(ctx)[0], "warning")
+
+    # The building in the open level is closed before the send loads anything, and the new level opens as before.
+    def test_open_level_is_left_first(self):
+        ctx = self.context(starter=True)
+        starter_level.leave(ctx)
+        self.assertEqual(self.world.level, "/Temp/Untitled_1")
+        self.world.dirty_maps = ["/Temp/Untitled_1"]
+        starter_level.run(ctx)
+        starter_level.put_back(ctx)
+        self.assertEqual(self.world.level, starter_level.level_path(ctx))
+
+    # The level a send made is saved with the building in it, so the next send can close it. One that was there is not.
+    def test_only_a_made_level_is_saved(self):
+        ctx = self.context(starter=True)
+        starter_level.run(ctx)
+        starter_level.save_made(ctx)
+        self.assertEqual(self.world.levels_saved, [starter_level.level_path(ctx)] * 2)
+        again = self.context(starter=True)
+        starter_level.run(again)
+        starter_level.save_made(again)
+        self.assertEqual(len(self.world.levels_saved), 2)
+
+    # The building's own level is saved after another send when it was open with nothing unsaved, and never otherwise.
+    def test_own_level_is_saved_after_another_send_only_when_it_was_clean(self):
+        first = self.context(starter=True)
+        starter_level.run(first)
+        own = starter_level.level_path(first)
+        self.world.levels_saved.clear()
+        for dirty, opened, saved in (([], own, [own]), (["/Temp/Untitled_1"], own, [own]), ([own], own, []),
+                                     (["/Game/Mine"], own, []), ([], "/Game/Mine", [])):
+            self.world.levels_saved.clear()
+            self.world.level = opened
+            self.world.dirty_maps = dirty
+            again = self.context(starter=True)
+            starter_level.leave(again)
+            self.assertEqual(self.world.level, opened)
+            starter_level.run(again)
+            starter_level.save_made(again)
+            self.assertEqual(self.world.levels_saved, saved, (dirty, opened))
+
+    # A send that stops before the new level is made opens the level it left again.
+    def test_left_level_comes_back(self):
+        ctx = self.context(starter=True)
+        starter_level.leave(ctx)
+        starter_level.put_back(ctx)
+        self.assertEqual(self.world.level, "/Game/Untitled")
+
+    # A level with unsaved changes stays open, and so does one that will not be left later: the building has its level.
+    def test_open_level_is_kept(self):
+        ctx = self.context(starter=True)
+        self.world.dirty_maps = ["/Game/Mine"]
+        starter_level.leave(ctx)
+        self.assertEqual(self.world.level, "/Game/Untitled")
+        self.world.dirty_maps = []
+        starter_level.run(ctx)
+        self.world.level = "/Game/Mine"
+        starter_level.leave(ctx)
+        self.assertEqual(self.world.level, "/Game/Mine")
 
     # An engine that cannot make the level leaves the job going, with a warning.
     def test_cannot_make(self):

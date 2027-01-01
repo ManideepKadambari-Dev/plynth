@@ -1,5 +1,4 @@
 #include "CatalogSupport.h"
-#include "FakeBlender.h"
 #include "SquareFixtures.h"
 #include "TestSupport.h"
 
@@ -12,7 +11,7 @@
 #include <plynth/core/ProjectFiles.h>
 #include <plynth/core/ProjectJson.h>
 #include <plynth/core/Settings.h>
-#include <plynth/core/SetupCheck.h>
+#include <plynth/core/Process.h>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -34,9 +33,9 @@ void writeAt(const fs::path& file, int seconds)
     fs::last_write_time(file, fs::file_time_type::clock::now() + std::chrono::seconds(seconds));
 }
 
-// A project folder with build/ and export/, and settings that pass the quick setup check.
+// A project folder with build/ and export/, and a library that passes the library check.
 struct ReadyFixture {
-    explicit ReadyFixture(const std::string& tag) : tmp(tag), noVariable("PLYNTH_BLENDER", "")
+    explicit ReadyFixture(const std::string& tag) : tmp(tag)
     {
         project = tmp.path() / "Project";
         fs::create_directories(project / "build");
@@ -45,10 +44,9 @@ struct ReadyFixture {
         settings.projects = tmp.path() / "Projects";
         plynth::test::requireOk(initLibrary(*settings.library));
         fs::create_directories(*settings.projects);
-        settings.blender = plynth::test::makeFakeBlender(tmp.path() / "Blender 5.2", "5.2.0");
     }
 
-    fs::path blendFile() const { return project / "build" / "building.blend"; }
+    fs::path glbFile() const { return project / "build" / "building.glb"; }
     fs::path buildFile() const { return project / "build" / "build.json"; }
     fs::path reportFile() const { return project / "export" / "export_report.json"; }
 
@@ -59,9 +57,8 @@ struct ReadyFixture {
         build.jobId = "build-00000001";
         build.startedAt = sessionNow();
         build.planFingerprint = fingerprint;
-        build.blenderVersion = "5.2.0";
         if (failed) {
-            build.status = fail(ErrorCode::BlenderFailed, "The build failed.");
+            build.status = fail(ErrorCode::CannotWrite, "The build failed.");
             build.errorCode = "save_failed";
         }
         std::ofstream(buildFile(), std::ios::binary) << buildReportToJson(build).dump(2);
@@ -95,7 +92,6 @@ struct ReadyFixture {
     }
 
     plynth::test::TempDir tmp;
-    plynth::test::ScopedEnv noVariable;
     fs::path project;
     MachineSettings settings;
 };
@@ -110,45 +106,59 @@ std::vector<std::string> codes(const std::vector<ExportBlocker>& blockers)
 
 }
 
-TEST_CASE("an export report from the last build is up to date", "[core][exportready]")
+TEST_CASE("a native build is enough to export, and a missing build is the only blocker", "[core][export][ready]") {
+    plynth::test::TempDir tmp("ready-native");
+    const fs::path folder = tmp.path() / "Project";
+    fs::create_directories(folder / "build");
+    const MachineSettings settings;
+
+    const std::vector<ExportBlocker> none = exportBlockers(folder, settings);
+    REQUIRE(none.size() == 1);
+    CHECK(none.front().code == "no_build");
+
+    plynth::test::writeBytes(folder / "build" / "building.glb", "glb");
+    CHECK(exportBlockers(folder, settings).empty());
+}
+
+TEST_CASE("an export report from the last build is up to date", "[core][export][ready]")
 {
     ReadyFixture f("ready-current");
-    writeAt(f.blendFile(), -60);
+    writeAt(f.glbFile(), -60);
     f.writeBuild("aaa");
     REQUIRE_FALSE(exportReportOutOfDate(f.exportedFrom("aaa"), f.project));
 }
 
-TEST_CASE("an export report from another build fingerprint is out of date", "[core][exportready]")
+TEST_CASE("an export report from another build fingerprint is out of date", "[core][export][ready]")
 {
     ReadyFixture f("ready-fingerprint");
-    writeAt(f.blendFile(), -60);
+    writeAt(f.glbFile(), -60);
     f.writeBuild("bbb");
     REQUIRE(exportReportOutOfDate(f.exportedFrom("aaa"), f.project));
     // A report written when there was no build at all is older than any build since.
     REQUIRE(exportReportOutOfDate(f.exportedFrom(""), f.project));
 }
 
-TEST_CASE("an export report older than building.blend is out of date with the same fingerprint", "[core][exportready]")
+TEST_CASE("an export report older than building.glb is out of date with the same fingerprint", "[core][export][ready]")
 {
     ReadyFixture f("ready-time");
     f.writeBuild("aaa");
     const ExportReport report = f.exportedFrom("aaa", -120);
-    writeAt(f.blendFile(), -10);
+    writeAt(f.glbFile(), -10);
     REQUIRE(exportReportOutOfDate(report, f.project));
 
-    SECTION("without building.blend only the fingerprint counts") {
-        fs::remove(f.blendFile());
+    SECTION("without building.glb only the fingerprint counts") {
+        fs::remove(f.glbFile());
         REQUIRE_FALSE(exportReportOutOfDate(report, f.project));
     }
 }
 
-TEST_CASE("a failed build does not make an export out of date", "[core][exportready]")
+TEST_CASE("a failed build does not make an export out of date", "[core][export][ready]")
 {
     ReadyFixture f("ready-failed");
-    writeAt(f.blendFile(), -600);
+    writeAt(f.glbFile(), -600);
     f.writeBuiltPlan("aaa");
     const ExportReport report = f.exportedFrom("aaa", -300);
-    // The failed build of a changed plan rewrites build.json but leaves building.blend and built-plan.json.
+    // The failed build of a changed plan rewrites build.json but leaves building.glb and built-plan.json.
     f.writeBuild("ccc", true);
     REQUIRE_FALSE(exportReportOutOfDate(report, f.project));
 
@@ -162,10 +172,10 @@ TEST_CASE("a failed build does not make an export out of date", "[core][exportre
     }
 }
 
-TEST_CASE("an export report is never out of date when a file is missing or unreadable", "[core][exportready]")
+TEST_CASE("an export report is never out of date when a file is missing or unreadable", "[core][export][ready]")
 {
     ReadyFixture f("ready-missing");
-    writeAt(f.blendFile(), 0);
+    writeAt(f.glbFile(), 0);
     ExportReport report;
     report.buildFingerprint = "aaa";
 
@@ -187,17 +197,17 @@ TEST_CASE("an export report is never out of date when a file is missing or unrea
     }
 }
 
-TEST_CASE("an export may start with a build, a Blender and no job running", "[core][exportready]")
+TEST_CASE("an export may start with a build and no job running", "[core][export][ready]")
 {
     ReadyFixture f("ready-none");
-    writeAt(f.blendFile(), 0);
+    writeAt(f.glbFile(), 0);
     REQUIRE(exportBlockers(f.project, f.settings).empty());
 }
 
-TEST_CASE("an export needs no library or projects folder unless it makes library items", "[core][exportready]")
+TEST_CASE("an export needs no library or projects folder unless it makes library items", "[core][export][ready]")
 {
     ReadyFixture f("ready-nofolders");
-    writeAt(f.blendFile(), 0);
+    writeAt(f.glbFile(), 0);
     MachineSettings settings = f.settings;
     settings.library.reset();
     settings.projects = f.tmp.path() / "No projects";
@@ -206,7 +216,7 @@ TEST_CASE("an export needs no library or projects folder unless it makes library
     REQUIRE(exportBlockers(f.project, settings).empty());
 }
 
-TEST_CASE("an export without building.blend asks for a build first", "[core][exportready]")
+TEST_CASE("an export without building.glb asks for a build first", "[core][export][ready]")
 {
     ReadyFixture f("ready-nobuild");
     const std::vector<ExportBlocker> blockers = exportBlockers(f.project, f.settings);
@@ -214,16 +224,16 @@ TEST_CASE("an export without building.blend asks for a build first", "[core][exp
     REQUIRE(blockers[0].message == "Build the project first.");
     REQUIRE(blockers[0].error == ErrorCode::NotFound);
 
-    SECTION("a folder named building.blend is not a build") {
-        fs::create_directories(f.blendFile());
+    SECTION("a folder named building.glb is not a build") {
+        fs::create_directories(f.glbFile());
         REQUIRE(codes(exportBlockers(f.project, f.settings)) == std::vector<std::string>{"no_build"});
     }
 }
 
-TEST_CASE("an export is blocked while a build or an export holds the lock", "[core][exportready]")
+TEST_CASE("an export is blocked while a build or an export holds the lock", "[core][export][ready]")
 {
     ReadyFixture f("ready-lock");
-    writeAt(f.blendFile(), 0);
+    writeAt(f.glbFile(), 0);
     f.takeLock();
     const std::vector<ExportBlocker> blockers = exportBlockers(f.project, f.settings);
     REQUIRE(codes(blockers) == std::vector<std::string>{"in_use"});
@@ -236,61 +246,10 @@ TEST_CASE("an export is blocked while a build or an export holds the lock", "[co
     }
 }
 
-TEST_CASE("an export needs a Blender, without starting one to find out", "[core][exportready]")
-{
-    ReadyFixture f("ready-blender");
-    writeAt(f.blendFile(), 0);
-
-    SECTION("a Blender option must be a file") {
-        ExportNeeds needs;
-        needs.blender = f.tmp.path() / "none" / "blender.exe";
-        const std::vector<ExportBlocker> blockers = exportBlockers(f.project, f.settings, needs);
-        REQUIRE(codes(blockers) == std::vector<std::string>{"no_blender"});
-        REQUIRE(blockers[0].message == "The Blender " + pathToUtf8(*needs.blender) + " does not exist.");
-        REQUIRE(blockers[0].error == ErrorCode::BlenderNotFound);
-        needs.blender = *f.settings.blender;
-        REQUIRE(exportBlockers(f.project, f.settings, needs).empty());
-    }
-    SECTION("a setup answer the caller already has is used instead of a new search") {
-        SetupReport setup;
-        SetupItem blender;
-        blender.id = std::string(kCheckBlender);
-        blender.required = true;
-        blender.state = CheckState::Missing;
-        blender.detail = "No Blender was found.";
-        blender.action = "Choose one.";
-        setup.items.push_back(blender);
-        ExportNeeds needs;
-        needs.setup = &setup;
-        const std::vector<ExportBlocker> blockers = exportBlockers(f.project, f.settings, needs);
-        REQUIRE(codes(blockers) == std::vector<std::string>{"no_blender"});
-        REQUIRE(blockers[0].message == "No Blender was found. Choose one.");
-        setup.items[0].state = CheckState::Found;
-        REQUIRE(exportBlockers(f.project, f.settings, needs).empty());
-    }
-    SECTION("an option wins over the settings") {
-        MachineSettings settings = f.settings;
-        settings.blender = f.tmp.path() / "gone" / "blender.exe";
-        ExportNeeds needs;
-        needs.blender = *f.settings.blender;
-        REQUIRE(exportBlockers(f.project, settings, needs).empty());
-    }
-    SECTION("without an option the quick setup check's Blender item decides") {
-        plynth::test::ScopedEnv missing("PLYNTH_BLENDER", pathToUtf8(f.tmp.path() / "missing" / "blender.exe"));
-        const std::vector<ExportBlocker> blockers = exportBlockers(f.project, f.settings);
-        REQUIRE(codes(blockers) == std::vector<std::string>{"no_blender"});
-        const SetupReport quick = quickSetupCheck(f.settings, true);
-        const SetupItem* item = quick.find(kCheckBlender);
-        REQUIRE(item != nullptr);
-        REQUIRE(blockers[0].message == item->detail + " " + item->action);
-        REQUIRE(blockers[0].error == ErrorCode::BlenderNotFound);
-    }
-}
-
-TEST_CASE("an export that makes the license report or the kit needs a library", "[core][exportready]")
+TEST_CASE("an export that makes the license report or the kit needs a library", "[core][export][ready]")
 {
     ReadyFixture f("ready-library");
-    writeAt(f.blendFile(), 0);
+    writeAt(f.glbFile(), 0);
     MachineSettings settings = f.settings;
     settings.library.reset();
     REQUIRE(exportBlockers(f.project, settings).empty());
@@ -333,7 +292,7 @@ TEST_CASE("an export that makes the license report or the kit needs a library", 
     }
 }
 
-TEST_CASE("the export blockers come in the order build, lock, Blender, library", "[core][exportready]")
+TEST_CASE("the export blockers come in the order build, lock, library", "[core][export][ready]")
 {
     ReadyFixture f("ready-order");
     f.takeLock();
@@ -342,8 +301,5 @@ TEST_CASE("the export blockers come in the order build, lock, Blender, library",
     ExportOptions options;
     options.licenses.enabled = true;
     std::ofstream(f.project / "export-options.json", std::ios::binary) << exportOptionsToJson(options).dump(2);
-    ExportNeeds needs;
-    needs.blender = f.tmp.path() / "none" / "blender.exe";
-    REQUIRE(codes(exportBlockers(f.project, settings, needs)) ==
-            std::vector<std::string>{"no_build", "in_use", "no_blender", "no_library"});
+    REQUIRE(codes(exportBlockers(f.project, settings)) == std::vector<std::string>{"no_build", "in_use", "no_library"});
 }

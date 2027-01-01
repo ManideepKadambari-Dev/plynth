@@ -29,6 +29,7 @@
 #include <QStringList>
 #include <QRectF>
 
+#include <deque>
 #include <filesystem>
 #include <functional>
 #include <list>
@@ -66,6 +67,8 @@ class ExportController;
 class ExportPanel;
 class GuideHost;
 class HomeScreen;
+class OpenGuard;
+struct OpenedProject;
 class ImportQueue;
 class ImportQueueView;
 class IntegrationsPanel;
@@ -124,6 +127,12 @@ public:
 
     // Open a project folder, replacing the document. No questions asked. On failure the document is unchanged.
     bool openProject(const QString& folder, QString* error);
+    // Opens a project folder in the background, as a click on a home screen card does: asks about unsaved changes, then
+    // shows the progress. A failure shows its reason.
+    void openInBackground(const QString& folder) { openRecent(folder); }
+    // For checks only: once the project is open, shows the 3D view, the Export page and the plan one after the other,
+    // renames the shown floor and undoes it, with a mark in the speed log before each. The project is not saved.
+    void runSpeedTour();
     // For checks only: starts an untitled project whose floor has this image. No undo step.
     bool newFromImage(const QString& path, QString* error);
     // Asks for the name and the location of a new project, creates its folder, saves it there and opens it.
@@ -175,8 +184,6 @@ public:
     bool setGeneratorParam(const QString& assignment);
     // For checks only: the Catalog menu's Add the sample generators.
     void addSampleGenerators();
-    // For checks only: runs the add-on check and returns when it has finished.
-    void checkAddonsAndWait();
     // For checks only: undoes the last change once.
     void undoOnce() { doc_.undo(); }
     // For checks only: chooses the side the wall view is seen from.
@@ -259,10 +266,14 @@ public:
     void setBlenderKitAddress(const QString& text);
     // For checks only: opens the Fab import dialog for a zip without waiting for it.
     void showFabImport(const QString& zip);
-    // For checks only: "dialog:<asset>" opens Turn upright for that asset, "run:<asset>:<x>,<y>,<z>" turns it through
+    // For checks only: "dialog:<asset>" opens Front and top for that asset, "run:<asset>:<x>,<y>,<z>" turns it through
     // the queue, so the Update sizes question follows. The picture waits for the window that opens.
     void turnCheck(const QString& spec);
     bool turnPictureReady() const;
+    // For checks only: opens the Lighter copy window for "<asset>", or for "<asset>:wireframe" with the edges shown.
+    void lighterCheck(const QString& spec);
+    // For checks only: true when no Lighter copy window was asked for, or its models are drawn.
+    bool lighterPictureReady() const;
     // For checks only: does what an integration's import button does once this file is chosen. Assets when
     // the integration imports assets, otherwise materials.
     void importIntegrationFile(const QString& integrationId, const QString& file);
@@ -308,15 +319,11 @@ public:
     bool terminalFailed() const;
     // Starts a build of the project in memory. Asks to save a project that was never saved.
     void startBuild();
-    // Starts a build that makes everything again, even when only some floors changed.
-    void startFullBuild();
-    // Starts a build that keeps nothing from the last build and uses no cached step results.
-    void startScratchBuild();
-    void beginBuild(bool full, bool reuse = true);
+    void beginBuild();
     // Lists the problems a build of the project in memory would have, as "plynth build --check" does, in the
     // Problems tab. Runs no Blender and writes nothing.
     void checkBuild();
-    // For checks only: marks build/building.blend as written now, as a new build does, so the last export dates
+    // For checks only: marks build/building.glb as written now, as a new build does, so the last export dates
     // from an older build. Only the file time changes.
     void touchBuildForCheck();
     // For checks only: previews the project's seed in the Variation group of Properties.
@@ -345,6 +352,8 @@ public:
     // skill file into skillsFolder when one is given, without asking about a file that is there.
     void showSettingsDialog(bool wait = true, const QString& skillsFolder = QString());
     void showSettingsFolders();
+    // For checks only: opens Settings on a page by name (folders, interface, engines or assistant). False for another name.
+    bool showSettingsPageForCheck(const QString& name);
     // For checks only: places a light marker of a kind ("ceiling", "wall" or "standing") on the shown floor at a
     // place in metres, as the Light tool does, and selects it. False when it was refused.
     bool addLightForCheck(double x, double y, const QString& kind);
@@ -440,6 +449,16 @@ private:
     void toggleMaximized();
     void recordRecent();
     void openRecent(const QString& folder);
+    // Opens a project folder on a worker: reads the files and the plan image there, then applies them on the window.
+    // Until the project is open, input is held back (OpenGuard), so nothing can change the project that is replaced.
+    void openProjectAsync(const QString& folder);
+    void openedInBackground(const std::shared_ptr<OpenedProject>& opened, const QString& folder, int ticket);
+    void applyOpenedProject(OpenedProject& opened, const QString& folder);
+    void runOpenSteps();
+    // True, with a line in the status bar, while a project opens.
+    bool refuseWhileOpening();
+    void cancelOpening();
+    void endOpening();
     void buildCatalogMenu();
     void openSetupCheck();
     void buildUpdateActions(QMenu* help);
@@ -474,7 +493,9 @@ private:
     void setFloorImageDialog(const QString& floorId);
     bool saveDocument();
     bool saveDocumentAs();
-    bool confirmDiscardChanges();
+    // Asks before leaving a project with unsaved changes. False when the user cancels. keepAutosave leaves the autosave
+    // for the caller to remove once the project is really left, so a failed or cancelled open loses nothing.
+    bool confirmDiscardChanges(bool keepAutosave = false);
     void onDocumentChanged(unsigned changes);
     void updateTitle();
     void updateActions();
@@ -497,11 +518,11 @@ private:
     void refreshProblemMarkers();
     void refreshBuilding3d();
     void buildFinished(const plynth::BuildReport& report);
+    void assetModelChanged(const QString& assetId, bool lighter);
     void updateBuildUi();
     void loadBuildReport();
     void showProblem(const QString& objectId);
     void openBuildFolder();
-    void openInBlender();
     void save3dPicture();
     void showSelectionIn3d(int mode);
     void updateSelectionViewButtons();
@@ -537,6 +558,7 @@ private:
     void exportAnyway();
     void loadExportReport();
     void updateExportUi();
+    void connectExportPanel();
     void openExportFolder();
     void exportSheets(const QString& format);
     void cancelWork();
@@ -647,14 +669,11 @@ private:
     std::optional<plynth::ExportReport> exportReport_;
     QString exportError_;
     QAction* buildAction_ = nullptr;
-    QAction* buildEverythingAction_ = nullptr;
-    QAction* buildScratchAction_ = nullptr;
     QAction* checkBuildAction_ = nullptr;
     std::optional<plynth::BuildCheck> buildCheck_;
     QAction* cancelBuildAction_ = nullptr;
     QAction* reportAction_ = nullptr;
     QAction* buildFolderAction_ = nullptr;
-    QAction* openBlenderAction_ = nullptr;
     QAction* save3dPictureAction_ = nullptr;
     QPointer<QDialog> checkPackDialog_;
     QPointer<QDialog> checkNewProjectDialog_;
@@ -683,7 +702,6 @@ private:
     QAction* addSampleItemsAction_ = nullptr;
     QAction* addShapesAction_ = nullptr;
     QAction* reloadGeneratorsAction_ = nullptr;
-    QAction* checkAddonsAction_ = nullptr;
     QAction* addSampleGeneratorsAction_ = nullptr;
     QAction* openGeneratorsAction_ = nullptr;
     ImportQueue* queue_ = nullptr;
@@ -701,6 +719,7 @@ private:
     bool integrationsAsked_ = false;
     bool importAsked_ = false;
     bool turnAsked_ = false;
+    bool lighterAsked_ = false;
     QString setupScrollTo_;
     QSplitter* splitter_ = nullptr;
     WallView* wallView_ = nullptr;
@@ -786,6 +805,25 @@ private:
     bool imageFailed_ = false;
     bool screenshotMode_ = false;
     bool recoveryPending_ = false;
+    // True from the start of a background open until the last of its steps ran.
+    bool opening_ = false;
+    OpenGuard* openGuard_ = nullptr;
+    QPointer<BackgroundTask> openTask_; // the read that runs, null once its result was taken
+    QString openName_;                  // the folder name of the project that opens, for the messages
+    int openTicket_ = 0;                // tells the open that is wanted from one that was cancelled
+    unsigned openChanges_ = 0;          // planChanges_ when the open started
+    QTimer* openStepTimer_ = nullptr;
+    // The stamps of the project files as the worker read them, until the watcher took them over.
+    std::optional<QString> openedStamp_;
+    // The folder of the project the last build and the last export were started for.
+    std::filesystem::path builtProject_;
+    std::filesystem::path exportedProject_;
+    // What the worker read while a project opened, used once by the refresh that follows the open.
+    std::optional<plynth::BuildReportRead> prefetchedBuild_;
+    std::optional<plynth::ExportReportRead> prefetchedExport_;
+    std::optional<std::string> prefetchedFingerprint_;
+    bool deferHeavy_ = false;
+    std::deque<std::function<void()>> openSteps_;
     bool swapPending_ = false;
     bool flyPending_ = false;
     bool reloadPending_ = false;

@@ -1,3 +1,4 @@
+#include "NativeSceneSupport.h"
 #include "SchemaSupport.h"
 #include "SquareFixtures.h"
 #include "TestSupport.h"
@@ -128,37 +129,6 @@ TEST_CASE("adding a corner window refuses what cannot join", "[core][corner][com
     CHECK(code(w) == ErrorCode::InvalidValue);
 }
 
-TEST_CASE("a corner post goes to both windows and into the build job", "[core][corner][schema]")
-{
-    CornerWindow w = cornerAtP2();
-    w.post = 0.12;
-    w.fill = "fixed_window";
-    AddCornerWindowCommand add(w);
-    const Project p = projectWithCorner(add);
-    const Floor& f = p.plan.floors[0];
-    const std::optional<OpeningCorner> end = openingCorner(f, *findOpening(f, add.firstId()), HingeEnd::End);
-    REQUIRE(end);
-    REQUIRE(end->post);
-    CHECK(*end->post == Approx(0.12));
-    CHECK(cornerPostOwner(f, *findOpening(f, add.firstId()), HingeEnd::End)->id == std::min(add.firstId(), add.secondId()));
-
-    const BuildPlan plan = makeBuildPlan(p, {});
-    test::TempDir tmp("corner-job");
-    const Json job = makeBuildJob(p, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    bool found = false;
-    for (const Json& o : job["params"]["floors"][0]["openings"]) {
-        if (o["id"] != add.firstId()) continue;
-        found = true;
-        CHECK(o["fill"] == "fixed_window");
-        CHECK(o["corner"]["start"].is_null());
-        CHECK(o["corner"]["end"]["post"] == 0.12);
-        CHECK_FALSE(o.contains("asset"));
-    }
-    CHECK(found);
-    const std::string problem = test::schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump()));
-    INFO(problem);
-    CHECK(problem.empty());
-}
 
 TEST_CASE("a corner window gets no automatic catalog window", "[core][corner]")
 {
@@ -267,4 +237,20 @@ TEST_CASE("plans without corner windows build their corner glass and sills as be
     REQUIRE(sill != trim.end());
     CHECK(sill->sweeps.size() == 2);
     CHECK(facadeProblems(p.plan.floors[0]).empty());
+}
+
+TEST_CASE("the two windows of a corner window with a post reach the native build", "[core][corner][native]")
+{
+    CornerWindow w = cornerAtP2();
+    w.post = 0.12;
+    w.fill = "fixed_window";
+    AddCornerWindowCommand add(w);
+    const Project p = projectWithCorner(add);
+    const auto built = test::buildNatively(p, "corner-native");
+    int found = 0;
+    for (const NativeInstance& instance : built->scene.instances) {
+        if (instance.id == add.firstId() || instance.id == add.secondId()) ++found;
+    }
+    CHECK(found >= 2);
+    CHECK(built->problems("part_failed") == 0);
 }

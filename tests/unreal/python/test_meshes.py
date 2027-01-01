@@ -9,7 +9,7 @@ sys.path.insert(0, HERE)
 
 import fake_engine  # noqa: E402
 from fake_engine import Obj, StaticMesh, Store, document, engine, material, temp_folder, write_json  # noqa: E402
-from plynth_unreal import importing, mesh_settings, placements_file, ue  # noqa: E402
+from plynth_unreal import link_bundle, mesh_settings, placements_file, ue  # noqa: E402
 from plynth_unreal.checks import collision, nanite  # noqa: E402
 from plynth_unreal.steps import meshes  # noqa: E402
 
@@ -28,7 +28,7 @@ def placements_doc(pairs):
 
 
 class MeshTests(unittest.TestCase):
-    # Starts a pretend project, a source folder with the mesh files and a stand-in for the FBX import.
+    # Starts a pretend project and a stand-in for the Plynth Link plugin.
     def setUp(self):
         self.store = Store()
         self.manager = temp_folder()
@@ -37,7 +37,7 @@ class MeshTests(unittest.TestCase):
         self.engine.__enter__()
         self.imports = []
         self.version = "5.8.0"
-        patches = [mock.patch.object(importing, "import_fbx", self.fake_import),
+        patches = [mock.patch.object(link_bundle, "prepare", self.fake_prepare),
                    mock.patch.object(ue, "engine_version", lambda: self.version)]
         for patch in patches:
             patch.start()
@@ -49,48 +49,45 @@ class MeshTests(unittest.TestCase):
         self.engine.__exit__(None, None, None)
         self.manager.__exit__(None, None, None)
 
-    # Stands in for the importer: makes one mesh for each expected name.
-    def fake_import(self, filename, folder, name, expected):
-        self.imports.append((os.path.basename(filename), name, list(expected)))
-        for item in expected:
-            mesh = StaticMesh(folder + "/" + item, SLOTS.get(item, ["Wall_w1"]))
+    # Stands in for the plugin: builds one mesh for each wanted name that is not there yet and says "cached" for the rest.
+    def fake_prepare(self, ctx, names, items=()):
+        run = getattr(ctx, "link_run", None) or link_bundle.Run()
+        built = []
+        for item in names:
+            path = ctx.mesh_path(item)
+            if path in self.store.assets:
+                run.meshes[item] = "cached"
+                continue
+            mesh = StaticMesh(path, SLOTS.get(item, ["Wall_w1"]))
             mesh.props["nanite_settings"] = Obj(enabled=False)
             mesh.props["body_setup"] = Obj(collision_trace_flag="default")
             self.store.add(mesh)
-        return "engine default"
+            run.meshes[item] = "built"
+            run.hashes[item] = "hash_" + item
+            built.append(item)
+        self.imports.append(built)
+        ctx.link_run = run
+        return run
 
-    # Makes the files of a job with the given meshes and returns its context.
-    def context(self, assets, doc=None, instances=None, pairs=()):
-        for entry in assets:
-            with open(self.folder + "/" + entry["file"], "wb") as handle:
-                handle.write(b"fbx")
-        changes = {"meshes": assets, "instances": instances}
-        if instances is not None:
-            with open(self.folder + "/" + instances["file"], "wb") as handle:
-                handle.write(b"fbx")
-            write_json(self.folder, instances["placements_file"], placements_doc(pairs))
-        return fake_engine.context(self.folder, doc, **changes)
+    # Makes the context of a job with the given meshes.
+    def context(self, assets, doc=None):
+        return fake_engine.context(self.folder, doc, meshes=assets)
 
     # Returns the mesh entry of a job for a file and its (name, translucent) pairs.
     def entry(self, file, pairs, group="walls", actor="House"):
-        return {"group": group, "file": file, "actor": actor,
+        return {"group": group, "file": file.replace(".fbx", "_link.json"), "actor": actor,
                 "assets": [{"asset": name, "translucent": glass} for name, glass in pairs]}
 
     def mesh(self, name):
         return self.store.assets[MESHES + "/" + name]
 
-    def test_a_file_with_several_meshes_is_imported_once_with_every_name(self):
+    def test_every_mesh_of_an_entry_is_built_in_one_call(self):
         ctx = self.context([self.entry("House.fbx", [("SM_House_f1", False), ("SM_House_f1_Glass", True),
                                                      ("SM_House_f2", False)])])
         meshes.run(ctx)
-        self.assertEqual(self.imports, [("House.fbx", None, ["SM_House_f1", "SM_House_f1_Glass", "SM_House_f2"])])
+        self.assertEqual(self.imports, [["SM_House_f1", "SM_House_f1_Glass", "SM_House_f2"]])
         self.assertEqual(len(ctx.result.assets), 3)
         self.assertEqual(set(ctx.mesh_assets), {"SM_House_f1", "SM_House_f1_Glass", "SM_House_f2"})
-
-    def test_a_file_with_one_mesh_is_imported_as_that_mesh(self):
-        ctx = self.context([self.entry("House.fbx", [("SM_House_f1", False)])])
-        meshes.run(ctx)
-        self.assertEqual(self.imports, [("House.fbx", "SM_House_f1", ["SM_House_f1"])])
 
     def test_nanite_is_off_only_for_the_translucent_mesh(self):
         ctx = self.context([self.entry("House.fbx", [("SM_House_f1", False), ("SM_House_f1_Glass", True)])])
@@ -132,76 +129,35 @@ class MeshTests(unittest.TestCase):
         for name in ("SM_House_f1", "SM_House_f1_Glass"):
             self.assertTrue(mesh_settings.simple_as_complex(self.mesh(name)))
 
-    def test_nothing_is_imported_again_when_the_file_is_the_same_but_a_changed_setting_is_put_right(self):
-        ctx = self.context([self.entry("House.fbx", [("SM_House_f1", False), ("SM_House_f2", False)])])
-        meshes.run(ctx)
+    def test_a_mesh_the_plugin_found_unchanged_keeps_its_asset_and_a_changed_setting_is_put_right(self):
+        entries = [self.entry("House.fbx", [("SM_House_f1", False), ("SM_House_f2", False)])]
+        meshes.run(self.context(entries))
         self.mesh("SM_House_f2").props["nanite_settings"].props["enabled"] = False
-        again = self.context([self.entry("House.fbx", [("SM_House_f1", False), ("SM_House_f2", False)])])
-        meshes.run(again)
-        self.assertEqual(len(self.imports), 1)
-        self.assertEqual(again.result.asset_action(MESHES + "/SM_House_f1"), "unchanged")
-        self.assertEqual(again.result.asset_action(MESHES + "/SM_House_f2"), "updated")
-        self.assertTrue(mesh_settings.nanite_enabled(self.mesh("SM_House_f2")))
-
-    # The building glass in a file of its own (issue 285): when only the glass changed, as when an item moved, only the
-    # glass file is imported again and the send report counts the meshes imported and skipped.
-    def test_only_the_changed_file_is_imported_again(self):
-        entries = [self.entry("House.fbx", [("SM_House_f1", False), ("SM_House_f2", False)]),
-                   self.entry("House_Glass.fbx", [("SM_House_Glass", True)], actor="House_Glass")]
-        first = self.context(entries)
-        meshes.run(first)
-        self.assertIn("Meshes of the building: 3 imported, 0 skipped as unchanged.", first.result.notes)
         again = self.context(entries)
-        again.job["changed"] = {"everything": False, "meshes": {"SM_House_f1": False, "SM_House_f2": False,
-                                                                "SM_House_Glass": True},
-                                "materials": {}, "textures": {}}
-        with open(self.folder + "/House_Glass.fbx", "wb") as handle:
-            handle.write(b"fbx moved")
         meshes.run(again)
-        self.assertEqual([item[0] for item in self.imports], ["House.fbx", "House_Glass.fbx", "House_Glass.fbx"])
+        self.assertEqual(self.imports[1], [])
         self.assertEqual(again.result.asset_action(MESHES + "/SM_House_f1"), "unchanged")
-        self.assertEqual(again.result.asset_action(MESHES + "/SM_House_Glass"), "updated")
-        self.assertIn("Meshes of the building: 1 imported, 2 skipped as unchanged.", again.result.notes)
+        self.assertIn("Meshes of the building: 0 imported, 2 skipped as unchanged.", again.result.notes)
+        self.assertTrue(link_bundle.bundle_job(again.job))
 
-    def test_one_mesh_missing_imports_the_whole_file_again(self):
-        entry = self.entry("House.fbx", [("SM_House_f1", False), ("SM_House_f2", False)])
-        meshes.run(self.context([entry]))
-        del self.store.assets[MESHES + "/SM_House_f2"]
-        meshes.run(self.context([entry]))
-        self.assertEqual(len(self.imports), 2)
-
-    def test_the_instances_file_is_imported_with_the_meshes_of_the_placements_file(self):
-        instances = {"file": "House_Instances.fbx", "placements_file": "House_instances.json"}
-        ctx = self.context([self.entry("House.fbx", [("SM_House_f1", False)])], instances=instances,
-                           pairs=[("SM_ChairOak", "item"), ("SM_DoorOak", "door")])
-        meshes.run(ctx)
-        self.assertEqual(self.imports[1], ("House_Instances.fbx", None, ["SM_ChairOak", "SM_DoorOak"]))
-        self.assertEqual(ctx.instance_meshes, {"SM_ChairOak": "item", "SM_DoorOak": "door"})
-        self.assertIn(MESHES + "/SM_ChairOak", ctx.job_mesh_paths())
-        self.assertFalse(mesh_settings.nanite_enabled(self.mesh("SM_ChairOak")),
-                         "without a materials file a repeated mesh's glass slots are not known")
-
-    # The job flags no repeated mesh as translucent, so a repeated mesh gets Nanite only when the materials file gives
-    # every slot's blend and none is translucent.
-    def test_a_repeated_mesh_gets_nanite_only_when_its_blends_are_known(self):
-        instances = {"file": "House_Instances.fbx", "placements_file": "House_instances.json"}
-        doc = document([material("Wall"), material("Glass", blend="translucent")],
-                       [("Wall_w1", "Wall"), ("Chair_Wood", "Wall"), ("Window_w1_Glass", "Glass")])
-        SLOTS["SM_LampGlass"] = ["Wall_w1", "Window_w1_Glass"]
-        self.addCleanup(SLOTS.pop, "SM_LampGlass")
-        ctx = self.context([self.entry("House.fbx", [("SM_House_f1", False)])], doc, instances=instances,
-                           pairs=[("SM_ChairOak", "item"), ("SM_LampGlass", "item")])
-        meshes.run(ctx)
-        self.assertTrue(mesh_settings.nanite_enabled(self.mesh("SM_ChairOak")))
-        self.assertFalse(mesh_settings.nanite_enabled(self.mesh("SM_LampGlass")))
-
-    def test_a_missing_placements_file_stops_the_import(self):
-        instances = {"file": "House_Instances.fbx", "placements_file": "House_instances.json"}
-        ctx = self.context([self.entry("House.fbx", [("SM_House_f1", False)])], instances=instances)
-        os.remove(self.folder + "/House_instances.json")
+    def test_a_send_that_lists_an_fbx_file_is_refused(self):
+        ctx = self.context([dict(self.entry("House.fbx", [("SM_House_f1", False)]), file="House.fbx")])
         with self.assertRaises(Exception) as caught:
             meshes.run(ctx)
-        self.assertEqual(caught.exception.code, "import_failed")
+        self.assertEqual(caught.exception.code, "bad_job")
+
+    def test_a_send_with_a_repeated_meshes_file_is_refused(self):
+        ctx = fake_engine.context(self.folder, None, meshes=[self.entry("House.fbx", [("SM_House_f1", False)])],
+                                  instances={"file": "House_Instances.fbx", "placements_file": "House_instances.json"})
+        with self.assertRaises(Exception) as caught:
+            meshes.run(ctx)
+        self.assertEqual(caught.exception.code, "bad_job")
+
+    def test_a_job_without_the_repeated_meshes_key_still_builds_its_meshes(self):
+        ctx = self.context([self.entry("House.fbx", [("SM_House_f1", False)])])
+        del ctx.job["instances"]
+        meshes.run(ctx)
+        self.assertEqual(self.imports, [["SM_House_f1"]])
 
     def test_the_nanite_check_passes_and_names_a_mesh_with_nanite_off(self):
         ctx = self.context([self.entry("House.fbx", [("SM_House_f1", False), ("SM_House_f1_Glass", True)])])
@@ -222,20 +178,33 @@ class MeshTests(unittest.TestCase):
         self.assertEqual(status, "fail")
         self.assertIn("65 slots", message)
 
-    def test_the_collision_check_wants_simple_as_complex_and_lets_doors_have_no_collision(self):
-        instances = {"file": "House_Instances.fbx", "placements_file": "House_instances.json"}
-        ctx = self.context([self.entry("House.fbx", [("SM_House_f1", False)])], instances=instances,
-                           pairs=[("SM_ChairOak", "item"), ("SM_DoorOak", "door")])
+    def test_the_collision_check_wants_simple_as_complex(self):
+        ctx = self.context([self.entry("House.fbx", [("SM_House_f1", False), ("SM_House_f2", False)])])
         meshes.run(ctx)
-        counts = {MESHES + "/SM_House_f1": 1, MESHES + "/SM_ChairOak": 1, MESHES + "/SM_DoorOak": 0}
+        counts = {MESHES + "/SM_House_f1": 1, MESHES + "/SM_House_f2": 1}
         with mock.patch.object(ue, "collision_count", lambda mesh: counts[mesh.path]):
             self.assertEqual(collision.run(ctx)[0], "pass")
-            self.mesh("SM_ChairOak").props["body_setup"].props["collision_trace_flag"] = "default"
+            self.mesh("SM_House_f2").props["body_setup"].props["collision_trace_flag"] = "default"
             status, message = collision.run(ctx)
             self.assertEqual(status, "fail")
-            self.assertIn("SM_ChairOak", message)
-            counts[MESHES + "/SM_ChairOak"] = 0
+            self.assertIn("SM_House_f2", message)
+            counts[MESHES + "/SM_House_f2"] = 0
             self.assertIn("no collision", collision.run(ctx)[1])
+
+    # A decal, or a part of an asset whose other parts carry its shapes, has none on purpose, as the assembly file says.
+    def test_the_collision_check_leaves_out_a_mesh_the_assembly_gives_none(self):
+        ctx = self.context([self.entry("House.fbx", [("SM_House_f1", False), ("SM_House_f2", False)])])
+        meshes.run(ctx)
+        ctx.job["assembly_file"] = "House_assembly.json"
+        listed = [{"asset": "SM_House_f1", "role": "shell", "translucent": False, "collision": "ucx"},
+                  {"asset": "SM_House_f2", "role": "library", "translucent": False, "collision": "none"}]
+        write_json(self.folder, "House_assembly.json", {"meshes": listed})
+        counts = {MESHES + "/SM_House_f1": 1, MESHES + "/SM_House_f2": 0}
+        with mock.patch.object(ue, "collision_count", lambda mesh: counts[mesh.path]):
+            self.assertEqual(collision.run(ctx)[0], "pass")
+            listed[1]["collision"] = "ucx"
+            write_json(self.folder, "House_assembly.json", {"meshes": listed})
+            self.assertIn("SM_House_f2", collision.run(ctx)[1])
 
     def test_a_target_without_nanite_turns_it_off_for_every_mesh_and_the_check_agrees(self):
         ctx = self.context([self.entry("House.fbx", [("SM_House_f1", False), ("SM_House_f1_Glass", True)])])
@@ -261,6 +230,30 @@ class MeshTests(unittest.TestCase):
             self.assertIn("own triangles", message)
             mesh_settings.set_simple_as_complex(self.mesh("SM_House_f1"))
             self.assertEqual(collision.run(ctx)[0], "fail")
+
+    def test_an_unchanged_mesh_follows_a_change_of_the_collision_kind(self):
+        ctx = self.context([self.entry("House.fbx", [("SM_House_f1", False)])])
+        meshes.run(ctx)
+        self.assertTrue(mesh_settings.simple_as_complex(self.mesh("SM_House_f1")))
+        for kind, simple in (("detailed", False), ("simple", True)):
+            again = self.context([self.entry("House.fbx", [("SM_House_f1", False)])])
+            again.quality = {"target": "pc_high", "nanite": True, "lod_count": 3, "collision": kind, "extras": []}
+            with mock.patch.object(link_bundle, "bundle_job", lambda job: True):
+                meshes.run(again)
+            self.assertEqual(self.imports[-1], [])
+            self.assertEqual(mesh_settings.simple_as_complex(self.mesh("SM_House_f1")), simple)
+
+    def test_an_unchanged_mesh_follows_a_change_of_the_nanite_switch(self):
+        ctx = self.context([self.entry("House.fbx", [("SM_House_f1", False)])])
+        meshes.run(ctx)
+        self.assertTrue(mesh_settings.nanite_enabled(self.mesh("SM_House_f1")))
+        for wanted in (False, True):
+            again = self.context([self.entry("House.fbx", [("SM_House_f1", False)])])
+            again.quality = {"target": "mobile", "nanite": wanted, "lod_count": 3, "collision": "simple", "extras": []}
+            with mock.patch.object(link_bundle, "bundle_job", lambda job: True):
+                meshes.run(again)
+            self.assertEqual(self.imports[-1], [])
+            self.assertEqual(mesh_settings.nanite_enabled(self.mesh("SM_House_f1")), wanted)
 
     def test_a_job_without_quality_keeps_the_full_targets_switches(self):
         ctx = self.context([self.entry("House.fbx", [("SM_House_f1", False)])])

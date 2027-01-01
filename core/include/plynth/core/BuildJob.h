@@ -32,192 +32,20 @@ namespace plynth {
 
 using Json = nlohmann::ordered_json;
 
-// The build job core sends to the Blender worker, and the result it reads back (task kBuildTask, see
-// BlenderJob.h for the job and result envelope). The params carry plan.json unchanged, the shapes worked out
-// by BuildGeometry.h, the asset files the items use, and the build settings. The worker reads nothing else.
+// The build plan: everything a build makes of a project, worked out by makeBuildPlan from the plan, the shapes of
+// BuildGeometry.h, the asset files the items use and the build settings, and the problems found on the way. The
+// native build (native/NativeBuild.h) turns it into meshes.
 //
-// Params, schema/blender-job.schema.json "build":
-//   {"project": {"name": "Flat", "folder": "D:/Projects/Flat"},
-//    "output_folder": "D:/Projects/Flat/build", "blend_file": "building.blend", "fbx_file": "building.fbx",
-//    "plan": {...plan.json...},
-//    "materials_file": "materials.json", "textures_folder": "textures",
-//    "preview_textures_folder": "preview_textures", "preview_texture_size": 1024,
-//    "settings": {"bevel_width": 0.01, "bevel_segments": 2, "fill_openings": true},
-//    "assets": [{"id": "sofa", "blend_file": "D:/Library/assets/items/sofa/asset.blend", "collection": "sofa",
-//                "materials": [{"name": "Fabric", "maps": {"base_color": "D:/Library/assets/items/sofa/
-//                               textures/maps/fabric/base_color.png", ..., "opacity": null, "occlusion": null}}]}],
-//    "materials": [{"id": "oak_planks", "tile_size": {"width": 2.0, "height": 2.0}, ("uv_offset": [u, v],
-//                   "uv_rotation": degrees, only when the material has them)
-//                   "maps": {"base_color": "D:/Library/materials/items/oak_planks/textures/base_color.jpg",
-//                            "normal": "...", "roughness": "...", "metallic": "...",
-//                            "opacity": null, "occlusion": null}}],
-//    "preview_folder": "preview",
-//    "slots": [{"name": "Living_Floor", "material": "oak_planks", "surface": "Floor"}, ...],
-//    "generators": [{"id": "column", "file": "D:/Library/generators/column.py", "addons": []}],
-//    "floors": [{"id": "f1", "elevation": 0.0, "ceiling_height": 3.0,
-//                "wall_solids": [{"height": 3.0, "top_material": "white_paint", "top_slot": "Wall_Top",
-//                                 "outline": ring, "holes": [ring, ...]}],
-//                "openings": [opening, ...], "rooms": [room, ...], "items": [item, ...],
-//                "slab": slab, "stairs": [stair, ...], "roofs": [roof, ...],
-//                "collision": [{"target": {"kind": "walls", "id": "f1"},
-//                               "pieces": [{"outline": [[x, y], ...], "bottom": 0.0, "top": 3.0}]}, ...],
-//                "generator_items": [generator item, ...],
-//                "trim": [trim, ...], "lights": [light, ...],
-//                "parts": [part, ...], "strip_lights": [strip light, ...], "spot_lights": [spot light, ...]}],
-//    "site_parts": [part, ...], "lighting": lighting}
-//   lighting (schema/blender-job-lighting.schema.json): {"sun": {"direction": [x, y, z], "energy", "azimuth",
-//   "elevation"} or null, "sky": {"strength", "top_colour", "horizon_colour"} or null}, from resolveLighting
-//   (Lighting.h) of the project; always written. The worker's step "lighting" (order after "lights") adds the
-//   Sun lamp and the world sky to building.blend only; building.fbx, the preview parts and every export leave
-//   both out.
-//   spot light: {"id", "position": [x, y, z], "facing": [x, y, z], "power", "angle", "colour": [r, g, b]} (a spot
-//   lamp named Light_<id>_<NN>, shining along facing with a cone of angle degrees), left out when there is none.
-//   parts, strip_lights and site_parts are the build parts (BuildParts.h, schema/blender-job-parts.schema.json),
-//   each left out when empty. trim and lights are left out when empty, and an opening carries "asset" only when a catalog door or window is
-//   fitted (schema/blender-job-finish.schema.json):
-//   trim: {"kind", "plan_id", "object": "<floor>_Skirting", "plynth_kind": "trim", "slot", "material",
-//          "sweeps": [{"closed", "sections": [[[x, y, z], ...], ...]}]}
-//   light: {"id", "kind", "location": [x, y, z], "power", "color": [r, g, b]}
-//   opening asset: {"id", "location": [x, y, z], "rotation_z", "scale": [x, y, z]}
-//   ring: {"points": [[x, y], ...],
-//          "edges": [{"wall": "w1", "side": "right", "room": "r1", "material": "white_paint",
-//                     "slot": "Living_Wall", "u": 4.2}, ...]}
-//         side is "left", "right" or null (an end face); room is null outside. u (optional, metres) is the
-//         texture u at the edge's first point; faces on one straight line share it across joins, corners and
-//         storeys. Without it the u runs along the ring from its first point.
-//   opening: {"id", "wall", "type", "shape", "width", "height", "sill", "hinge", "swing", "frame",
-//             "centre": [x, y], "tangent": [x, y], "right": [x, y], "thickness", "curved",
-//             "outline": [[u, v], ...], "inner_outline": [[u, v], ...],
-//             "cutter": {"right": [[x, y, z], ...], "left": [[x, y, z], ...]}, "threshold": [[x, y], ...],
-//             "materials": {"reveal", "threshold", "door", "frame", "glass", "handle"},
-//             "slots": {"reveal", "threshold", "door", "frame", "glass", "handle"},
-//             "fill": "sliding_door", "corner": {"start": corner or null, "end": corner or null},
-//             "depth": 0.05, "plynth_frame": true, "asset_repeats": [opening asset, ...]}
-//         fill and corner only when they apply (Facade.h has their meaning); corner: {"opening", "point", "u"}.
-//         depth only when not 0: build the fill (or the frame round an asset) with its middle that far along
-//         "right" from the centre line; an asset's location already has it. plynth_frame only when true: an
-//         opening with an "asset" also gets the frame part of its fill, the type's own fill frame built round
-//         inner_outline, in the frame slot, at depth. asset_repeats only for a repeat fit with more than one copy:
-//         the other copies, each placed like "asset".
-//   room: {"id", "type", "area", "floor_z", "ceiling_z", "floor_material", "ceiling_material",
-//          "floor_slot", "ceiling_slot",
-//          "polygons": [{"outline": [[x, y], ...], "holes": [[[x, y], ...], ...]}], "ceiling_polygons": [...]}
-//   item: {"id", "asset", "location": [x, y, z], "rotation_z", "size": {"width", "depth", "height"}, "wall",
-//          "materials": [{"slot": "Fabric", "material": "oak_planks" or null, "build_slot": "Furniture_OakPlanks"}],
-//          "hidden_parts": ["sofa_02"]}
-//          materials and hidden_parts only when the item has any that its asset still has (item_slot_missing and
-//          item_part_missing drop the rest). material is an id of "materials", or null when it is missing or
-//          broken (missing_material or material_broken, object the item; the slot then keeps the asset's own
-//          material). build_slot names an entry of "slots", made with partSlot("Furniture", "Generated",
-//          material). The worker makes such an item a real copy of the asset's objects instead of an instance, puts
-//          the slot's library material on every face of that slot, mapped by the asset's own UVs (one UV unit is
-//          one tile; the material's tile size is not used), and leaves out the objects named in hidden_parts
-//          (and their collision hull is made without them).
-//   generator item: {"id", "generator", "params", "location": [x, y, z], "rotation_z",
-//          "size": {"width", "depth", "height"}, "room", "wall", "slots": {<material param>: slot name}}
-//          see GeneratorBuild.h; both lists are always written, empty when there are no generators
-//   slab: {"bottom", "top", "polygons": [polygon, ...], "undersides": [polygon, ...],
-//          "sides": [{"outline": ["edge", "well", ...], "holes": [["edge", ...], ...]}, ...],
-//          "tops": [polygon, ...], "materials": {"edge", "well", "underside"},
-//          "slots": {"edge", "well", "underside"},
-//          "side_faces": [{"outline": [face, ...], "holes": [[face, ...], ...]}, ...]}
-//         sides has one entry per polygon and one name per ring edge (SlabPolygonSides); tops are the ledges,
-//         faces at top with the edge material and the edge slot. side_faces (optional, the shape of sides) says
-//         how each side face meets the walls; face is {"flush_top", "flush_bottom", "slot", "u"}: flush_bottom
-//         and flush_top are true when a wall face meets its bottom or top edge in one plane (that join is never
-//         rounded and gets no edge wear), slot is the slot of that wall face or null (the face keeps the slot of
-//         its kind), u (optional) the texture u at the face's start like a ring edge's. Without side_faces every
-//         face takes the slot of its kind.
-//   stair: {"id", "type", "to_floor", "rise", "riser_count", "riser", "material", "slot",
-//           "steps": [{"part": "step", "outline": [[x, y], ...], "bottom", "top"}], "hole": polygon,
-//           "asset": stair asset}
-//          a ramp's step also has "sloped_top": [z, ...], one world Z per outline point (StairStepBuild)
-//          asset only on a stair built from a catalog asset (schema/blender-job-stair-asset.schema.json); steps is
-//          then empty, the asset is in "assets", and material and slot stay as for a plain stair but colour nothing
-//   roof: {"index", "section", "type", "faces": [{"part": "covering", "outline": [[x, y, z], ...],
-//          "holes": [[[x, y, z], ...], ...], "material", "slot"}]}
-//   collision entry: {"target": {"kind", "id"}, "index", "pieces": [piece, ...],
-//                     "hulls": [[[x, y, z], ...], ...]}
-//         index is the roof's, 0 for other kinds; hulls are point sets, [] for all but roofs and ramps.
-//   polygon: {"outline": [[x, y], ...], "holes": [[[x, y], ...], ...]}
-// Object names are plain, with no engine prefix (ExportJob.h, Name rules), for example f1_Walls,
-// f1_Thresholds, f1_r1_Floor and f1_r1_Ceiling, f1_o3_<part> for a door or window fill, sofa_i1 (<asset>_<item>),
-// <generator>_<item>, f1_Skirting and the other trim, f1_s1_Railing and f1_s1_Guard; collision meshes are
-// <object>_Collision_<NN>.
-// Face attributes for part slots (PartSlots.h): the walls object's faces carry plynth_wall, plynth_room and
-// plynth_side as before; the thresholds object's faces carry plynth_opening (index into the object's custom
-// property plynth_openings, a list of opening ids); each roof object's faces carry plynth_roof_face (the index of
-// the roof entry's face they were made from). building.blend keeps them; nothing else reads them.
-// Slab, stair and roof objects: <floor>_Slab (plynth_kind "slab", plynth_id the floor),
-// <floor>_<stair>_Stair ("stair", the stair id), <floor>_Roof_<NN> ("roof", the floor id, NN the index
-// from 00, custom properties plynth_roof_index and plynth_roof_section, the entry id or ""), each in its floor's
-// collection. Their neutral surfaces, when the material is null: slab edges and tops Wall_Outside, well sides
-// Wall_Inside, undersides Soffit; stairs Stair; roof covering Roof (pitched) or Flat_Roof (flat), underside
-// Soffit, edge Fascia, gable and parapet Wall_Outside, glazing Glass.
-// preview_folder (null when fbx_file is null): after export_fbx, the step preview_parts writes one FBX per
-// floor, one for the slab above it and one for its roofs into build/preview/, and one for the site collection
-// when the job has site_parts, with the same profile, materials and images as building.fbx, and parts.json
-// listing them (BuildPreview.h), so the 3D view can hide roofs, cut the building at a floor and the plan overlay
-// shows one floor.
-// The fields mean what the structs in BuildGeometry.h and Collision.h say; positions are world coordinates.
-// Every material field is the id of an entry of "materials", or null: the surface then gets its neutral look
-// (the material is unset, missing from the library or broken, and core has reported it). Materials follow
-// Materials.h. Every slot field names an entry of "slots" (MaterialSlots.h); the Blender material of the face
-// is named after the slot, and the slot's material is always the same as the material field beside it.
-// The worker makes an empty material for every name of "slots" before any asset is appended, so a furniture
-// material of the same name keeps its own data under a name with a number suffix and is never written over.
-// "surface" in a slot is the neutral surface whose look the slot gets when its material is null (Wall_Inside,
-// Wall_Outside, Wall_Top, Reveal, Threshold, Floor, Ceiling, Door, Frame, Glass, Handle, Stair, Roof, Flat_Roof,
-// Soffit, Fascia, Generated). Generated is the look of a generator's material left empty.
-// "collision" lists the pieces and hulls of floorCollision; the build turns each into a convex mesh
-// <target object name>_Collision_<NN> (the pieces, then the hulls), and adds one convex hull per item and per
-// generator item (<item object name>_Collision_00, so <generator>_<item>_Collision_00 for a generator's). The
-// unreal export profile renames them UCX_<mesh>_<NN> (ExportJob.h). The target is
-// the object with that plynth_kind and plynth_id, and for a roof with that plynth_roof_index.
-//
-// Output in the result, schema/blender-result.schema.json "buildOutput":
-//   {"blend_file": "building.blend", "fbx_file": "building.fbx", "materials_file": "materials.json" or null,
-//    "objects": 42, "triangles": 18200,
-//    "counts": {"wall_solids": 1, "openings_cut": 9, "fills": 7, "rooms": 5, "items": 4, "materials": 6,
-//               "collision": 31, "slabs": 2, "stairs": 1, "roofs": 3, "generators": 2},
-//               (generators only when the job has generator items)
-//    "steps": [{"step": "walls", "ms": 120}, ...],
-//    "problems": [{"code": "cut_failed", "severity": "error", "message": "...", "floor": "f1",
-//                  "object": "o3", "step": "openings"}]}
-// The worker writes building.blend, building.fbx and materials.json under a temporary name and renames them at
-// the end, so a failed build leaves the files of the last good build in place. materials.json
-// (schema/build-materials.schema.json) is written with the FBX and says, for every material of the built
-// surfaces, which image goes into which channel, because the FBX cannot carry metallic or opacity maps to the
-// 3D preview (owner, milestone 8). The neutral looks of surfaces without a material are written as constant
-// images into build/textures/.
-//
-// Preview textures (owner, milestone 10): building.fbx is only for the app's 3D preview, so before it is
-// written the export_fbx step points every image larger than preview_texture_size on a side at a scaled copy
-// in build/preview_textures/ (named <material or asset>_<channel>, one copy per source file), and
-// materials.json lists the same files the FBX uses. building.blend is saved before that and keeps the full
-// size images, which is what the export reads. materials.json also lists every asset material, with "asset"
-// set to the asset id, so metal and see-through parts of furniture show in the preview.
-//
-// Collision (step "collision", order 110): one closed convex mesh per piece, hull, item and generator item, plynth_kind
-// "collision", custom property plynth_collision_for holding the target object's name, in a collection named
-// "Collision". building.blend keeps them; building.fbx and materials.json leave them out, so the 3D preview
-// never shows them; the unreal export profile writes them and the plain profile leaves them out (ExportJob.h).
-//
-// Surfaces and UVs (the "materials" step and the steps that make meshes):
-// - a built face's Blender material is named after its slot (MaterialSlots.h); slots that show the same
-//   catalog material use the same image files, which is fine for the 3D preview because their looks are the
-//   same; furniture keeps the materials of its asset
+// Surfaces and UVs:
+// - a built face's material is named after its slot (MaterialSlots.h); slots that show the same catalog material
+//   use the same image files; furniture keeps the materials of its asset
 // - UVs are in metres divided by the material's tile size (neutral surfaces: 1 m): wall side faces u along
 //   their ring from its first point and v up from the floor's level; wall tops, floors and thresholds world
 //   (X, Y); ceilings (X, -Y); the faces a cut makes, fills and anything else are projected on the world plane
 //   their normal is closest to
 
 inline constexpr std::string_view kBuildFolderName = "build";
-inline constexpr std::string_view kBuildBlendFileName = "building.blend";
-inline constexpr std::string_view kBuildFbxFileName = "building.fbx";
 inline constexpr std::string_view kBuildMaterialsFileName = "materials.json";
-inline constexpr std::string_view kBuildTexturesFolder = "textures";
-inline constexpr std::string_view kBuildPreviewTexturesFolder = "preview_textures";
 
 // The finished-look settings of DESIGN.md section 7.13a that are fixed for now.
 inline constexpr double kBuildBevelWidth = 0.01; // metres; 0 turns the bevel off
@@ -227,7 +55,6 @@ struct BuildSettings {
     double bevelWidth = kBuildBevelWidth;
     int bevelSegments = kBuildBevelSegments;
     bool fillOpenings = true; // put a door or window in every door and window opening
-    bool writeFbx = true;     // export building.fbx for the 3D preview
 
     bool operator==(const BuildSettings&) const = default;
 };
@@ -294,10 +121,9 @@ struct BuildSettings {
 // fixture_kind_unknown and fixture_room_missing (warnings, the set is left out) and fixture_places_capped (warning,
 // only the first kMaxFixturePlaces are built), object the set.
 // Generator items (GeneratorBuild.h): found by core missing_generator, generator_broken (errors),
-// generator_unavailable, generator_changed (warnings); found by the worker generator_failed (error),
-// generator_unavailable, generator_size (warnings). object is the item. generator_unavailable from runBuild,
-// when the add-ons could not be checked or copied, has no floor and no object. A generator's material that is
-// missing or broken gives missing_material or material_broken with object the item.
+// generator_changed (warnings); found by the worker generator_failed (error) and generator_size (warning).
+// object is the item. A generator's material that is missing or broken gives missing_material or material_broken
+// with object the item.
 
 // The maps of one material inside an asset, absolute paths (AssetInfo.h). opacity and occlusion are empty
 // when it has none. Full size; the build makes its own preview copies.
@@ -367,6 +193,7 @@ struct BuildMaterial {
     std::filesystem::path occlusion;
     std::map<MapChannel, std::filesystem::path> extraMaps; // issue 167, as in BuildAssetMaterial
     MaterialSurface surface;                               // used only with extraMaps
+    bool glass = false;                                    // the catalog's class is glass, so an opacity map blends
 
     bool operator==(const BuildMaterial&) const = default;
 };
@@ -560,14 +387,13 @@ struct BuildPlan {
 BuildPlan makeBuildPlan(const Project& project, const BuildAssetSource& assets,
                         const BuildMaterialSource& materials = {});
 
-// The same with the library's generators, and the add-on cache when it matches the build's Blender. Every floor
+// The same with the library's generators. Every floor
 // also gets its trim (Trim.h, skipped inside the stair footprints and holes), its lights, and the catalog door or
 // window an opening's frame names. With choices, rectangular doors and windows with autoFrame and no frame get a
 // fitting catalog asset (OpeningAssets.h) by the project's variation seed; the assets they use go into assets like
 // the items'.
 BuildPlan makeBuildPlan(const Project& project, const BuildAssetSource& assets, const BuildMaterialSource& materials,
-                        const GeneratorLibrary* generators, const std::optional<AddonCache>& addons,
-                        const BuildChoices* choices = nullptr);
+                        const GeneratorLibrary* generators, const BuildChoices* choices = nullptr);
 
 // A problem in its file form: {"code", "severity", "message", "floor", "object", "step"}, with null for an
 // empty floor or object. The worker's result, build.json and "plynth build --check" all use it.
@@ -577,13 +403,24 @@ Json buildProblemToJson(const BuildProblem& problem);
 // has a wall.
 Status checkBuildable(const Plan& plan);
 
-// Makes the build job: the envelope of makeBlenderJob with task kBuildTask and the params above. outputFolder
-// is projectFolder / kBuildFolderName. fbx_file, materials_file and preview_folder are null when
-// settings.writeFbx is false.
-// Map paths are absolute, UTF-8, forward slashes.
-Json makeBuildJob(const Project& project, const BuildPlan& plan, const BuildSettings& settings,
-                  const std::filesystem::path& projectFolder, std::string_view jobId,
-                  const std::filesystem::path& resultFile);
+// How one side face of a slab ring meets the walls, as the job's "side_faces" says it: u the texture u at the face's start,
+// slot the slot of a wall face that meets it in one plane (empty for none), flushBottom and flushTop whether a wall face meets
+// its bottom or top edge. One entry per ring edge, in the order of SlabPolygonSides.
+struct SlabFaceJoinInfo {
+    double u = 0.0;
+    std::string slot;
+    bool flushBottom = false;
+    bool flushTop = false;
+};
+
+struct SlabPolygonJoinInfo {
+    std::vector<SlabFaceJoinInfo> outline;
+    std::vector<std::vector<SlabFaceJoinInfo>> holes;
+};
+
+// The side face joins of every slab of the plan, one list per entry of plan.floors and one entry per slab polygon. The
+// native build reads them where the job writes them.
+std::vector<std::vector<SlabPolygonJoinInfo>> slabFaceJoins(const BuildPlan& plan);
 
 // How long one worker step took.
 struct BuildStepTime {
@@ -609,23 +446,5 @@ struct BuildCounts {
 
     bool operator==(const BuildCounts&) const = default;
 };
-
-// The build task's result, read and checked. BadFile when a field is missing (counts.collision, slabs, stairs
-// and roofs included) or has the wrong type, or a severity is unknown. An older build report without those
-// counts reads with them 0. counts.generators may be missing and reads as 0; BadFile when it is there and is
-// not a count.
-struct BuildWorkerOutput {
-    BlenderResultHeader header;
-    std::string blendFile;  // file name inside the output folder
-    std::string fbxFile;    // file name inside the output folder, empty when none was asked for
-    std::string materialsFile; // kBuildMaterialsFileName when written with the FBX, otherwise empty
-    long long objects = 0;
-    long long triangles = 0;
-    BuildCounts counts;
-    std::vector<BuildStepTime> steps;
-    std::vector<BuildProblem> problems;
-};
-
-BuildWorkerOutput readBuildResult(const Json& result, std::string_view jobId);
 
 }

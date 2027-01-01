@@ -2702,7 +2702,7 @@ void PropertiesPanel::refresh()
         break;
     }
     if (page == kNothingPage || page == floorPage_ || page == wallToolPage_)
-        refreshNothing();
+        refreshNothing(page);
     if (page == furnitureToolPage_)
         furnitureMode_->setCurrentIndex(std::max(0, furnitureMode_->findData(static_cast<int>(controller_.furnitureMount()))));
 
@@ -2843,8 +2843,9 @@ void PropertiesPanel::refreshUnusedRoofEntries()
     }
 }
 
-// Fills the Project page, the Floor page and the Wall tool page.
-void PropertiesPanel::refreshNothing()
+// Fills the Project page, the Floor page or the Wall tool page. The groups are filled only on the page that shows,
+// because each edit comes through here and they go through the whole plan. Turning to a page fills it.
+void PropertiesPanel::refreshNothing(int page)
 {
     setSpin(wallCentreSpin_, document_.project().settings.defaults.wallItemCentre);
     const plynth::Plan& plan = document_.plan();
@@ -2904,7 +2905,7 @@ void PropertiesPanel::refreshNothing()
         const bool lowest = index && *index == 0;
         groundFloor_->setEnabled(floor != nullptr && !document_.isReadOnly() && !(ground && lowest));
         QStringList problems;
-        if (floor != nullptr)
+        if (floor != nullptr && page == floorPage_)
             for (const plynth::BuildProblem& problem : plynth::floorProblems(plan, *floor))
                 problems << fromCore(problem.message);
         floorProblems_->setText(problems.join(QLatin1Char('\n')));
@@ -2916,6 +2917,14 @@ void PropertiesPanel::refreshNothing()
     pointCount_->setText(QString::number(floor ? floor->points.size() : 0));
     wallCount_->setText(QString::number(floor ? floor->walls.size() : 0));
     roomCount_->setText(QString::number(floor ? floor->rooms.size() : 0));
+    setSpin(newWallSpin_, controller_.newWallThickness());
+    if (page == floorPage_) {
+        belowGroundGroup_->refresh();
+        lightWellAssets_->refresh();
+        flatsGroup_->refresh();
+    }
+    if (page != kNothingPage)
+        return;
     fillRoofEditor(roofDefault_, document_.plan().roof);
     refreshUnusedRoofEntries();
     trimGroup_->refresh();
@@ -2927,14 +2936,10 @@ void PropertiesPanel::refreshNothing()
     lookGroup_->refresh();
     foundationGroup_->refresh();
     stairCoreGroup_->refresh();
-    belowGroundGroup_->refresh();
-    lightWellAssets_->refresh();
     ruinGroup_->refresh();
     buildingInteriorStyle_->refresh();
-    flatsGroup_->refresh();
     roofShapeDefault_->refresh();
     defaultRafterAssets_->refresh();
-    setSpin(newWallSpin_, controller_.newWallThickness());
     refreshMaterialRows(kNothingPage);
 }
 
@@ -4243,7 +4248,7 @@ void PropertiesPanel::buildItemPage()
 
     InspectorSection* genSection = nullptr;
     QGridLayout* genRows = openSection(grid, tr("Generator"), false, &genSection);
-    genSection->setToolTip(tr("The parameters of the generator this item runs"));
+    genSection->setToolTip(tr("The parameters of this item's generator. A build leaves generator items out"));
     genGroup_ = new QWidget(genRows->parentWidget());
     genGroup_->setToolTip(genSection->toolTip());
     auto* genColumn = new QVBoxLayout(genGroup_);
@@ -4543,14 +4548,13 @@ void PropertiesPanel::refreshItem()
     bool generatorChanged = false;
     const plynth::AssetLookup lookup = catalog != nullptr ? plynth::assetLookupFor(*catalog) : plynth::AssetLookup();
     const plynth::GeneratorItemLookup generatorLookup =
-        isGenerator && host != nullptr ? plynth::generatorItemLookupFor(host->generators(), host->addonCache())
+        isGenerator && host != nullptr ? plynth::generatorItemLookupFor(host->generators())
                                        : plynth::GeneratorItemLookup();
     const plynth::AssetMountLookup mountLookup = catalog != nullptr ? plynth::assetMountLookupFor(*catalog) : plynth::AssetMountLookup();
     for (const plynth::ItemProblem& problem : plynth::checkItem(*floor, *item, lookup, generatorLookup, mountLookup)) {
         if (problem.kind == plynth::ItemProblemKind::GeneratorChanged)
             generatorChanged = true;
-        else if (problem.kind == plynth::ItemProblemKind::MissingGenerator ||
-                 problem.kind == plynth::ItemProblemKind::GeneratorUnavailable) {
+        else if (problem.kind == plynth::ItemProblemKind::MissingGenerator) {
         } else if (problem.kind == plynth::ItemProblemKind::MissingAsset)
             state << tr("Missing asset");
         else if (problem.kind == plynth::ItemProblemKind::SizeChanged) {
@@ -4914,11 +4918,8 @@ void PropertiesPanel::refreshGenerator(const plynth::Item& item, const plynth::G
     if (info == nullptr) {
         note = tr("The generator %1 is not in the library. Its values are kept.").arg(fromCore(item.generator->name));
     } else {
-        const plynth::GeneratorState state = plynth::generatorState(*info, controller_.library()->addonCache());
-        note = fromCore(state.message);
         if (changed)
-            note += (note.isEmpty() ? QString() : QStringLiteral(" ")) +
-                    tr("The generator changed since this item was placed. Press Update to fit it.");
+            note = tr("The generator changed since this item was placed. Press Update to fit it.");
     }
     genNote_->setText(note);
     genNote_->setVisible(!note.isEmpty());

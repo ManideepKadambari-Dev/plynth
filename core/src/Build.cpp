@@ -7,9 +7,6 @@
 #include "FileIo.h"
 #include "catalog/MapExtras.h"
 
-#include "plynth/core/Addons.h"
-#include "plynth/core/BuildPartial.h"
-#include "plynth/core/BuildPreview.h"
 #include "plynth/core/BuildResolve.h"
 #include "plynth/core/BlenderJob.h"
 #include "plynth/core/GeneratorBuild.h"
@@ -25,6 +22,9 @@
 #include "plynth/core/catalog/AssetInfo.h"
 #include "plynth/core/catalog/BuildChoices.h"
 #include "plynth/core/catalog/MaterialInfo.h"
+#include "plynth/core/native/GlbWriter.h"
+#include "plynth/core/native/NativeBuild.h"
+#include "plynth/core/native/NativePartSlots.h"
 
 #include <nlohmann/json.hpp>
 
@@ -134,7 +134,7 @@ std::string_view buildStageMessage(BuildStage stage)
 {
     switch (stage) {
     case BuildStage::Preparing: return "Checking the plan";
-    case BuildStage::Blender: return "Starting Blender";
+    case BuildStage::Building: return "Starting the build";
     case BuildStage::Finishing: return "Writing the report";
     case BuildStage::Done: return "Done";
     }
@@ -145,127 +145,6 @@ std::string_view buildStageMessage(BuildStage stage)
 long long since(std::chrono::steady_clock::time_point start)
 {
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
-}
-
-// A warning about add-ons that belongs to the whole build, not to one object.
-BuildProblem addonWarning(std::string message)
-{
-    BuildProblem problem;
-    problem.code = std::string(kGeneratorUnavailableProblem);
-    problem.severity = BuildSeverity::Warning;
-    problem.message = std::move(message);
-    problem.step = std::string(kCheckStep);
-    return problem;
-}
-
-// Removes a file or a folder with everything in it. A link or junction is removed itself, never what it
-// points at.
-void removeTree(const fs::path& path)
-{
-    const DWORD attributes = blenderpaths::attributesOf(path);
-    if (attributes == INVALID_FILE_ATTRIBUTES) return;
-    const std::wstring name = blenderpaths::longPath(path);
-    const bool link = (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
-    if (!link && (attributes & FILE_ATTRIBUTE_READONLY)) SetFileAttributesW(name.c_str(), attributes & ~FILE_ATTRIBUTE_READONLY);
-    if (!(attributes & FILE_ATTRIBUTE_DIRECTORY)) {
-        DeleteFileW(name.c_str());
-        return;
-    }
-    if (!link) {
-        std::vector<std::wstring> inside;
-        WIN32_FIND_DATAW found{};
-        const HANDLE find = FindFirstFileExW(blenderpaths::longPath(path / L"*").c_str(), FindExInfoBasic, &found,
-                                             FindExSearchNameMatch, nullptr, 0);
-        if (find != INVALID_HANDLE_VALUE) {
-            do {
-                const std::wstring entry = found.cFileName;
-                if (entry != L"." && entry != L"..") inside.push_back(entry);
-            } while (FindNextFileW(find, &found));
-            FindClose(find);
-        }
-        for (const std::wstring& entry : inside) removeTree(path / entry);
-    }
-    RemoveDirectoryW(name.c_str());
-}
-
-// Removes the add-on folder of one job when the run ends, however it ends. It only ever removes a folder that
-// was not there before this run.
-class JobFolderGuard {
-public:
-    // Remembers the folder when nothing is there yet. Says whether it may be used.
-    bool claim(const fs::path& folder)
-    {
-        if (blenderpaths::attributesOf(folder) != INVALID_FILE_ATTRIBUTES) return false;
-        folder_ = folder;
-        return true;
-    }
-
-    // Removes the folder now.
-    void release()
-    {
-        if (folder_.empty()) return;
-        removeTree(folder_);
-        folder_.clear();
-    }
-
-    ~JobFolderGuard() { release(); }
-
-private:
-    fs::path folder_;
-};
-
-// Says whether a name is that of a job's add-on folder: plynth-ext- and eight hex digits.
-bool isJobFolderName(std::wstring_view name)
-{
-    constexpr std::wstring_view prefix = L"plynth-ext-";
-    if (name.size() != prefix.size() + 8 || !name.starts_with(prefix)) return false;
-    return std::all_of(name.begin() + prefix.size(), name.end(),
-                       [](wchar_t c) { return (c >= L'0' && c <= L'9') || (c >= L'a' && c <= L'f'); });
-}
-
-// Removes the add-on folders of earlier jobs that a killed Plynth or a held file left in the temp folder, once
-// they are older than twice the longest build. A temp folder that shares a folder with Blender's user folders
-// is not looked at.
-void removeOldJobFolders(const BlenderInstall& blender)
-{
-    std::error_code ec;
-    const fs::path temp = fs::temp_directory_path(ec);
-    if (ec || temp.empty() || !temp.is_absolute() || blenderpaths::namesBlenderFoundation(temp)) return;
-    const BlenderUserFolders folders = blenderUserFolders(blender);
-    std::vector<fs::path> kept{folders.config, folders.scripts, folders.extensions, folders.datafiles, folders.blenderKitData};
-    if (const std::wstring app = blenderpaths::environmentText(L"APPDATA"); !app.empty()) {
-        kept.push_back(fs::path(app) / L"Blender Foundation");
-    }
-    for (const fs::path& other : kept) {
-        if (!other.empty() && blenderpaths::overlaps(temp, other)) return;
-    }
-
-    FILETIME nowTime{};
-    GetSystemTimeAsFileTime(&nowTime);
-    const auto ticks = [](const FILETIME& time) {
-        return (static_cast<unsigned long long>(time.dwHighDateTime) << 32) | time.dwLowDateTime;
-    };
-    const unsigned long long now = ticks(nowTime);
-    const unsigned long long oldest = static_cast<unsigned long long>(kBuildTimeout.count()) * 2ULL * 10000000ULL;
-
-    std::vector<std::wstring> named;
-    WIN32_FIND_DATAW found{};
-    const HANDLE find = FindFirstFileExW(blenderpaths::longPath(temp / L"plynth-ext-*").c_str(), FindExInfoBasic, &found,
-                                         FindExSearchNameMatch, nullptr, 0);
-    if (find == INVALID_HANDLE_VALUE) return;
-    do {
-        const std::wstring name = found.cFileName;
-        if (isJobFolderName(name)) named.push_back(name);
-    } while (FindNextFileW(find, &found));
-    FindClose(find);
-    // The times are read from the folder itself, because the listing may hold older copies of them.
-    for (const std::wstring& name : named) {
-        WIN32_FILE_ATTRIBUTE_DATA data{};
-        if (!GetFileAttributesExW(blenderpaths::longPath(temp / name).c_str(), GetFileExInfoStandard, &data)) continue;
-        if (!(data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) continue;
-        const unsigned long long written = ticks(data.ftLastWriteTime);
-        if (written < now && now - written > oldest) removeTree(temp / name);
-    }
 }
 
 }
@@ -399,6 +278,7 @@ BuildMaterialSource buildMaterialSourceFor(const MaterialCatalog& catalog)
                         if (map.origin != MapOrigin::None && !map.file.empty()) state.material.extraMaps[channel] = absolute(map);
                     }
                     if (!state.material.extraMaps.empty()) state.material.surface = read.info.maps.surface;
+                    state.material.glass = record->materialClass == MaterialClass::Glass;
                     std::error_code ec;
                     std::vector<MapChannel> listed(allMapChannels().begin(), allMapChannels().end());
                     listed.insert(listed.end(), extraMapChannels().begin(), extraMapChannels().end());
@@ -523,12 +403,12 @@ std::optional<Vec2> problemPosition(const Plan& plan, const BuildProblem& proble
     return std::nullopt;
 }
 
-// "preparing", "blender", "finishing" or "done".
+// "preparing", "building", "finishing" or "done".
 std::string_view buildStageName(BuildStage stage)
 {
     switch (stage) {
     case BuildStage::Preparing: return "preparing";
-    case BuildStage::Blender: return "blender";
+    case BuildStage::Building: return "building";
     case BuildStage::Finishing: return "finishing";
     case BuildStage::Done: return "done";
     }
@@ -548,36 +428,22 @@ int BuildReport::warningCount() const
     return static_cast<int>(problems.size()) - errorCount();
 }
 
-namespace {
-
-// True when the job has furniture or catalog assets, the work a step cache saves.
-bool jobHasItemsOrAssets(const Json& params)
-{
-    if (params.contains("assets") && params["assets"].is_array() && !params["assets"].empty()) return true;
-    if (!params.contains("floors") || !params["floors"].is_array()) return false;
-    for (const Json& floor : params["floors"]) {
-        for (const char* key : {"items", "generator_items"}) {
-            if (floor.contains(key) && floor[key].is_array() && !floor[key].empty()) return true;
-        }
-    }
-    return false;
-}
-
-}
-
-// Builds a project.
+// Builds a project: the checks, the lock and the report, with the meshes made in memory and written as GLB.
 BuildReport runBuild(const BuildRequest& request, const std::function<void(const BuildProgress&)>& onProgress,
-                     std::stop_token stop)
+                           std::stop_token stop)
 {
     const auto started = std::chrono::steady_clock::now();
     BuildReport report;
     JobProgressFile* progressFile = nullptr;
-    const auto progress = [&](BuildStage stage, const BlenderProgress& blender = {}) {
-        if (progressFile) progressFile->update(buildStageName(stage), blender, buildStageMessage(stage));
+    const auto progress = [&](BuildStage stage, const BlenderProgress& step = {}) {
+        if (progressFile) {
+            progressFile->update(buildStageName(stage), step,
+                                 stage == BuildStage::Building && !step.step.empty() ? "Building: " + step.step : std::string(buildStageMessage(stage)));
+        }
         if (!onProgress) return;
         BuildProgress p;
         p.stage = stage;
-        p.blender = blender;
+        p.blender = step;
         onProgress(p);
     };
     progress(BuildStage::Preparing);
@@ -588,10 +454,6 @@ BuildReport runBuild(const BuildRequest& request, const std::function<void(const
         return report;
     }
     if (report.status = checkBuildable(request.project.plan); !report.status.ok()) return report;
-    if (!request.blender.usable()) {
-        report.status = fail(ErrorCode::BlenderNotFound, "There is no usable Blender to build with.");
-        return report;
-    }
     if (report.status = checkBuildPaths(request.projectFolder); !report.status.ok()) return report;
 
     const fs::path folder = buildFolder(request.projectFolder);
@@ -605,21 +467,15 @@ BuildReport runBuild(const BuildRequest& request, const std::function<void(const
         report.status = fail(ErrorCode::InUse, "Another build of this project is running.");
         return report;
     }
-    // Made only once this job holds the lock: a second attempt that is turned away never touches the cancel marker of
-    // the job that runs. It ends before the lock is released, so no marker outlives the job.
     const lockfile::CancelWatch cancelWatch(folder, stop);
     stop = cancelWatch.token();
 
     report.jobId = newJobId("build");
     report.startedAt = sessionNow();
-    // Made after the lock, so the file is removed before the lock and a reader never sees it without one.
     JobProgressFile shownProgress(folder, "build", report.jobId, report.startedAt);
     shownProgress.update(buildStageName(BuildStage::Preparing), {}, buildStageMessage(BuildStage::Preparing));
     progressFile = &shownProgress;
     report.planFingerprint = planFingerprint(request.project);
-    report.blenderVersion = request.blender.version ? formatBlenderVersion(*request.blender.version) : std::string();
-
-    removeOldJobFolders(request.blender);
 
     std::unique_ptr<AssetCatalog> catalog;
     std::unique_ptr<MaterialCatalog> materialCatalog;
@@ -637,236 +493,96 @@ BuildReport runBuild(const BuildRequest& request, const std::function<void(const
     const GeneratorLibrary none{};
     const GeneratorLibrary* library = source ? (generators ? &*generators : &none) : nullptr;
 
-    std::optional<AddonCache> addons;
-    if (const AddonCacheRead saved = readAddonCache(addonCacheFile()); saved.status.ok() && saved.cache &&
-                                                                       addonCacheMatches(*saved.cache, request.blender)) {
-        addons = saved.cache;
-    }
-
-    // Only a build that would copy asks Blender, and then the fresh answer alone decides what is built and copied.
-    std::vector<BuildProblem> addonProblems;
-    bool probed = false;
-    const bool wouldCopy = !request.addonSource.empty() && makeGeneratorBuildPlan(request.project.plan, library, addons).needsAddons;
-    if (wouldCopy) {
-        const fs::path extensions = blenderUserFolders(request.blender).extensions;
-        if (!request.addonSource.is_absolute() || extensions.empty() || !blenderpaths::sameText(request.addonSource, extensions)) {
-            addonProblems.push_back(addonWarning(
-                "Add-ons are copied only from the extensions folder of the Blender that builds, so none was copied for the generators."));
-        } else {
-            const BlenderRunOptions probeRun{true, std::min<std::chrono::seconds>(kAddonProbeTimeout, request.run.timeout),
-                                             request.run.scriptsFolder};
-            const AddonProbe probe = probeAddons(request.blender, addonCacheFile(), probeRun, stop);
-            if (probe.status.code == ErrorCode::Cancelled) {
-                report.status = probe.status;
-                report.elapsedMs = since(started);
-                return report;
-            }
-            if (probe.status.ok()) {
-                addons = probe.cache;
-                probed = true;
-            } else {
-                addons.reset();
-                addonProblems.push_back(addonWarning("No add-on was copied for the generators. " + probe.status.message));
-            }
-        }
-    }
-
     const auto checkStart = std::chrono::steady_clock::now();
-    // The build works from the resolved copy: varied furniture and materials, picked doors and windows, props.
     const BuildChoices choices = buildChoicesFrom(catalog.get(), materialCatalog.get());
     const ResolvedBuild resolved = resolveBuild(request.project, choices);
-    const BuildPlan plan = makeBuildPlan(resolved.project, source, materialSource, library, addons, &choices);
+    const BuildPlan plan = makeBuildPlan(resolved.project, source, materialSource, library, &choices);
     report.steps.push_back({std::string(kCheckStep), since(checkStart)});
-
-    BlenderRunOptions runOptions = request.run;
-    runOptions.factoryStartup = true;
-    runOptions.extensionsFolder.clear();
-    JobFolderGuard jobFolder;
-    if (probed && plan.generators.needsAddons) {
-        std::vector<std::string> wanted;
-        for (const BuildGenerator& generator : plan.generators.generators) {
-            wanted.insert(wanted.end(), generator.addons.begin(), generator.addons.end());
-        }
-        std::error_code tempError;
-        const fs::path temp = fs::temp_directory_path(tempError);
-        const fs::path own = tempError ? fs::path() : temp / pathFromUtf8(newJobId("plynth-ext"));
-        AddonFolderCopy copy;
-        if (own.empty() || !jobFolder.claim(own)) {
-            copy.status = fail(ErrorCode::CannotWrite, "No new folder for the copies could be made in the temp folder.");
-        } else {
-            copy = prepareAddonFolder(own, request.addonSource, request.blender, *addons, wanted, stop);
-        }
-        if (copy.status.code == ErrorCode::Cancelled && stop.stop_requested()) {
-            jobFolder.release();
-            report.status = copy.status;
-            report.elapsedMs = since(started);
-            return report;
-        }
-        if (copy.status.ok()) {
-            runOptions.extensionsFolder = own;
-        } else {
-            jobFolder.release();
-            addonProblems.push_back(addonWarning("The add-ons the generators need were not copied. " + copy.status.message));
-        }
-    }
     report.problems = plan.problems;
-    report.problems.insert(report.problems.end(), addonProblems.begin(), addonProblems.end());
-
-    const fs::path resultFile = folder / pathFromUtf8(kResultFileName);
-    Json job = makeBuildJob(resolved.project, plan, request.settings, request.projectFolder, report.jobId, resultFile);
-    if (request.reuse && jobHasItemsOrAssets(job["params"])) {
-        job["params"]["cache"] = Json{{"folder", pathToUtf8(folder / pathFromUtf8("cache"))}, {"version", 1}};
-        // Issue 174: step results shared by every project of the library, beside the library export cache.
-        if (request.library && !request.library->root.empty()) {
-            job["params"]["cache"]["library_folder"] = pathToUtf8(request.library->root / pathFromUtf8(kLibraryBuildCacheFolder));
-        }
+    for (const GeneratorFloorBuild& floor : plan.generators.floors) {
+        if (floor.items.empty()) continue;
+        BuildProblem problem;
+        problem.code = "generator_unavailable";
+        problem.severity = BuildSeverity::Warning;
+        problem.message = "Generator items are not built, so they were left out.";
+        problem.floor = floor.floor;
+        problem.step = std::string(kCheckStep);
+        report.problems.push_back(std::move(problem));
     }
 
-    // Rebuilding only the changed floors. The prints of the last build go before Blender starts, so a build that
-    // dies halfway is never taken for a good one; the new prints are written when this build is done.
-    const std::string workerCode = workerCodeHash(request.run.scriptsFolder.empty() ? blenderScriptsFolder() : request.run.scriptsFolder);
-    BuildPrints prints = buildPrintsOf(job, report.blenderVersion, workerCode);
-    prints.jobId = report.jobId;
-    const std::optional<BuildPrints> before = readBuildPrints(folder);
-    PartialDecision decision = decidePartialBuild(job, prints, before, partialStartFilesExist(folder, request.settings.writeFbx), request.full);
-
-    // Issue 170: the same inputs and the same files as the last build keep it, with no Blender run.
-    // The record is written after a build with reuse off as well, so the next build can keep what this one made.
-    const std::string inputs = jobInputsPrint(job["params"]);
-    BuildReport lastReport;
-    bool keep = false;
-    if (request.reuse && !request.full && canKeepBuild(prints, before, inputs, readBuildFiles(folder), folder)) {
-        const BuildReportRead last = readBuildReport(request.projectFolder);
-        std::error_code keepError;
-        if (last.status.ok() && !last.report.blendFile.empty() && fs::is_regular_file(last.report.blendFile, keepError)) {
-            lastReport = last.report;
-            keep = true;
-        }
-    }
-    if (!keep) {
-        removeBuildPrints(folder);
-        removeBuildFiles(folder);
-    }
-
-    // The files that say what this build used, written for a kept build as well.
-    const auto writeUsed = [&]() -> Status {
-        Json built = Json::object();
-        built["plan_fingerprint"] = report.planFingerprint;
-        built["plan"] = planToJson(resolved.project.plan);
-        const std::string planText = built.dump(2, ' ', false, Json::error_handler_t::replace) + "\n";
-        if (Status written = fileio::writeAtomic(folder / pathFromUtf8(kBuiltPlanFileName), planText); !written.ok()) return written;
-        UsedItems used;
-        used.planFingerprint = report.planFingerprint;
-        for (const BuildAsset& asset : plan.assets) used.assets.push_back(asset.id);
-        for (const BuildMaterial& material : plan.materials) used.materials.push_back(material.id);
-        return writeUsedItems(folder / pathFromUtf8(kUsedItemsFileName), used);
+    NativeBuildInput input;
+    input.project = &resolved.project;
+    input.plan = &plan;
+    input.projectFolder = request.projectFolder;
+    input.settings = request.settings;
+    input.library = request.library;
+    if (request.blender.usable()) input.blender = request.blender;
+    BlenderProgress current;
+    input.onStep = [&](std::string_view step, int index, int count) {
+        BlenderProgress& p = current;
+        p.step = std::string(step);
+        p.index = index;
+        p.count = count;
+        p.message = "Building: " + p.step;
+        progress(BuildStage::Building, p);
     };
-    if (keep) {
-        const std::string newId = report.jobId;
-        const SessionTime newStart = report.startedAt;
-        const std::vector<BuildStepTime> checkSteps = report.steps;
-        report = lastReport;
-        report.jobId = newId;
-        report.startedAt = newStart;
-        report.planFingerprint = planFingerprint(request.project);
-        report.steps = checkSteps;
-        report.kept = true;
-        report.reusedResults = 0;
-        report.rebuiltFloors.clear();
-        report.fullBuildReason.clear();
-        report.elapsedMs = since(started);
-        if (report.status = writeUsed(); !report.status.ok()) return report;
-        if (report.status = writeReport(folder, report); !report.status.ok()) return report;
-        progress(BuildStage::Done);
-        return report;
-    }
-
-    progress(BuildStage::Blender);
-    const auto runWorker = [&](const Json& worldJob) {
-        return runBlenderJob(
-            request.blender.executable, worldJob, folder, runOptions,
-            [&](const BlenderProgress& p) { progress(BuildStage::Blender, p); }, stop);
+    // The first build with an asset converts it, which can take minutes for a furnished building.
+    input.onAssetsConverted = [&](int done, int total) {
+        BlenderProgress p = current;
+        p.message = "Converting library assets, " + std::to_string(done) + " of " + std::to_string(total) + ". Each asset is converted once.";
+        progress(BuildStage::Building, p);
     };
-    BlenderJobRun run;
-    if (decision.partial) {
-        Json partialJob = job;
-        addPartialToJob(partialJob, decision, before->jobId);
-        const auto partialStart = std::chrono::steady_clock::now();
-        run = runWorker(partialJob);
-        bool usable = run.status.ok();
-        std::string why = run.status.message;
-        if (usable) {
-            const BuildWorkerOutput probe = readBuildResult(run.result, report.jobId);
-            usable = probe.header.status.ok();
-            why = probe.header.status.message;
-        }
-        // Anything that went wrong gives a build of everything at once, unless the user stopped it or it ran so
-        // long that a second run would only repeat the wait.
-        const bool stopped = run.status.code == ErrorCode::Cancelled;
-        const bool tooLong = run.status.code == ErrorCode::BlenderFailed && run.errorCode.empty() &&
-                             since(partialStart) > std::chrono::duration_cast<std::chrono::milliseconds>(request.run.timeout).count() / 2;
-        if (!usable && !stopped && !tooLong) {
-            decision.partial = false;
-            decision.floors.clear();
-            decision.reason = "The partial build did not finish: " + why;
-            run = runWorker(job);
-        }
-    } else {
-        run = runWorker(job);
-    }
-    report.fullBuildReason = decision.partial ? std::string() : decision.reason;
-    if (decision.partial) report.rebuiltFloors = decision.floors;
-    report.logFile = folder / pathFromUtf8(kBlenderLogFileName);
-
+    progress(BuildStage::Building);
+    NativeBuildOutcome outcome = buildNativeScene(input, stop);
+    report.steps.insert(report.steps.end(), outcome.steps.begin(), outcome.steps.end());
+    report.problems.insert(report.problems.end(), outcome.problems.begin(), outcome.problems.end());
+    report.objects = outcome.objects;
+    report.triangles = outcome.triangles;
+    report.counts = outcome.counts;
     progress(BuildStage::Finishing);
-    if (!run.status.ok()) {
-        report.status = run.status;
-        report.errorCode = run.errorCode;
-        if (run.status.code == ErrorCode::BlenderFailed) {
-            report.status.message += "\nThe log is in " + pathToUtf8(report.logFile);
-        }
+    if (!outcome.status.ok()) {
+        report.status = outcome.status;
         report.elapsedMs = since(started);
-        if (run.status.code == ErrorCode::Cancelled && stop.stop_requested()) return report;
+        if (outcome.status.code == ErrorCode::Cancelled && stop.stop_requested()) return report;
         writeReport(folder, report);
         return report;
     }
 
-    const BuildWorkerOutput out = readBuildResult(run.result, report.jobId);
-    if (!out.header.status.ok()) {
-        report.status = fail(ErrorCode::BlenderFailed, out.header.status.message + "\nThe log is in " + pathToUtf8(report.logFile));
-        report.errorCode = out.header.errorCode;
+    const auto writeStart = std::chrono::steady_clock::now();
+    GlbWriteOptions options;
+    options.embedTextures = false;
+    options.extras = true;
+    const fs::path glb = folder / pathFromUtf8(kBuildGlbFileName);
+    if (Status written = writeGlb(outcome.scene, glb, options); !written.ok()) {
+        report.status = written;
         report.elapsedMs = since(started);
         writeReport(folder, report);
         return report;
     }
-    report.blenderVersion = out.header.blenderVersion;
-    report.blendFile = folder / pathFromUtf8(out.blendFile);
-    if (!out.fbxFile.empty()) report.fbxFile = folder / pathFromUtf8(out.fbxFile);
-    if (!out.materialsFile.empty()) report.materialsFile = folder / pathFromUtf8(out.materialsFile);
-    report.objects = out.objects;
-    report.triangles = out.triangles;
-    report.counts = out.counts;
-    report.steps.insert(report.steps.end(), out.steps.begin(), out.steps.end());
-    report.problems.insert(report.problems.end(), out.problems.begin(), out.problems.end());
+    report.steps.push_back({"write_glb", since(writeStart)});
+    report.glbFile = glb;
     report.elapsedMs = since(started);
 
-    if (const Json& outJson = run.result; outJson.is_object() && outJson.contains("output") && outJson["output"].is_object()) {
-        const Json& reused = outJson["output"].contains("reused_results") ? outJson["output"]["reused_results"] : Json();
-        if (reused.is_number_integer() && reused.get<long long>() > 0) report.reusedResults = static_cast<int>(reused.get<long long>());
-    }
-    if (Status written = writeUsed(); !written.ok()) {
+    Json built = Json::object();
+    built["plan_fingerprint"] = report.planFingerprint;
+    built["wall_rounding"] = lookBevelWidth(resolved.project.settings.look, request.settings.bevelWidth);
+    built["plan"] = planToJson(resolved.project.plan);
+    const std::string planText = built.dump(2, ' ', false, Json::error_handler_t::replace) + "\n";
+    if (Status written = fileio::writeAtomic(folder / pathFromUtf8(kBuiltPlanFileName), planText); !written.ok()) {
         report.status = written;
         return report;
     }
-    // The next build compares itself with these. A build that cannot write them only loses the shortcut.
-    writeBuildPrints(folder, prints);
-    {
-        std::vector<std::string> names{std::string(kBuildBlendFileName), std::string(kPartialStateFileName)};
-        if (!out.fbxFile.empty()) names.push_back(out.fbxFile);
-        if (!out.materialsFile.empty()) names.push_back(out.materialsFile);
-        writeBuildFiles(folder, {report.jobId, inputs,
-                                 stampFiles(folder, names, {std::string(kBuildTexturesFolder), std::string(kBuildPreviewFolder),
-                                                            std::string(kBuildPreviewTexturesFolder)})});
+    UsedItems used;
+    used.planFingerprint = report.planFingerprint;
+    for (const BuildAsset& asset : plan.assets) used.assets.push_back(asset.id);
+    for (const BuildMaterial& material : plan.materials) used.materials.push_back(material.id);
+    if (Status written = writeUsedItems(folder / pathFromUtf8(kUsedItemsFileName), used); !written.ok()) {
+        report.status = written;
+        return report;
+    }
+    if (Status written = writeBuiltSlots(request.projectFolder, nativeBuiltSlots(outcome.scene)); !written.ok()) {
+        report.status = written;
+        return report;
     }
     if (Status written = writeReport(folder, report); !written.ok()) {
         report.status = written;
@@ -905,13 +621,9 @@ Json buildReportToJson(const BuildReport& report)
     json["job_id"] = report.jobId;
     json["started_at"] = formatSessionTime(report.startedAt);
     json["elapsed_ms"] = report.elapsedMs;
-    json["blender_version"] = report.blenderVersion;
     json["plan_fingerprint"] = report.planFingerprint;
     Json outputs = Json::object();
-    outputs["blend_file"] = pathOrNull(report.blendFile);
-    outputs["fbx_file"] = pathOrNull(report.fbxFile);
-    outputs["materials_file"] = pathOrNull(report.materialsFile);
-    outputs["log_file"] = pathOrNull(report.logFile);
+    outputs["glb_file"] = pathOrNull(report.glbFile);
     json["outputs"] = std::move(outputs);
     json["objects"] = report.objects;
     json["triangles"] = report.triangles;
@@ -934,9 +646,6 @@ Json buildReportToJson(const BuildReport& report)
     Json problems = Json::array();
     for (const BuildProblem& p : report.problems) problems.push_back(buildProblemToJson(p));
     json["problems"] = std::move(problems);
-    if (!report.rebuiltFloors.empty()) json["rebuilt_floors"] = report.rebuiltFloors;
-    if (report.kept) json["kept"] = true;
-    if (report.reusedResults > 0) json["reused_results"] = report.reusedResults;
     json["error_count"] = report.errorCount();
     json["warning_count"] = report.warningCount();
     return json;
@@ -1007,13 +716,10 @@ BuildReportRead readBuildReport(const fs::path& projectFolder)
         if (!time) throw std::string("/started_at");
         report.startedAt = *time;
         report.elapsedMs = whole(json, "elapsed_ms", "");
-        report.blenderVersion = text(json, "blender_version", "");
         report.planFingerprint = text(json, "plan_fingerprint", "");
         if (!json.contains("outputs") || !json["outputs"].is_object()) throw std::string("/outputs");
-        report.blendFile = path(json["outputs"], "blend_file", "/outputs");
-        report.fbxFile = path(json["outputs"], "fbx_file", "/outputs");
-        if (json["outputs"].contains("materials_file")) report.materialsFile = path(json["outputs"], "materials_file", "/outputs");
-        report.logFile = path(json["outputs"], "log_file", "/outputs");
+        // A build made with Blender, before 0.7.0, wrote no GLB file and its report names none.
+        if (json["outputs"].contains("glb_file")) report.glbFile = path(json["outputs"], "glb_file", "/outputs");
         report.objects = whole(json, "objects", "");
         report.triangles = whole(json, "triangles", "");
         if (!json.contains("counts") || !json["counts"].is_object()) throw std::string("/counts");
@@ -1029,18 +735,6 @@ BuildReportRead readBuildReport(const fs::path& projectFolder)
         if (counts.contains("roofs")) report.counts.roofs = static_cast<int>(whole(counts, "roofs", "/counts"));
         if (counts.contains("collision")) report.counts.collision = static_cast<int>(whole(counts, "collision", "/counts"));
         if (counts.contains("generators")) report.counts.generators = static_cast<int>(whole(counts, "generators", "/counts"));
-        if (json.contains("rebuilt_floors")) {
-            if (!json["rebuilt_floors"].is_array()) throw std::string("/rebuilt_floors");
-            for (const Json& floor : json["rebuilt_floors"]) {
-                if (!floor.is_string()) throw std::string("/rebuilt_floors");
-                report.rebuiltFloors.push_back(floor.get<std::string>());
-            }
-        }
-        if (json.contains("kept")) {
-            if (!json["kept"].is_boolean()) throw std::string("/kept");
-            report.kept = json["kept"].get<bool>();
-        }
-        if (json.contains("reused_results")) report.reusedResults = static_cast<int>(whole(json, "reused_results", ""));
         if (!json.contains("steps") || !json["steps"].is_array()) throw std::string("/steps");
         for (std::size_t i = 0; i < json["steps"].size(); ++i) {
             const std::string where = "/steps/" + std::to_string(i);

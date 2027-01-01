@@ -4,6 +4,7 @@
 #include "dialogs/DialogParts.h"
 #include "dialogs/PlainForm.h"
 #include "dialogs/Prompts.h"
+#include "links/UnrealPluginRow.h"
 #include "theme/ElideLabel.h"
 #include "theme/Icons.h"
 #include "theme/Theme.h"
@@ -89,6 +90,12 @@ SettingsDialog::SettingsDialog(LibraryHost& host, QWidget* parent)
     interfaceColumn->addWidget(buildInterfacePage());
     interfaceColumn->addStretch(1);
 
+    QWidget* engines = addSection("export", tr("Engines"), tr("The game engines Plynth sends to and their plugins"));
+    auto* enginesColumn = new QVBoxLayout(engines);
+    enginesColumn->setContentsMargins(0, 0, 0, 0);
+    enginesColumn->addWidget(buildEnginesPage());
+    enginesColumn->addStretch(1);
+
     QWidget* assistant = addSection("terminal", tr("Coding assistant"), tr("Set up a coding assistant you run yourself"));
     auto* assistantColumn = new QVBoxLayout(assistant);
     assistantColumn->setContentsMargins(0, 0, 0, 0);
@@ -156,7 +163,7 @@ QWidget* SettingsDialog::buildFoldersPage()
     folderRow(projects_, tr("Projects"), tr("Where new projects go and where the terminal starts"),
               tr("Choose the folder new projects go in"), [this]() { browseFolder(false); }, nullptr);
     QPushButton* useNewest = nullptr;
-    folderRow(blender_, tr("Blender"), tr("The blender.exe Plynth builds with"),
+    folderRow(blender_, tr("Blender"), tr("The blender.exe Plynth imports models with. A build and an export need no Blender"),
               tr("Pick blender.exe by hand. Blender is started once to read its version"), [this]() { browseBlender(); },
               &useNewest);
     useNewest->setText(tr("Use newest"));
@@ -215,6 +222,27 @@ QWidget* SettingsDialog::buildInterfacePage()
     });
     form->addRow(tr("Autosave every"), autosave_);
     return form;
+}
+
+// The engines page: what a plugin is for, then one row for each engine.
+QWidget* SettingsDialog::buildEnginesPage()
+{
+    const Theme& t = Theme::instance();
+    auto* page = new QWidget(this);
+    auto* column = new QVBoxLayout(page);
+    column->setContentsMargins(0, 0, 0, 0);
+    column->setSpacing(t.gap());
+    column->addWidget(parts::hint(tr("Plynth sends buildings to a game engine through a small plugin in your engine project. "
+                                     "Install it once in each project, then restart the engine."),
+                                  TextRole::Body, page));
+    unrealRow_ = new UnrealPluginRow(UnrealPluginRow::Mode::Row, page);
+    column->addWidget(unrealRow_);
+    return page;
+}
+
+bool SettingsDialog::pictureReady() const
+{
+    return !unrealRow_->isVisible() || unrealRow_->looked();
 }
 
 // The coding assistant page: what it does, its one button and the line for the result.

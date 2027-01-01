@@ -161,35 +161,6 @@ struct BuildSample {
 
 }
 
-TEST_CASE("build runs the worker and answers with the report", "[cli][build]") {
-    BuildSample flat("build-ok");
-    const std::string plan = readFile(flat.sample.folder / "plan.json");
-    const std::string project = readFile(flat.sample.folder / "project.json");
-
-    const auto outcome = flat.build();
-    REQUIRE(outcome.exitCode == kExitOk);
-    CHECK(outcome.answer.at("command") == "build");
-    const auto& result = outcome.answer.at("result");
-    requireReport(result);
-    CHECK(result.at("ok") == true);
-    CHECK(std::filesystem::exists(flat.buildFolder() / "building.blend"));
-    CHECK(std::filesystem::exists(flat.buildFolder() / "building.fbx"));
-    CHECK(std::filesystem::exists(flat.buildFolder() / "build.json"));
-    CHECK_FALSE(std::filesystem::exists(flat.buildFolder() / "build.lock"));
-
-    const auto codes = warningCodes(outcome);
-    CHECK(has(codes, "opening_does_not_fit"));
-    CHECK(has(codes, "missing_asset"));
-    CHECK(result.at("warning_count").get<int>() + result.at("error_count").get<int>() ==
-          static_cast<int>(result.at("problems").size()));
-    CHECK(codes.size() == result.at("problems").size());
-
-    const auto report = nlohmann::json::parse(readFile(flat.buildFolder() / "build.json"));
-    requireReport(report);
-
-    CHECK(readFile(flat.sample.folder / "plan.json") == plan);
-    CHECK(readFile(flat.sample.folder / "project.json") == project);
-}
 
 TEST_CASE("build writes progress lines in stage order on the progress stream", "[cli][build]") {
     BuildSample flat("build-progress");
@@ -212,14 +183,17 @@ TEST_CASE("build writes progress lines in stage order on the progress stream", "
         if (stages.empty() || stages.back() != stage) {
             stages.push_back(stage);
         }
-        if (stage == "blender") {
-            CHECK(line.at("index").get<int>() == lastIndex + 1);
+        if (stage == "building") {
+            // A long step may say more than once how far it is, so the index stays or goes up by one.
+            const int index = line.at("index").get<int>();
+            CHECK((index == lastIndex || index == lastIndex + 1));
+            CHECK(index >= 1);
             CHECK(line.at("count").get<int>() >= line.at("index").get<int>());
             CHECK_FALSE(line.at("step").get<std::string>().empty());
             lastIndex = line.at("index");
         }
     }
-    CHECK(stages == std::vector<std::string>{"preparing", "blender", "finishing", "done"});
+    CHECK(stages == std::vector<std::string>{"preparing", "building", "finishing", "done"});
     CHECK(lastIndex > 0);
     CHECK(lastIndex == lines[lines.size() - 3].at("count").get<int>());
 }
@@ -268,26 +242,7 @@ TEST_CASE("build refuses a folder that is not a project", "[cli][build]") {
     CHECK(errorCode(outcome) == "not_a_project");
 }
 
-TEST_CASE("build answers blender_failed when the worker fails and keeps a report", "[cli][build]") {
-    BuildSample flat("build-fail", "fail");
-    const auto outcome = flat.build();
-    CHECK(outcome.exitCode == kExitFailed);
-    CHECK(errorCode(outcome) == "blender_failed");
-    const auto report = nlohmann::json::parse(readFile(flat.buildFolder() / "build.json"));
-    requireReport(report);
-    CHECK(report.at("ok") == false);
-    CHECK(report.at("error").at("code") == "blender_failed");
-    CHECK_FALSE(std::filesystem::exists(flat.buildFolder() / "build.lock"));
-}
 
-TEST_CASE("build without a usable Blender is blender_not_found", "[cli][build]") {
-    BuildSample flat("build-noblender");
-    const auto outcome =
-        flat.sample.run({"build", "--blender", utf8(flat.sample.temp.path() / "none" / "blender.exe")});
-    CHECK(outcome.exitCode == kExitFailed);
-    CHECK(errorCode(outcome) == "blender_not_found");
-    CHECK_FALSE(std::filesystem::exists(flat.buildFolder()));
-}
 
 TEST_CASE("build without a library reports no_library and still builds", "[cli][build]") {
     BuildSample flat("build-nolibrary");

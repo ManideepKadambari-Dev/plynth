@@ -25,6 +25,8 @@ CMakeFiles/
 *.exp
 *.lib
 *.dll
+# The prebuilt Plynth Link module ships with Plynth, so a project loads it without compiling.
+!engines/unreal/PlynthLink/Prebuilt/**/Binaries/Win64/*.dll
 *.exe
 
 # Visual Studio

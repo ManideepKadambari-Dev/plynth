@@ -9,7 +9,7 @@ Each file is one generator. Copy it into `Library/generators/` (the library setu
 - `railing.py`: a straight railing with posts, a top rail and a middle rail.
 - `louvers.py`: upright or level fins at a spacing and angle over a rectangle, with optional rails, to hang in front of a wall or window.
 
-A generator starts with a docstring whose first line is `plynth-generator`, followed by one JSON object that declares its name, add-ons, parameters and size rule. It defines `generate(gen)`, which makes its mesh around the origin (bottom centre at 0, 0, 0, front toward -Y) and returns the objects. See `docs/GENERATORS.md`.
+A generator starts with a docstring whose first line is `plynth-generator`, followed by one JSON object that declares its name, parameters and size rule. It defines `generate(gen)`, which makes its mesh around the origin (bottom centre at 0, 0, 0, front toward -Y) and returns the objects. See `docs/GENERATORS.md`.
 
 Only add generators from people you trust: a generator is Python code that Blender runs during the build.
 

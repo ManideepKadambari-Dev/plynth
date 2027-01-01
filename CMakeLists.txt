@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(Plynth VERSION 0.6.2 LANGUAGES CXX)
+project(Plynth VERSION 0.7.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -17,6 +17,10 @@ include(cmake/PlynthCatchTests.cmake)
 option(PLYNTH_BUILD_TESTS "Build the unit tests" ON)
 # The headless Unreal test starts a real Unreal Editor, so it is only added on a PC that asks for it.
 option(PLYNTH_UNREAL_TESTS "Add the headless Unreal Engine link test" OFF)
+
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/CMakeLists.txt")
+    add_subdirectory(third_party)
+endif()
 
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/core/CMakeLists.txt")
     add_subdirectory(core)

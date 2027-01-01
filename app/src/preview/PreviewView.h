@@ -4,10 +4,12 @@
 
 #include <plynth/core/Plan.h>
 #include <plynth/core/Render.h>
+#include <plynth/core/native/ViewScene.h>
 
 #include <QWidget>
 
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -32,7 +34,7 @@ class PreviewView : public QWidget {
 public:
     explicit PreviewView(QWidget* parent = nullptr);
 
-    // Loads project/build/building.fbx when it exists, else shows the empty state. The plan gives the bounds.
+    // Loads project/build/building.glb when it exists, else shows the empty state. The plan gives the bounds.
     void setProject(const std::filesystem::path& folder, const plynth::Plan& plan);
     // Loads the file again after a new build, with the bounds of the plan.
     void reload(const plynth::Plan& plan);
@@ -43,9 +45,6 @@ public:
     void setRoofOptions(bool showRoofs, const QString& cutFloorId, const QStringList& hiddenFloorIds = {});
     bool showRoofs() const { return showRoofs_; }
     QString cutFloorId() const { return cutFloorId_; }
-    // The parts of the build in fbx's folder as scene parts, floors named by their place in floorIds. Empty
-    // when there is no parts.json or none of its files is there.
-    static QList<ModelView::Part> readParts(const std::filesystem::path& fbx, const std::vector<std::string>& floorIds);
     // Lights the scene with the project's sun and sky.
     void setLighting(const plynth::Lighting& lighting);
     void setPreset(ModelView::Preset preset);
@@ -66,7 +65,7 @@ public:
     bool pictureReady() const;
     ModelView* scene() const { return scene_; }
     // The path of the FBX of the open project, empty when there is no project folder.
-    std::filesystem::path fbxPath() const { return fbx_; }
+    std::filesystem::path glbPath() const { return glb_; }
 
     // The box of a building in scene metres (X right, Y up, Z toward the front of the plan).
     // lastFloor limits it to the floors up to that index (-1 for all) and withRoofs adds the roofs.
@@ -88,13 +87,23 @@ protected:
     void resizeEvent(QResizeEvent* event) override;
 
 private:
+    // The box of the building, and the top of the building when it is cut at each floor.
+    struct Bounds {
+        QVector3D low;
+        QVector3D high;
+        std::vector<QVector3D> cutHigh;
+    };
+
     void placeButtons();
     void showUnavailable(const QString& problem);
     QFrame* floatingGroup();
     void showLoadStep(const QString& step, int index, int percent);
     void endLoadSteps();
     void loadFile(const plynth::Plan& plan);
-    void partsRead(const QList<ModelView::Part>& parts);
+    void dropReader();
+    void loadNative(const plynth::Plan& plan);
+    void nativeRead(const std::shared_ptr<plynth::ViewSceneLoad>& view);
+    void updateWarning();
     void applyFilter();
 
     ModelView* scene_ = nullptr;
@@ -103,6 +112,8 @@ private:
     QFrame* choices_ = nullptr;
     QLabel* choicesHint_ = nullptr;
     QFrame* loading_ = nullptr;
+    QFrame* warning_ = nullptr;
+    QLabel* warningText_ = nullptr;
     ProgressLine* progress_ = nullptr;
     QPushButton* buildButton_ = nullptr;
     QToolButton* topButton_ = nullptr;
@@ -111,7 +122,7 @@ private:
     QToolButton* insideButton_ = nullptr;
     QToolButton* onlyButton_ = nullptr;
     std::optional<plynth::RenderOptions> selectionOptions_;
-    std::filesystem::path fbx_;
+    std::filesystem::path glb_;
     bool showRoofs_ = true;
     QStringList hiddenFloorIds_;
     QString cutFloorId_;
@@ -121,6 +132,7 @@ private:
     std::vector<QVector3D> cutHigh_;
     // Reads the files of the build on a worker before the scene loads them (issue 176).
     BackgroundTask* reader_ = nullptr;
+    std::filesystem::path readerGlb_; // the file reader_ reads
 };
 
 }

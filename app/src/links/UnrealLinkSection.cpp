@@ -1,6 +1,7 @@
 #include "UnrealLinkSection.h"
 
 #include "links/LinkRunner.h"
+#include "links/UnrealPluginRow.h"
 #include "theme/ElideLabel.h"
 #include "theme/PlainText.h"
 #include "theme/Theme.h"
@@ -109,6 +110,13 @@ UnrealLinkSection::UnrealLinkSection(plynth::ExportEditGuard& guard, QWidget* pa
     reportColumn_->setSpacing(t.unit());
     outer->addLayout(reportColumn_);
 
+    pluginLine_ = new UnrealPluginRow(UnrealPluginRow::Mode::Line, this);
+    pluginLine_->setLinkedSource([this]() { return options_.target ? options_.target->projectRoot : std::filesystem::path(); });
+    connect(pluginLine_, &UnrealPluginRow::stateChanged, this, [this]() {
+        updateEnabled();
+        emit statusChanged();
+    });
+
     runner_ = new LinkRunner(this);
     connect(runner_, &LinkRunner::searched, this, &UnrealLinkSection::searched);
     connect(runner_, &LinkRunner::sent, this, &UnrealLinkSection::sent);
@@ -181,7 +189,8 @@ void UnrealLinkSection::lookForEditors()
 // For screenshots: the status is known, or the section is not shown.
 bool UnrealLinkSection::pictureReady() const
 {
-    return !watching_ || searchedOnce_;
+    return (!watching_ || searchedOnce_) && (!pluginLine_->isVisible() || pluginLine_->looked()) && !sendForCheck_ &&
+           !runner_->running();
 }
 
 // Reads the link's switches from export-options.json, or why it cannot be read.
@@ -275,6 +284,10 @@ void UnrealLinkSection::clear()
 {
     for (QVBoxLayout* layout : {column_, reportColumn_}) {
         while (QLayoutItem* item = layout->takeAt(0)) {
+            if (item->widget() == pluginLine_) {
+                delete item;
+                continue;
+            }
             if (QWidget* widget = item->widget()) {
                 widget->hide();
                 widget->deleteLater();
@@ -297,6 +310,7 @@ void UnrealLinkSection::rebuild()
     clear();
     addHeading();
     addEditorStatus();
+    column_->addWidget(pluginLine_);
     addTargetLine();
     addSwitches();
     addLooks();
@@ -319,7 +333,7 @@ void UnrealLinkSection::rebuild()
 bool UnrealLinkSection::sendIsMain() const
 {
     return !locked_ && !state_.projectFolder.empty() && optionsProblem_.isEmpty() && state_.notice.isEmpty() &&
-           !state_.running && chosenEditor().has_value();
+           !state_.running && chosenEditor().has_value() && pluginLine_->ready();
 }
 
 // The editor's state in one or two words for the card's chip.
@@ -407,14 +421,13 @@ void UnrealLinkSection::addEditorStatus()
         return;
     }
     const std::vector<plynth::EngineEditor> open = openEditors();
-    const QString howTo = tr("In Unreal, turn on the Python Editor Script Plugin under Edit > Plugins, then tick Enable "
-                             "Remote Execution under Project Settings > Plugins > Python.");
+    const QString howTo = tr("Open your project in Unreal. Plynth finds it by itself.");
     if (open.empty()) {
         addLine(search_->editors.empty() ? tr("Unreal Engine is not open") : tr("Unreal Engine is open without a project"),
                 Tone::Neutral, TextRole::Label,
                 tr("No Unreal editor with a project answered. Plynth looks again every few seconds"));
         addLine(search_->editors.empty() ? howTo : tr("Open the project the building should go into."), Tone::Neutral,
-                TextRole::Small, tr("What Unreal needs so Plynth can reach it. Plynth installs nothing into Unreal"));
+                TextRole::Small, tr("Plynth sends to the project open in Unreal through its Plynth Link plugin"));
         return;
     }
     const std::optional<plynth::EngineEditor> chosen = chosenEditor();
@@ -514,7 +527,7 @@ void UnrealLinkSection::addSwitches()
     column_->addWidget(addBox(this, tr("Send as modular kit"), options_.kit,
                               tr("On: every unique wall, corner and opening piece is sent once, with collision, and a "
                                  "layout file saying where each goes, as well as the building. Off: the building only. "
-                                 "FBX and glTF exports always write the full building"),
+                                 "A plain GLB export always writes the full building"),
                               [this](bool on) { setKitEnabled(on); }));
     addLine(tr("Wall, corner and opening pieces to build with in the engine. They need a library folder."), Tone::Neutral,
             TextRole::Small, tr("What the modular kit is"));
@@ -1057,7 +1070,7 @@ void UnrealLinkSection::addLastSend()
     }
     if (r.timing) {
         const plynth::EngineLinkReport::Timing& tm = *r.timing;
-        const QString worker = tm.workerMs > 0 ? tr(" (Blender %1 s)").arg(tm.workerMs / 1000.0, 0, 'f', 1) : tr(" (kept)");
+        const QString worker = tm.workerMs > 0 ? tr(" (export %1 s)").arg(tm.workerMs / 1000.0, 0, 'f', 1) : tr(" (kept)");
         addRow(grid, tr("Time"),
                tr("Export %1 s%2, Unreal import %3 s, whole send %4 s")
                    .arg(tm.exportMs / 1000.0, 0, 'f', 1)
@@ -1192,6 +1205,9 @@ void UnrealLinkSection::addLastSend()
             if (check.status == "pass")
                 ++pass;
         addRow(grid, tr("Unreal checks"), tr("%1 of %2 passed").arg(pass).arg(r.checks.size()), false);
+        for (const plynth::EngineCheckResult& check : r.checks)
+            if (check.status != "pass" && check.status != "skipped" && !check.message.empty())
+                addRow(grid, tr("Unreal warns"), fromCore(check.message), false);
     }
     if (!r.notes.empty()) {
         QStringList notes;
@@ -1264,9 +1280,12 @@ void UnrealLinkSection::updateEnabled()
     for (const QPointer<QWidget>& widget : switches_)
         if (widget)
             widget->setEnabled(usable && !running);
-    const bool canSend = usable && !running && !state_.running && state_.notice.isEmpty() && chosenEditor().has_value();
+    const bool canSend = usable && !running && !state_.running && state_.notice.isEmpty() && chosenEditor().has_value() &&
+                         pluginLine_->ready();
     if (sendButton_) {
         sendButton_->setEnabled(canSend);
+        if (!pluginLine_->ready() && !pluginLine_->reason().isEmpty())
+            sendButton_->setToolTip(pluginLine_->reason());
         Theme::setRole(sendButton_, sendIsMain() ? Role::Primary : Role::Secondary);
     }
     if (anywayButton_)
@@ -1278,6 +1297,10 @@ void UnrealLinkSection::updateEnabled()
                                   chosenEditor().has_value());
     if (cleanButton_)
         cleanButton_->setEnabled(usable && !running && !state_.running && chosenEditor().has_value());
+    if (sendForCheck_ && sendIsMain()) {
+        sendForCheck_ = false;
+        QTimer::singleShot(0, this, [this]() { send(false); });
+    }
 }
 
 // Changes the link's options through core and writes them, unless a command line session has the project.
@@ -1552,6 +1575,12 @@ void UnrealLinkSection::send(bool force)
     if (runner_->send(std::move(request), std::move(context.settings)))
         startProgress(lastWasSync_ ? tr("Sync to Unreal") : tr("Send to Unreal"));
     rebuild();
+}
+
+void UnrealLinkSection::sendForCheck()
+{
+    sendForCheck_ = true;
+    updateEnabled();
 }
 
 // Asks first, then sends again with the failed checks of the last send left as they are.

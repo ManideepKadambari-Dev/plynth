@@ -169,7 +169,12 @@ def shader_principled(tree, socket, depth):
             return cut_out_principled(tree, node.inputs[0], first, False)
         return first or second
     if kind == "ShaderNodeAddShader":
-        return shader_principled(tree, node.inputs[0], depth + 1) or shader_principled(tree, node.inputs[1], depth + 1)
+        first = shader_principled(tree, node.inputs[0], depth + 1)
+        second = shader_principled(tree, node.inputs[1], depth + 1)
+        if first is not None and second is not None and first != second and all(
+                glass_behind(entry, depth + 1) is not None for entry in node.inputs):
+            return added_glass_principled(tree, first, second)
+        return first or second
     if kind == "ShaderNodeGroup" and node.node_tree is not None:
         return group_principled(tree, node, out, depth)
     if kind in OTHER_SHADERS:
@@ -259,11 +264,57 @@ def by_identifier(sockets, identifier):
     return next(s for s in sockets if s.identifier == identifier)
 
 
+GLOW_NAMES = ("Emission Color", "Emission Strength")
+
+
+# Says whether a Principled BSDF gives light. Files from before Blender 4 store no glow as black at strength 1, newer
+# ones as white at strength 0, so both inputs count.
+def glows(node):
+    colour, strength = (node.inputs[name] for name in GLOW_NAMES)
+    bright = resolve_link(strength) is not None or strength.default_value > 0.0
+    return bright and (resolve_link(colour) is not None or max(as_list(colour)[:3]) > 0.0)
+
+
+# Links a colour mixed from two others into a target. A side that is None is black.
+def link_mixed_colour(tree, factor, first, second, target):
+    mix = tree.nodes.new("ShaderNodeMix")
+    mix.data_type = "RGBA"
+    copy_input(tree, factor, by_identifier(mix.inputs, "Factor_Float"))
+    for side, source in (("A_Color", first), ("B_Color", second)):
+        entry = by_identifier(mix.inputs, side)
+        if source is None:
+            entry.default_value = (0.0, 0.0, 0.0, 1.0)
+        else:
+            copy_input(tree, source, entry)
+    tree.links.new(by_identifier(mix.outputs, "Result_Color"), target)
+
+
+# Sets the glow of a mix of two shaders of which at most one gives light. That one keeps its strength and its colour
+# fades to black with the mix. Returns False when both give light, which mixes like every other input.
+def mix_one_glow(tree, factor, first, second, made):
+    colour, strength = (made.inputs[name] for name in GLOW_NAMES)
+    lit = [glows(first), glows(second)]
+    if all(lit):
+        return False
+    if not any(lit):
+        colour.default_value = (0.0, 0.0, 0.0, 1.0)
+        strength.default_value = 0.0
+        return True
+    source = first if lit[0] else second
+    copy_input(tree, source.inputs["Emission Strength"], strength)
+    link_mixed_colour(tree, factor, first.inputs["Emission Color"] if lit[0] else None,
+                      second.inputs["Emission Color"] if lit[1] else None, colour)
+    return True
+
+
 # Makes a Principled BSDF whose inputs mix those of two Principled BSDFs by the mix shader's factor. Inputs
 # that are equal values are copied, and the normal is not mixed: the first linked one is used.
 def mixed_principled(tree, factor, first, second):
     made = new_principled(tree)
+    glow_done = mix_one_glow(tree, factor, first, second, made)
     for name in read_names(made):
+        if glow_done and name in GLOW_NAMES:
+            continue
         a, b, target = first.inputs[name], second.inputs[name], made.inputs[name]
         same = not a.is_linked and not b.is_linked and as_list(a) == as_list(b)
         if name in COPIED_NAMES or same:
@@ -276,6 +327,27 @@ def mixed_principled(tree, factor, first, second):
         copy_input(tree, a, by_identifier(mix.inputs, "A_" + kind))
         copy_input(tree, b, by_identifier(mix.inputs, "B_" + kind))
         tree.links.new(by_identifier(mix.outputs, "Result_" + kind), target)
+    return made
+
+
+# Makes a Principled BSDF for two glass shaders added together. Their colours add up, as crystal is often a red, a green
+# and a blue glass that are clear together; everything else is the first one's.
+def added_glass_principled(tree, first, second):
+    made = new_principled(tree)
+    for name in read_names(made):
+        if name != "Base Color":
+            copy_input(tree, first.inputs[name], made.inputs[name])
+    weight, source = transmission_input(made), transmission_input(first)
+    if weight is not None and source is not None:
+        copy_input(tree, source, weight)
+    total = tree.nodes.new("ShaderNodeMix")
+    total.data_type = "RGBA"
+    total.blend_type = "ADD"
+    total.clamp_result = True
+    by_identifier(total.inputs, "Factor_Float").default_value = 1.0
+    copy_input(tree, first.inputs["Base Color"], by_identifier(total.inputs, "A_Color"))
+    copy_input(tree, second.inputs["Base Color"], by_identifier(total.inputs, "B_Color"))
+    tree.links.new(by_identifier(total.outputs, "Result_Color"), made.inputs["Base Color"])
     return made
 
 

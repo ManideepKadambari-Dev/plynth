@@ -100,9 +100,26 @@ struct PartSlot {
 std::vector<PartSlot> partSlots(const Plan& builtPlan, const std::vector<BuiltMaterial>& materials,
                                 const std::vector<BuiltObjectSlots>& objects);
 
+// What a build made that the part slots are worked out from, saved as build/part-slots.json: every slot with the material
+// or neutral surface it shows, and every object with its slots. Only name, material and surface of a material are kept.
+struct BuiltSlots {
+    std::vector<BuiltMaterial> materials;
+    std::vector<BuiltObjectSlots> objects;
+};
+
+inline constexpr std::string_view kBuiltSlotsFileName = "part-slots.json";
+inline constexpr std::string_view kBuiltSlotsFormat = "plynth-built-slots";
+inline constexpr int kBuiltSlotsVersion = 1;
+
+// Writes build/part-slots.json of a project through a temporary file. CannotWrite.
+Status writeBuiltSlots(const std::filesystem::path& projectFolder, const BuiltSlots& slots);
+
+// Reads it back. Empty when there is none or it cannot be read.
+std::optional<BuiltSlots> readBuiltSlots(const std::filesystem::path& projectFolder);
+
 // The part slots a build of this plan can place textures on (SurfaceUvs.h): partSlots of the plan with the
-// objects of the last build in projectFolder (build/materials.json, when there is one) and the objects every build
-// of the plan makes whatever their materials (the walls, thresholds, room floors and ceilings, stairs, roof
+// objects of the last build in projectFolder (build/part-slots.json, or build/materials.json of a build made before
+// 0.7.0, when there is one) and the objects every build of the plan makes whatever their materials (the walls, thresholds, room floors and ceilings, stairs, roof
 // sections and trim of each floor). A slot that needs the material slots of an object the last build did not make
 // (a slab part, a fill part, a deck) is missing until that object has been built once.
 std::vector<PartSlot> buildPartSlots(const Plan& plan, const std::filesystem::path& projectFolder);
@@ -119,13 +136,13 @@ Json partMatchToJob(const PartMatch& match);
 // with the match fields that are set and nothing else.
 Json partSlotsToJob(const std::vector<PartSlot>& partSlots);
 
-// What the worker reports for each part slot it made (ExportJob.h result "part_slots"): the slot, its shared
+// What an export says of each part slot it made (the report's "part_slots"): the slot, its shared
 // slot and the object. Only slots that got at least one face are listed.
 struct UsedPartSlot {
     std::string name;
     std::string base;   // the shared slot name whose material it shows
-    std::string object; // the exported object; for the unreal profile the joined group mesh
-    std::string label;  // plain words from the job's PartSlot; filled by Plynth, not the worker; empty in older reports
+    std::string object; // the exported object that holds it
+    std::string label;  // plain words from the PartSlot; empty in older reports
 
     bool operator==(const UsedPartSlot&) const = default;
 };

@@ -444,17 +444,34 @@ RoomShapeScope::~RoomShapeScope()
     activeShapeScope = previous_;
 }
 
-// Gives the remembered shape when a scope for this floor is open, else works it out.
-RoomShape roomShape(const Floor& floor, const Room& room)
+// Gives the shape remembered by the innermost scope of this floor, working it out the first time. Null without one.
+const RoomShape* RoomShapeScope::remembered(const Floor& floor, const Room& room)
 {
     for (RoomShapeScope* scope = activeShapeScope; scope; scope = scope->previous_) {
         if (scope->floor_ != &floor) continue;
-        auto found = scope->shapes_.find(room.id);
-        if (found != scope->shapes_.end() && found->second.walls == room.walls) return found->second.shape;
+        const auto found = scope->shapes_.find(room.id);
+        if (found != scope->shapes_.end() && found->second.walls == room.walls) return &found->second.shape;
         RoomShape shape = computeRoomShape(floor, room);
-        scope->shapes_[room.id] = {room.walls, shape};
-        return shape;
+        Entry& entry = scope->shapes_[room.id];
+        entry = {room.walls, std::move(shape)};
+        return &entry.shape;
     }
+    return nullptr;
+}
+
+// Says whether a scope of this floor is open on this thread.
+bool RoomShapeScope::openFor(const Floor& floor)
+{
+    for (const RoomShapeScope* scope = activeShapeScope; scope; scope = scope->previous_) {
+        if (scope->floor_ == &floor) return true;
+    }
+    return false;
+}
+
+// Gives the remembered shape when a scope for this floor is open, else works it out.
+RoomShape roomShape(const Floor& floor, const Room& room)
+{
+    if (const RoomShape* known = RoomShapeScope::remembered(floor, room)) return *known;
     return computeRoomShape(floor, room);
 }
 
@@ -535,7 +552,12 @@ RoomShape computeRoomShape(const Floor& floor, const Room& room)
 Id roomAt(const Floor& floor, Vec2 position)
 {
     for (const Room& room : floor.rooms) {
-        const RoomShape shape = roomShape(floor, room);
+        // A remembered shape is looked at in place: copying it for every room of every item is slow on a large floor.
+        if (const RoomShape* known = RoomShapeScope::remembered(floor, room)) {
+            if (known->closed && insideRings(position, known->rings)) return room.id;
+            continue;
+        }
+        const RoomShape shape = computeRoomShape(floor, room);
         if (shape.closed && insideRings(position, shape.rings)) return room.id;
     }
     return {};

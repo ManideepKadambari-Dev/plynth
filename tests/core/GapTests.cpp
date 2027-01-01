@@ -58,59 +58,6 @@ TEST_CASE("requestCancel writes the marker only while a job holds the lock", "[g
     CHECK(fs::exists(project / "build" / "cancel.request"));
 }
 
-TEST_CASE("a cancel request stops a running build and leaves no marker for the next one", "[gaps]") {
-    TestLibrary lib("gaps-build-cancel");
-    const fs::path project = lib.tmp.path() / "Project";
-    fs::create_directories(project);
-    BuildRequest request;
-    request.projectFolder = project;
-    request.reuse = false;
-    request.project = buildProject();
-    clearMaterialDefaults(request.project);
-    request.library = lib.paths;
-    request.blender = inspectBlender(makeFakeBlender(lib.tmp.path() / "blender", "5.2.0", "hang"));
-    request.run.scriptsFolder = makeFakeScripts(lib.tmp.path() / "scripts");
-    lib.add("sofa", "Sofa", {"sofa"});
-
-    fs::create_directories(project / "build");
-    std::ofstream(project / "build" / "cancel.request") << "left from before";
-    std::atomic<bool> done = false;
-    // Waits until the job's Blender has started, then asks once and never again. The fake job hangs until it is
-    // stopped, so the build cannot end between the request and the marker being seen, and no request can land
-    // after the build removed the marker. If the job never starts within 30 seconds it asks anyway, so the test
-    // ends with failed checks instead of hanging.
-    const fs::path argsLog = lib.tmp.path() / "blender" / "fake_args.log";
-    const auto jobStarted = [&]() {
-        std::ifstream in(argsLog, std::ios::binary);
-        std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-        return text.find("--job") != std::string::npos;
-    };
-    std::thread canceller([&] {
-        for (int i = 0; i < 300 && !done && !jobStarted(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
-        for (int i = 0; i < 300 && !done; ++i) {
-            if (requestCancel(project)) return;
-            std::this_thread::sleep_for(std::chrono::milliseconds(100));
-        }
-    });
-    const BuildReport report = runBuild(request);
-    done = true;
-    canceller.join();
-    CHECK(report.status.code == ErrorCode::Cancelled);
-    CHECK_FALSE(fs::exists(project / "build" / "cancel.request"));
-    CHECK_FALSE(fs::exists(project / "build" / "build.lock"));
-
-    // Every start of Blender, the version check and the job, keeps scripts inside .blend files from running.
-    std::ifstream log(lib.tmp.path() / "blender" / "fake_args.log", std::ios::binary);
-    std::string line;
-    int starts = 0;
-    while (std::getline(log, line)) {
-        if (line.find_first_not_of('\r') == std::string::npos) continue;
-        ++starts;
-        INFO(line);
-        CHECK(line.find("--disable-autoexec") != std::string::npos);
-    }
-    CHECK(starts >= 2);
-}
 
 TEST_CASE("recoverAutosave saves the autosave or throws it away", "[gaps]") {
     TempDir tmp("gaps-recover");

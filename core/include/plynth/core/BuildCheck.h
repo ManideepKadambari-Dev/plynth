@@ -17,7 +17,7 @@ namespace plynth {
 
 using Json = nlohmann::ordered_json;
 
-// Checking a build without running Blender, and previewing a variation without building (issues 41 and 50).
+// Checking a build without building, and previewing a variation without building (issues 41 and 50).
 // The app's "Check build" action and the Variation group of the Properties panel use the same calls as
 // "plynth build --check" and "plynth variation preview", so both list the same problems and choices.
 

@@ -29,47 +29,14 @@ using Json = nlohmann::ordered_json;
 
 // Building a project (DESIGN.md section 7.13): one call that the app's Build button and "plynth build" both
 // use. It writes into the project's build/ folder (DESIGN.md section 5), which can always be deleted:
-//   build/building.blend   the Blender file, a normal file the user can open and edit
-//   build/building.fbx     what the 3D preview loads
-//   build/materials.json   which image goes into which channel of each built material, for the 3D preview
-//   build/textures/        constant images of the neutral looks
-//   build/preview_textures/ copies of large images scaled to kPreviewTextureSize, used by building.fbx only
+//   build/building.glb     the whole building, what the 3D view loads and what the export reads
 //   build/build.json       the report of the last build, schema/build-report.schema.json
 //   build/built-plan.json  the plan and fingerprint of the last successful build, for the export checks
-//   build/job.json, build/result.json, build/blender.log   the last job, its result and Blender's output
-//   build/build.lock       while a build or an export runs (an export reads building.blend, so the two never
+//   build/build.lock       while a build or an export runs (an export reads building.glb, so the two never
 //                          run at the same time)
 //   build/progress.json    while a build or an export runs, how far it has come (JobProgress.h)
-//   build/export_work/     the job, result and Blender log of the last export (Export.h)
-// Nothing in the project's plan or settings is changed.
-//
-// Generators and add-ons: a build reads the library's generators and the add-on cache, which counts only when
-// it was made by the build's Blender, and always runs with factory startup. Add-ons are copied only from
-// BuildRequest::addonSource, which prepareAddonFolder accepts only when it is the user's extensions folder of
-// the build's Blender (Addons.h).
-// A build would copy when addonSource is that folder and, by the saved cache or with no matching cache, an item
-// to build needs add-ons. Only such a build asks Blender, and it always asks, however new the cache is:
-//   - probeAddons runs once first, as it always runs (factory startup, private folders, preferences read as
-//     data). The saved cache never decides what is copied: the build plan and the copy use the fresh result
-//     alone, so an add-on switched off since the last check is not copied and the items that need it are left
-//     out with generator_unavailable
-//   - that probe may take the shorter of kAddonProbeTimeout and run.timeout, and it uses run.scriptsFolder.
-//     Running out of time is a failed probe, only a stop cancels
-//   - when the probe fails nothing is copied, runBuild gives one generator_unavailable warning and the build
-//     goes on with no cache at all, the saved one included. When it is cancelled the build is Cancelled and
-//     the build job is not started
-//   - only the add-ons of the generators of items that are built are asked for, so one of an item that is left
-//     out, or of a generator no item uses, is never read
-//   - the job gets a new folder plynth-ext-<8 hex> in the temp folder (prepareAddonFolder). It is removed
-//     however the run ends: success, failure, timeout, cancel or an exception, and only after Blender stopped
-//   - a folder that a killed Plynth or a held file left behind is removed by a later build: each build first
-//     removes folders of exactly that name form in the temp folder that are older than twice kBuildTimeout,
-//     following no link
-//   - a copy that fails or is refused gives one generator_unavailable warning, and the build runs on without it
-// Any other build runs no probe and copies nothing: no item needs an add-on, the saved cache says the needed
-// ones are off, or there is no addonSource. An addonSource that is not that folder is not probed for either
-// and gives the warning of a refused copy. With no addonSource the worker reports generator_unavailable for
-// the items that need an add-on.
+// Nothing in the project's plan or settings is changed. The build runs inside Plynth and needs no Blender, except
+// to convert a library asset that is a .blend file, once.
 
 inline constexpr std::string_view kBuildReportFileName = "build.json";
 inline constexpr std::string_view kBuiltPlanFileName = "built-plan.json";
@@ -110,25 +77,13 @@ struct BuildRequest {
     std::filesystem::path projectFolder;  // must exist; the plan is taken from project, not from the folder
     Project project;                      // the app passes what it has in memory, saved or not
     std::optional<LibraryPaths> library;  // empty: no library, items are left out (no_library)
-    BlenderInstall blender;               // a usable install from chooseBlender
-    BlenderRunOptions run{true, kBuildTimeout, {}};
+    BlenderInstall blender;               // only for converting a library asset saved as .blend; empty is fine
     BuildSettings settings;
-    // Where add-ons may be copied from for this build. The app's Build and "plynth build" set it to
-    // blenderUserFolders(blender).extensions after choosing Blender, and nothing else sets it. Empty, the
-    // default: none are copied. runBuild never fills it in. run.extensionsFolder is not used.
-    std::filesystem::path addonSource;
-    // True builds everything, even when only some floors changed ("plynth build --full", the app's "Build
-    // everything"). False lets runBuild rebuild only the changed floors when it can do so safely (BuildPartial.h).
-    bool full = false;
-    // Issue 170. True: a build whose prints, settings and input files equal the last build's keeps it (no Blender
-    // run), and the worker reuses cached step results in build/cache/. False ("plynth build --no-reuse", the app's
-    // "Build everything from scratch") makes everything again and writes no cache.
-    bool reuse = true;
 };
 
 enum class BuildStage {
     Preparing, // "preparing": checks, the build plan and the job
-    Blender,   // "blender": the worker runs; step, index and count come from it
+    Building,  // "building": the steps run; step, index and count come from them
     Finishing, // "finishing": reading the result and writing build.json
     Done,      // "done"
 };
@@ -150,35 +105,25 @@ struct BuildReport {
     std::string jobId;             // "build-3f9a07c1"
     SessionTime startedAt{};
     long long elapsedMs = 0;
-    std::string blenderVersion;
     std::string planFingerprint;
-    std::filesystem::path blendFile; // absolute; empty when the build failed
-    std::filesystem::path fbxFile;   // absolute; empty when the build failed or none was asked for
-    std::filesystem::path materialsFile; // build/materials.json, absolute; empty when fbxFile is
-    std::filesystem::path logFile;   // build/blender.log, once Blender ran
+    std::filesystem::path glbFile;   // build/building.glb, absolute; empty when the build failed
     long long objects = 0;
     long long triangles = 0;
     BuildCounts counts;
-    std::vector<BuildStepTime> steps; // "check" from core first, then the worker's steps in order
-    // Core's problems (makeBuildPlan), then the worker's, each list in its own order.
+    std::vector<BuildStepTime> steps; // "check" from core first, then the steps in order
+    // Core's problems (makeBuildPlan), then the steps', each list in its own order.
     std::vector<BuildProblem> problems;
-    // The floors this build made again while it kept the others from the last build, in job order. Empty for a
-    // build of everything, which says why in fullBuildReason (empty when the report was read from a file).
-    std::vector<std::string> rebuiltFloors;
-    std::string fullBuildReason;
-    // Issue 170.
-    bool kept = false;      // nothing changed, the last build was kept; build.json "kept", written only when true
-    int reusedResults = 0;  // cached step results the worker used; "reused_results", written only when above 0
-
     int errorCount() const;
     int warningCount() const;
 };
 
 // Builds a project: checkBuildable, takes build/build.lock (InUse while another build holds a lock that is
-// younger than kBuildTimeout and whose process still runs; a stale lock is taken over), makeBuildPlan with
-// the library's catalogs and generators, makeBuildJob, runBlenderJob in build/, readBuildResult, then writes build/build.json
-// and removes the lock, also after a failure. A report is written for every build that got past the lock,
-// failed or not. Blocks; the app runs it on a worker thread and passes stop for its Cancel button.
+// younger than kBuildTimeout and whose process still runs; a stale lock is taken over), makeBuildPlan with the
+// library's catalogs, the native steps (native/NativeBuild.h) and build/building.glb (GlbWriter.h, textures not
+// embedded, written through a temporary file and a rename), then build/build.json, and removes the lock, also after
+// a failure. steps holds "check" from core first, then each native step, then "write_glb". A report is written for
+// every build that got past the lock, failed or not. Blocks; the app runs it on a worker thread and passes stop for
+// its Cancel button.
 BuildReport runBuild(const BuildRequest& request, const std::function<void(const BuildProgress&)>& onProgress = {},
                      std::stop_token stop = {});
 
@@ -198,7 +143,8 @@ struct BuildReportRead {
 
 // Reads projectFolder/build/build.json, for the app when it opens a project. A report written before milestone
 // 9 has no materials count and no materials_file; they read as 0 and empty. One written before milestone 10
-// has no collision count; it reads as 0. So does a missing generators count.
+// has no collision count; it reads as 0. So does a missing generators count. One of a build made with Blender, before
+// 0.7.0, names no GLB file: glbFile is empty although the status is ok, and the project must be built again.
 BuildReportRead readBuildReport(const std::filesystem::path& projectFolder);
 
 // build/materials.json, schema/build-materials.schema.json: for each Blender material of the built surfaces
@@ -215,11 +161,6 @@ enum class AlphaMode {
     Opaque, // "opaque"
     Blend,  // "blend": the opacity map is used
 };
-
-// Issue 174. The build cache shared by every project of a library, under its root: the build job's cache
-// "library_folder" (schema/blender-job.schema.json), written with the cache object when a library is set. It sits
-// beside the library export cache, is deleted with it, and is never packed or listed.
-inline constexpr std::string_view kLibraryBuildCacheFolder = "cache/build";
 
 struct BuiltMaterial {
     std::string name;                 // the Blender and FBX material name: the slot name, for example "Living_Floor"

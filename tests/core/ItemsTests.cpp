@@ -2,6 +2,7 @@
 #include "TestSupport.h"
 
 #include <plynth/core/Items.h>
+#include <plynth/core/Rooms.h>
 #include <plynth/core/WallGeometry.h>
 
 #include <catch2/catch_approx.hpp>
@@ -266,6 +267,43 @@ TEST_CASE("snapItemPosition slides a footprint onto a wall face", "[core][items]
         REQUIRE(s.walls.empty());
         REQUIRE_FALSE(s.toGrid);
     }
+}
+
+TEST_CASE("the problems of a floor are the same however its rooms are remembered", "[core][items][problems]") {
+    Floor f = roomFloor();
+    // The sofa at y 0.4 reaches 0.15 m into the 0.2 m wall w1. The lamp stands in the corner where w2 and w3 meet. The
+    // sofa in the middle is more than a metre from every wall.
+    f.items = {makeItem("i1", "sofa", 2, 2, kSofa), makeItem("i2", "sofa", 2, 0.4, kSofa),
+               makeItem("i3", "lamp", 3.95, 3.95, {0.1, 0.1, 0.5})};
+    const std::vector<std::string> expected = {"Sofa i2 sticks out of room r1.", "Sofa i2 overlaps wall w1.",
+                                               "Lamp i3 sticks out of room r1.", "Lamp i3 overlaps wall w2.",
+                                               "Lamp i3 overlaps wall w3."};
+    const auto messages = [](const std::vector<ItemProblem>& problems) {
+        std::vector<std::string> out;
+        for (const ItemProblem& p : problems) out.push_back(p.message);
+        return out;
+    };
+
+    REQUIRE_FALSE(RoomShapeScope::openFor(f));
+    CHECK(messages(itemProblems(f)) == expected);
+    CHECK_FALSE(RoomShapeScope::openFor(f));
+    {
+        const RoomShapeScope scope(f);
+        REQUIRE(RoomShapeScope::openFor(f));
+        CHECK(messages(itemProblems(f)) == expected);
+        CHECK(messages(itemProblems(f)) == expected);
+        CHECK(messages(checkItem(f, f.items[1])) == std::vector<std::string>{expected[0], expected[1]});
+        Floor copy = f;
+        CHECK_FALSE(RoomShapeScope::openFor(copy));
+    }
+    // Once the scope is gone, a moved wall counts at once: with w1 at y 1 its band ends at 1.1. The sofa in the middle
+    // begins at y 1.55, and at 0.95 once its centre is at 1.4.
+    for (Point& p : f.points)
+        if (p.y == 0.0) p.y = 1.0;
+    f.items.resize(1);
+    CHECK(itemProblems(f).empty());
+    f.items[0].y = 1.4;
+    CHECK(messages(itemProblems(f)) == std::vector<std::string>{"Sofa i1 sticks out of room r1.", "Sofa i1 overlaps wall w1."});
 }
 
 TEST_CASE("checkItem reports where an item stands", "[core][items][problems]") {
@@ -591,16 +629,6 @@ TEST_CASE("generator item problems follow the generator lookup", "[core][items][
         REQUIRE(kindsOf(problems) == std::vector<ItemProblemKind>{ItemProblemKind::MissingGenerator});
         REQUIRE(itemProblemName(ItemProblemKind::MissingGenerator) == "missing_generator");
     }
-    SECTION("an unavailable generator names the reason") {
-        GeneratorItemState state;
-        state.available = false;
-        state.unavailableReason = "Needs the Archimesh add-on, which is not enabled in Blender.";
-        state.size = ItemSize{0.3, 0.3, 2.7};
-        const auto problems = checkItem(f, f.items[0], assets, lookupWith(state));
-        REQUIRE(kindsOf(problems) == std::vector<ItemProblemKind>{ItemProblemKind::GeneratorUnavailable});
-        REQUIRE(problems[0].message == "Column i1 needs the Archimesh add-on, which is not enabled in Blender.");
-        REQUIRE(itemProblemName(ItemProblemKind::GeneratorUnavailable) == "generator_unavailable");
-    }
     SECTION("values that do not fit, or another size, are a change") {
         GeneratorItemState state;
         state.valuesFit = false;
@@ -615,9 +643,9 @@ TEST_CASE("generator item problems follow the generator lookup", "[core][items][
     SECTION("an asset item is not checked against the generator lookup") {
         f.items.push_back(makeItem("i2", "sofa", 1, 1, kSofa));
         GeneratorItemState state;
-        state.available = false;
+        state.valuesFit = false;
         const auto problems = checkItem(f, f.items[1], {}, lookupWith(state));
-        REQUIRE_FALSE(has(problems, ItemProblemKind::GeneratorUnavailable));
+        REQUIRE_FALSE(has(problems, ItemProblemKind::GeneratorChanged));
         REQUIRE_FALSE(has(problems, ItemProblemKind::MissingGenerator));
     }
 }

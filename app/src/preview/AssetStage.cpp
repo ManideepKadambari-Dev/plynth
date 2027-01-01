@@ -2,13 +2,20 @@
 
 #include "GraphicsProbe.h"
 #include "ModelView.h"
+#include "optimize/DisplayScene.h"
+#include "window/BackgroundTask.h"
 
 #include <plynth/core/catalog/AssetInfo.h>
+#include <plynth/core/native/AssetOptimize.h>
 
+#include <QApplication>
 #include <QLabel>
 #include <QUrl>
 
 #include <filesystem>
+#include <functional>
+#include <stop_token>
+#include <system_error>
 
 namespace plynth::app {
 
@@ -19,6 +26,17 @@ AssetStage::AssetStage(bool interactive, int side, QWidget* parent) : QWidget(pa
     thumb_ = new QLabel(this);
     thumb_->setFixedSize(side, side);
     thumb_->setAlignment(Qt::AlignCenter);
+}
+
+// Hands a read that still runs to the application, which drops it when it ends, so closing a window never waits for it.
+AssetStage::~AssetStage()
+{
+    if (!reading())
+        return;
+    disconnect(reader_, nullptr, this, nullptr);
+    reader_->cancel();
+    reader_->setParent(qApp);
+    connect(reader_, &BackgroundTask::finished, reader_, &QObject::deleteLater);
 }
 
 // Makes the 3D view behind the label, once.
@@ -35,6 +53,67 @@ void AssetStage::ensureView()
         if (view_->state() == ModelView::State::Ready)
             thumb_->hide();
     });
+    reader_ = new BackgroundTask(nullptr, tr("Read an asset"), this);
+    connect(reader_, &BackgroundTask::finished, this, [this](const QVariant&, bool cancelled) { glbRead(cancelled); });
+}
+
+// Shows a library GLB, read on a worker thread. The thumbnail stays until the model is drawn.
+void AssetStage::showGlb(const std::filesystem::path& glb)
+{
+    std::error_code ignored;
+    const auto size = std::filesystem::file_size(glb, ignored);
+    const auto time = std::filesystem::last_write_time(glb, ignored).time_since_epoch().count();
+    wantedGlb_ = glb;
+    wantedKey_ = QStringLiteral("%1|%2|%3").arg(QString::fromStdWString(glb.wstring())).arg(size).arg(time);
+    if (wantedKey_ == shownKey_) {
+        view_->show();
+        if (view_->state() == ModelView::State::Ready && view_->pictureReady())
+            thumb_->hide();
+        return;
+    }
+    shownKey_.clear();
+    view_->clearModel(QString());
+    view_->hide();
+    if (!reader_->running())
+        readGlb();
+    else if (readKey_ != wantedKey_)
+        reader_->cancel();
+}
+
+// Starts reading the wanted GLB.
+void AssetStage::readGlb()
+{
+    readKey_ = wantedKey_;
+    load_ = std::make_shared<DisplayLoad>();
+    DisplayOptions options;
+    options.textureCache = assetViewCache(wantedGlb_.parent_path());
+    options.graphicsMemory = graphicsMemoryBytes();
+    reader_->start([load = load_, glb = wantedGlb_, options](std::stop_token stop,
+                                                             const std::function<void(const QString&, int)>&) {
+        *load = loadDisplayScene(glb, options, stop);
+        return QVariant(true);
+    });
+}
+
+// Shows what was read, or reads again when another asset was chosen meanwhile.
+void AssetStage::glbRead(bool cancelled)
+{
+    const std::shared_ptr<DisplayLoad> load = std::move(load_);
+    if (wantedGlb_.empty())
+        return;
+    if (cancelled || readKey_ != wantedKey_) {
+        readGlb();
+        return;
+    }
+    if (!load || !load->status.ok() || !load->view.scene)
+        return;
+    shownKey_ = readKey_;
+    view_->setNativeModel(std::shared_ptr<const plynth::ViewScene>(load, &load->view),
+                          QUrl::fromLocalFile(QString::fromStdWString(wantedGlb_.wstring())),
+                          QVector3D(load->low.x, load->low.z, -load->high.y),
+                          QVector3D(load->high.x, load->high.z, -load->low.y));
+    view_->setPreset(ModelView::Preset::ThreeQuarter);
+    view_->show();
 }
 
 // The preview maps of the asset's materials from its info.json, as absolute paths. Empty when the asset has
@@ -59,11 +138,22 @@ QVariantList AssetStage::assetMaterials(const plynth::AssetRecord& record)
     return list;
 }
 
-// Loads asset.fbx of the record, sized from the catalog's measurements (pivot at the bottom centre).
+// Loads the lighter copy in use or a heavy asset.glb in the background, or asset.fbx of the record, sized from the
+// catalog's measurements (pivot at the bottom centre).
 void AssetStage::showModel(const plynth::AssetRecord& record)
 {
     thumb_->show();
     std::error_code ignored;
+    const std::filesystem::path glb = plynth::assetGlbInUse(record.folder);
+    const bool light = glb.filename() == std::filesystem::path(plynth::kLighterGlbFileName);
+    if (record.state != plynth::AssetState::Broken && (light || record.triangles >= plynth::kHeavyAssetTriangles) &&
+        std::filesystem::exists(glb, ignored)) {
+        ensureView();
+        if (view_ != nullptr)
+            showGlb(glb);
+        return;
+    }
+    dropGlb();
     const bool usable = record.state != plynth::AssetState::Broken && !record.fbxFile.empty() &&
                         std::filesystem::exists(record.fbxFile, ignored) && plynth::isMeasured(record.size);
     if (!usable) {
@@ -83,19 +173,37 @@ void AssetStage::showModel(const plynth::AssetRecord& record)
     view_->show();
 }
 
+// Forgets the GLB that was asked for, so a reader that still runs shows nothing.
+void AssetStage::dropGlb()
+{
+    wantedGlb_.clear();
+    wantedKey_.clear();
+    shownKey_.clear();
+    if (reader_ != nullptr)
+        reader_->cancel();
+}
+
 // Hides the 3D view and shows the label.
 void AssetStage::clearModel()
 {
     thumb_->show();
+    dropGlb();
     if (view_ != nullptr) {
         view_->clearModel(QString());
         view_->hide();
     }
 }
 
+bool AssetStage::reading() const
+{
+    return reader_ != nullptr && reader_->running();
+}
+
 // True when the model is drawn, or none is wanted.
 bool AssetStage::pictureReady() const
 {
+    if (reading() && !wantedGlb_.empty())
+        return false;
     if (view_ == nullptr || view_->isHidden())
         return true;
     return view_->pictureReady();

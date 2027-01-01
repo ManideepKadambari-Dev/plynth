@@ -4,6 +4,7 @@
 #include "catalog/LibraryHost.h"
 #include "document/FloorFocus.h"
 #include "canvas/OverlayBuilder.h"
+#include "canvas/OverlayCut.h"
 #include "canvas/SitePaint.h"
 #include "document/Selection.h"
 #include "detection/DetectionSession.h"
@@ -287,11 +288,45 @@ void ToolController::documentChanged(unsigned changes)
 void ToolController::refreshOverlay()
 {
     const std::string id = focus_ != nullptr ? focus_->floorId().toStdString() : std::string();
+    if (prebuilt_.has_value() && prebuilt_->first == QString::fromStdString(id)) {
+        canvas_->setOverlay(std::move(prebuilt_->second));
+        prebuilt_.reset();
+        canvas_->setGridStep(gridStepPixels());
+        return;
+    }
+    prebuilt_.reset();
     const plynth::GeneratorLibrary* generators = library_ != nullptr ? &library_->generators() : nullptr;
-    const std::optional<plynth::AddonCache>* addons = library_ != nullptr ? &library_->addonCache() : nullptr;
-    canvas_->setOverlay(id.empty() ? buildOverlay(document_.plan(), catalog(), generators, addons)
-                                   : buildOverlay(document_.plan(), id, catalog(), generators, addons));
+    canvas_->setOverlay(id.empty() ? buildOverlay(document_.plan(), catalog(), generators)
+                                   : buildOverlay(document_.plan(), id, catalog(), generators));
     canvas_->setGridStep(gridStepPixels());
+}
+
+// Gives a function that draws a floor's overlay on a worker thread.
+std::function<OverlayData(const plynth::Plan&, const std::string&)> ToolController::overlayJob() const
+{
+    std::optional<plynth::LibraryPaths> paths;
+    if (const plynth::AssetCatalog* open = catalog())
+        paths = open->paths();
+    const bool hasLibrary = library_ != nullptr;
+    plynth::GeneratorLibrary generators;
+    if (hasLibrary)
+        generators = library_->generators();
+    return [paths, hasLibrary, generators](const plynth::Plan& plan, const std::string& floorId) {
+        std::unique_ptr<plynth::AssetCatalog> own;
+        if (paths.has_value()) {
+            plynth::Status status;
+            own = plynth::AssetCatalog::open(*paths, status);
+        }
+        OverlayData overlay = buildOverlay(plan, floorId, own.get(), hasLibrary ? &generators : nullptr);
+        cutOpenings(overlay);
+        return overlay;
+    };
+}
+
+// Keeps an overlay made ahead for the next refresh of that floor.
+void ToolController::setPrebuiltOverlay(const QString& floorId, OverlayData overlay)
+{
+    prebuilt_ = std::make_pair(floorId, std::move(overlay));
 }
 
 // For checks: switches to the Stair tool and shows the preview of a drag between two places in metres. False
@@ -1012,12 +1047,6 @@ bool ToolController::placeGenerator(const QString& generatorId, plynth::Vec2 wan
         return false;
     if (library_ == nullptr || library_->generators().find(generatorId.toStdString()) == nullptr) {
         showMessage(tr("That generator is not in the library."));
-        return false;
-    }
-    const plynth::GeneratorInfo& info = *library_->generators().find(generatorId.toStdString());
-    const plynth::GeneratorState state = plynth::generatorState(info, library_->addonCache());
-    if (state.availability == plynth::GeneratorAvailability::NeedsAddon) {
-        showMessage(fromCore(state.message));
         return false;
     }
     std::optional<plynth::Item> made = generatorItem(generatorId);

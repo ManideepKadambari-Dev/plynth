@@ -3,11 +3,15 @@
 #include "GraphicsProbe.h"
 #include "ModelView.h"
 #include "PreviewView.h"
+#include "window/BackgroundTask.h"
 
 #include <QTimer>
+#include <QVariant>
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
+#include <memory>
 
 namespace plynth::app {
 
@@ -18,26 +22,86 @@ constexpr int kTimeoutMs = 30000;
 
 }
 
+// What the worker reads for one drawing.
+struct OverlayRenderer::Drawing {
+    QUrl model;
+    double pixelsPerMetre = 1.0;
+    QVector3D low;
+    QVector3D high;
+    int cut = -1;            // the floor the building is cut at, -1 for none
+    float cutTop = 0.0f;     // the top of the building when it is cut there
+    plynth::ViewSceneLoad loaded;
+};
+
 OverlayRenderer::OverlayRenderer(QObject* parent) : QObject(parent) {}
 
 // Throws away a render that is still running.
 OverlayRenderer::~OverlayRenderer()
 {
+    delete reader_.data();
     delete view_.data();
 }
 
-// Works out which part of the plan the building covers, makes the hidden flat view of that size and loads the
-// model into it.
-void OverlayRenderer::render(const QUrl& fbx, const plynth::Plan& plan, double pixelsPerMetre, const QString& floorId)
+// Lets go of the read, which winds down by itself so the window does not wait for it, and of the hidden view.
+void OverlayRenderer::cancel()
 {
+    if (BackgroundTask* old = reader_.data()) {
+        reader_.clear();
+        disconnect(old, nullptr, this, nullptr);
+        connect(old, &BackgroundTask::finished, old, &QObject::deleteLater);
+        old->cancel();
+    }
     delete view_.data();
+}
+
+// Reads the building and works out which part of the plan it covers on a worker, then draws it.
+void OverlayRenderer::render(const QUrl& model, const plynth::Plan& plan, double pixelsPerMetre, const QString& floorId)
+{
+    cancel();
     if (!appGraphics().ok || pixelsPerMetre <= 0.0) {
         emit failed();
         return;
     }
-    QVector3D low;
-    QVector3D high;
-    PreviewView::buildingBounds(plan, &low, &high);
+    auto drawing = std::make_shared<Drawing>();
+    drawing->model = model;
+    drawing->pixelsPerMetre = pixelsPerMetre;
+    auto* reader = new BackgroundTask(nullptr, tr("Read the 3D overlay"), this);
+    reader_ = reader;
+    connect(reader, &BackgroundTask::finished, this, [this, reader, drawing](const QVariant& read, bool cancelled) {
+        reader_.clear();
+        reader->deleteLater();
+        if (cancelled || !read.toBool())
+            emit failed();
+        else
+            draw(drawing);
+    });
+    const std::filesystem::path glb = model.toLocalFile().toStdWString();
+    const long long graphicsMemory = graphicsMemoryBytes();
+    reader->start([drawing, plan, floorId, glb, graphicsMemory](std::stop_token stop, const std::function<void(const QString&, int)>&) {
+        PreviewView::buildingBounds(plan, &drawing->low, &drawing->high);
+        for (size_t i = 0; i < plan.floors.size(); ++i)
+            if (!floorId.isEmpty() && plan.floors[i].id == floorId.toStdString())
+                drawing->cut = static_cast<int>(i);
+        if (drawing->cut >= 0) {
+            QVector3D cutLow;
+            QVector3D cutHigh;
+            PreviewView::buildingBounds(plan, &cutLow, &cutHigh, drawing->cut, false);
+            drawing->cutTop = cutHigh.y();
+        }
+        plynth::ViewSceneOptions options;
+        options.textureCache = glb.parent_path() / "view_textures";
+        options.graphicsMemory = graphicsMemory;
+        drawing->loaded = plynth::loadViewScene(glb, options, stop);
+        return QVariant(drawing->loaded.status.ok());
+    });
+}
+
+// Makes the hidden flat view of the size of the part of the plan the building covers and gives it the building.
+void OverlayRenderer::draw(const std::shared_ptr<Drawing>& drawing)
+{
+    const QVector3D& low = drawing->low;
+    const QVector3D& high = drawing->high;
+    const double pixelsPerMetre = drawing->pixelsPerMetre;
 
     // The part of the plan, in whole plan pixels, so that the picture lines up with the plan image.
     const double x0 = std::floor(low.x() * pixelsPerMetre);
@@ -65,33 +129,14 @@ void OverlayRenderer::render(const QUrl& fbx, const plynth::Plan& plan, double p
     view->show();
     const QVector3D boxLow(static_cast<float>(x0 / pixelsPerMetre), 0.0f, static_cast<float>(y0 / pixelsPerMetre));
     const QVector3D boxHigh(static_cast<float>(x1 / pixelsPerMetre), high.y(), static_cast<float>(y1 / pixelsPerMetre));
-    QList<ModelView::Part> chosen;
-    if (!floorId.isEmpty() && fbx.isLocalFile()) {
-        std::vector<std::string> ids;
-        for (const plynth::Floor& floor : plan.floors)
-            ids.push_back(floor.id);
-        const std::filesystem::path path = fbx.toLocalFile().toStdWString();
-        const QList<ModelView::Part> parts = PreviewView::readParts(path, ids);
-        const auto it = std::find(ids.begin(), ids.end(), floorId.toStdString());
-        if (!parts.isEmpty() && it != ids.end()) {
-            for (const ModelView::Part& part : parts)
-                if (!part.roof && !part.slab && part.floorIndex == static_cast<int>(it - ids.begin()))
-                    chosen.append(part);
-            if (chosen.isEmpty()) {
-                delete view;
-                view_.clear();
-                emit failed();
-                return;
-            }
-        }
-    }
-    if (chosen.isEmpty())
-        view->setModel(fbx, boxLow, boxHigh);
-    else
-        view->setParts(chosen, boxLow, boxHigh);
+    view->setNativeModel(std::shared_ptr<const plynth::ViewScene>(drawing, &drawing->loaded.view), drawing->model, boxLow,
+                         boxHigh);
+    // A floor shows itself without the roofs, cut at that floor so the floors above do not hide it.
+    if (drawing->cut >= 0)
+        view->setPartFilter(false, drawing->cut, boxLow, QVector3D(boxHigh.x(), drawing->cutTop, boxHigh.z()), {});
     QTimer::singleShot(kTimeoutMs, view, [this, view]() {
         if (view_ == view)
-            finish(false);
+            finish(view->state() == ModelView::State::Ready);
     });
 }
 

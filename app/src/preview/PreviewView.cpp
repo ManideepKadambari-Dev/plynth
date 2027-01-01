@@ -10,8 +10,8 @@
 #include <plynth/core/Build.h>
 #include <plynth/core/BuildGeometry.h>
 #include <plynth/core/BuildJob.h>
-#include <plynth/core/BuildPreview.h>
 #include <plynth/core/Roofs.h>
+#include <plynth/core/native/NativeBuild.h>
 
 #include <QCoreApplication>
 #include <QDesktopServices>
@@ -170,6 +170,17 @@ PreviewView::PreviewView(QWidget* parent) : QWidget(parent)
     progress_->setToolTip(tr("The 3D preview loads the last build: first its files, then its parts one by one"));
     loading_->layout()->addWidget(progress_);
     loading_->hide();
+    warning_ = floatingGroup();
+    warningText_ = new QLabel(warning_);
+    warningText_->setWordWrap(true);
+    warningText_->setTextFormat(Qt::PlainText);
+    t.setText(warningText_, TextRole::Small);
+    Theme::setRole(warningText_, Role::Hint);
+    warningText_->setToolTip(tr("The building is larger than the memory the 3D view may use. The view keeps the rooms "
+                                "inside unloaded until you cut to a floor or go in. The exported files are not changed"));
+    warning_->layout()->addWidget(warningText_);
+    warning_->hide();
+    connect(scene_, &ModelView::nativeWarningChanged, this, &PreviewView::updateWarning);
     connect(scene_, &ModelView::loadProgress, this, [this](int loaded, int total) {
         if (total > 1)
             showLoadStep(tr("Loading part %1 of %2").arg(std::min(loaded + 1, total)).arg(total), 2,
@@ -253,7 +264,7 @@ void PreviewView::showSelectionView(const plynth::RenderOptions& options, const 
     } else {
         scene_->clearCamera();
     }
-    onlyButton_->setChecked(options.isolate.has_value());
+    onlyButton_->setChecked(options.isolate.has_value() && scene_->showOnlyMatched() != 0);
     topButton_->setChecked(false);
     angleButton_->setChecked(false);
 }
@@ -306,7 +317,11 @@ void PreviewView::placeButtons()
     loading_->move((width() - loading_->width()) / 2, height() - margin - loading_->height());
     buildButton_->adjustSize();
     buildButton_->move((width() - buildButton_->width()) / 2, height() / 2 + t.sectionGap() * 3);
-    for (QFrame* group : {choices_, views_, loading_})
+    warning_->setFixedWidth(std::max(0, std::min(t.dialogWidth(), width() - 2 * margin)));
+    warning_->adjustSize();
+    const int below = loading_->isHidden() ? 0 : loading_->height() + margin;
+    warning_->move((width() - warning_->width()) / 2, height() - margin - below - warning_->height());
+    for (QFrame* group : {choices_, views_, loading_, warning_})
         group->raise();
     buildButton_->raise();
 }
@@ -387,12 +402,13 @@ void PreviewView::buildingBounds(const plynth::Plan& plan, QVector3D* low, QVect
     *high = QVector3D(maxX + kBoundsPad, top, maxZ + kBoundsPad);
 }
 
-// Loads building.fbx of the project, or shows the empty state.
+// Loads building.glb of the project, or shows the empty state.
 void PreviewView::setProject(const std::filesystem::path& folder, const plynth::Plan& plan)
 {
-    fbx_.clear();
-    if (!folder.empty())
-        fbx_ = folder / std::string(plynth::kBuildFolderName) / std::string(plynth::kBuildFbxFileName);
+    glb_.clear();
+    if (!folder.empty()) {
+        glb_ = folder / std::string(plynth::kBuildFolderName) / std::string(plynth::kBuildGlbFileName);
+    }
     loadFile(plan);
 }
 
@@ -402,39 +418,33 @@ void PreviewView::reload(const plynth::Plan& plan)
     loadFile(plan);
 }
 
-// Reads the preview parts of the build that holds this fbx.
-QList<ModelView::Part> PreviewView::readParts(const std::filesystem::path& fbx, const std::vector<std::string>& floorIds)
+// Lets go of a read that is for an older build or another project. The read of another project winds down by itself, so
+// the window does not wait for it. One of the same files is waited for, because both write the same texture folder.
+void PreviewView::dropReader()
 {
-    QList<ModelView::Part> list;
-    const plynth::PreviewPartsRead read = plynth::readPreviewParts(fbx.parent_path());
-    if (!read.status.ok())
-        return list;
-    for (const plynth::PreviewPart& part : read.parts) {
-        const auto it = std::find(floorIds.begin(), floorIds.end(), part.floor);
-        if (it == floorIds.end())
-            continue;
-        ModelView::Part out;
-        out.file = QUrl::fromLocalFile(QString::fromStdWString(part.file.wstring()));
-        out.floorIndex = static_cast<int>(it - floorIds.begin());
-        out.roof = part.kind == plynth::PreviewPartKind::Roof;
-        out.slab = part.kind == plynth::PreviewPartKind::Slab;
-        list.append(out);
+    BackgroundTask* old = reader_;
+    reader_ = nullptr;
+    if (old == nullptr)
+        return;
+    if (!old->running() || readerGlb_ == glb_) {
+        delete old;
+        return;
     }
-    return list;
+    disconnect(old, nullptr, this, nullptr);
+    connect(old, &BackgroundTask::finished, old, &QObject::deleteLater);
+    old->cancel();
 }
 
-// Gives the scene the parts (or building.fbx without parts) and the bounds of the plan, or the empty state
+// Gives the scene the building and the bounds of the plan, or the empty state
 // when the file is missing.
 void PreviewView::loadFile(const plynth::Plan& plan)
 {
     if (scene_ == nullptr)
         return;
     clearSelectionView();
-    // A read that still runs is for an older build.
-    delete reader_;
-    reader_ = nullptr;
+    dropReader();
     std::error_code ignored;
-    if (fbx_.empty() || !std::filesystem::exists(fbx_, ignored)) {
+    if (glb_.empty() || !std::filesystem::exists(glb_, ignored)) {
         scene_->clearModel(tr("Build the plan to see it in 3D. (Ctrl+B)"));
         buildButton_->show();
         placeButtons();
@@ -444,94 +454,90 @@ void PreviewView::loadFile(const plynth::Plan& plan)
     floorIds_.clear();
     for (const plynth::Floor& floor : plan.floors)
         floorIds_.push_back(floor.id);
-    buildingBounds(plan, &low_, &high_);
-    cutHigh_.clear();
-    for (size_t f = 0; f < plan.floors.size(); ++f) {
-        QVector3D lo;
-        QVector3D hi;
-        buildingBounds(plan, &lo, &hi, static_cast<int>(f), false);
-        cutHigh_.push_back(hi);
-    }
     if (scene_->modelFile().isEmpty())
         scene_->clearModel(QString());
+    loadNative(plan);
+}
+
+// Reads the native building on a worker (the bounds of the plan, the GLB, the instance batches, the view levels and the
+// display textures), then gives the finished view scene to the scene on the window's thread. The bounds go through the
+// roofs of every floor, which takes long on a tall building.
+void PreviewView::loadNative(const plynth::Plan& plan)
+{
     scene_->setLoadingText(tr("Reading the 3D preview"));
-    // The files are read once on a worker, so the disk wait is off the window's thread and the scene then finds
-    // them in the system's file cache. The scene still loads each part on the window's thread, one at a time.
-    const std::filesystem::path fbx = fbx_;
-    const std::vector<std::string> floorIds = floorIds_;
-    auto parts = std::make_shared<QList<ModelView::Part>>();
-    // Reading ahead writes nothing, so a close does not wait for it.
+    showLoadStep(tr("Reading the building"), 1, -1);
+    const std::filesystem::path glb = glb_;
+    const std::filesystem::path cache = glb.parent_path() / "view_textures";
+    const long long graphicsMemory = graphicsMemoryBytes();
+    auto view = std::make_shared<plynth::ViewSceneLoad>();
+    auto bounds = std::make_shared<Bounds>();
+    readerGlb_ = glb;
     reader_ = new BackgroundTask(nullptr, tr("Read the 3D preview"), this);
-    showLoadStep(tr("Reading files"), 1, 0);
     connect(reader_, &BackgroundTask::progress, this, [this](const QString& text, int percent) {
         if (scene_ != nullptr)
             scene_->setLoadingText(text);
         showLoadStep(text, 1, percent);
     });
-    connect(reader_, &BackgroundTask::finished, this, [this, parts](const QVariant&, bool cancelled) {
-        if (!cancelled)
-            partsRead(*parts);
+    connect(reader_, &BackgroundTask::finished, this, [this, view, bounds](const QVariant&, bool cancelled) {
+        if (cancelled)
+            return;
+        low_ = bounds->low;
+        high_ = bounds->high;
+        cutHigh_ = bounds->cutHigh;
+        nativeRead(view);
     });
-    reader_->start([fbx, floorIds, parts](std::stop_token stop, const std::function<void(const QString&, int)>& progress) {
-        QList<ModelView::Part> found = readParts(fbx, floorIds);
-        if (found.isEmpty())
-            found.append(ModelView::Part{QUrl::fromLocalFile(QString::fromStdWString(fbx.wstring())), 0, false});
-        *parts = found;
-        std::set<std::filesystem::path> files;
-        for (const ModelView::Part& part : found)
-            files.insert(std::filesystem::path(part.file.toLocalFile().toStdWString()));
-        const std::filesystem::path buildFolder = fbx.parent_path();
-        const plynth::BuiltMaterialsRead materials = plynth::readBuiltMaterials(buildFolder.parent_path());
-        if (materials.status.ok()) {
-            for (const plynth::BuiltMaterial& m : materials.materials)
-                for (const std::filesystem::path& map : {m.baseColor, m.normal, m.roughness, m.metallic, m.opacity, m.occlusion})
-                    if (!map.empty())
-                        files.insert(map);
+    reader_->start([glb, cache, view, bounds, plan, graphicsMemory](std::stop_token stop,
+                                                    const std::function<void(const QString&, int)>& progress) {
+        progress(tr("Reading the building"), -1);
+        buildingBounds(plan, &bounds->low, &bounds->high);
+        for (size_t f = 0; f < plan.floors.size() && !stop.stop_requested(); ++f) {
+            QVector3D lo;
+            QVector3D hi;
+            buildingBounds(plan, &lo, &hi, static_cast<int>(f), false);
+            bounds->cutHigh.push_back(hi);
         }
-        qint64 total = 0;
-        for (const std::filesystem::path& file : files)
-            total += QFileInfo(QString::fromStdWString(file.wstring())).size();
-        const QLocale locale;
-        qint64 done = 0;
-        QByteArray chunk;
-        for (const std::filesystem::path& file : files) {
-            QFile in(QString::fromStdWString(file.wstring()));
-            if (!in.open(QIODevice::ReadOnly))
-                continue;
-            while (!in.atEnd()) {
-                if (stop.stop_requested())
-                    return QVariant(false);
-                chunk = in.read(kReadChunk);
-                if (chunk.isEmpty())
-                    break;
-                done += chunk.size();
-                const int percent = total > 0 ? static_cast<int>(done * 100 / total) : -1;
-                progress(tr("Reading files, %1 of %2")
-                             .arg(locale.formattedDataSize(done), locale.formattedDataSize(total)),
-                         percent);
-            }
-        }
-        return QVariant(true);
+        plynth::ViewSceneOptions options;
+        options.textureSize = 1024;
+        options.textureCache = cache;
+        options.graphicsMemory = graphicsMemory;
+        *view = plynth::loadViewScene(glb, options, stop);
+        return QVariant(view->status.ok());
     });
 }
 
-// Gives the scene the parts once their files have been read.
-void PreviewView::partsRead(const QList<ModelView::Part>& parts)
+// Gives the scene the finished view scene.
+void PreviewView::nativeRead(const std::shared_ptr<plynth::ViewSceneLoad>& view)
 {
     if (scene_ == nullptr)
         return;
+    if (!view->status.ok()) {
+        scene_->clearModel(tr("The 3D preview could not be read. %1").arg(QString::fromStdString(view->status.message)));
+        endLoadSteps();
+        return;
+    }
     scene_->setLoadingText(tr("Loading 3D preview"));
-    scene_->setParts(parts, low_, high_);
+    scene_->setNativeModel(std::shared_ptr<const plynth::ViewScene>(view, &view->view), QUrl::fromLocalFile(QString::fromStdWString(glb_.wstring())),
+                           low_, high_);
     applyFilter();
-    // A scene that could not start loading never reports the end of the load.
     if (scene_->state() != ModelView::State::Loading)
         endLoadSteps();
+}
+
+// Shows the memory warning of the native view, or hides it.
+void PreviewView::updateWarning()
+{
+    if (warning_ == nullptr || scene_ == nullptr)
+        return;
+    const QString text = scene_->nativeWarning();
+    warningText_->setText(text);
+    warning_->setVisible(!text.isEmpty());
+    placeButtons();
 }
 
 // Passes the roof and cut choices to the scene with the bounds that frame what stays.
 void PreviewView::applyFilter()
 {
-    if (scene_ == nullptr || scene_->partCount() == 0)
+    if (scene_ == nullptr || (scene_->partCount() == 0 && !scene_->nativeActive()))
         return;
     int cut = -1;
     if (!cutFloorId_.isEmpty()) {

@@ -46,8 +46,8 @@ using Json = nlohmann::ordered_json;
 inline constexpr std::string_view kEngineLibraryFolder = "Library";   // under the engine's Plynth root
 inline constexpr std::string_view kLibraryCacheFolder = "cache";      // <library>/cache/<link id>/
 inline constexpr std::string_view kLibraryKeysFileName = "keys.json"; // <library>/cache/keys.json
-// Raised when the cached export changes, so old caches go unused (2: issue 182 cuts, 3: issue 284 names and issue 290 lamp glow).
-inline constexpr int kLibraryExportVersion = 3;
+// Raised when the cached export changes, so old caches go unused (2: issue 182 cuts, 3: issue 284 names and issue 290 lamp glow, 4: the key reads asset.glb and textures/ of a converted asset).
+inline constexpr int kLibraryExportVersion = 4;
 inline constexpr std::string_view kLibraryManifestFormat = "plynth-library-manifest";
 inline constexpr int kLibraryManifestVersion = 1;
 inline constexpr std::string_view kLibraryManifestSuffix = "_library.json";
@@ -90,6 +90,7 @@ struct LibraryExport {
     std::vector<bool> translucent;     // one per mesh
     std::vector<long long> triangles;  // one per mesh, for the manifest
     std::string materialsFile;         // "<Pascal>_materials.json", export-materials form, files in folder/Textures
+    bool pluginBuilt = false;          // assets: the plugin builds the meshes from the asset's GLB, so meshFile is not written
 
     bool operator==(const LibraryExport&) const = default;
 };
@@ -110,45 +111,5 @@ struct LibraryTexture {
 // The manifest in its file form, schema/library-manifest.schema.json. Folders and files are absolute, forward
 // slashes. The asset entries and the material entries keep the order of exports.
 Json libraryManifestToJson(const std::vector<LibraryExport>& exports, const std::vector<LibraryTexture>& textures);
-
-struct LibraryWanted {
-    LibraryEntryKind kind = LibraryEntryKind::Asset;
-    std::string id;
-    LibraryAssetVariant variant;
-};
-
-struct LibraryExportRequest {
-    LibraryPaths library;
-    std::string link;                  // "unreal"
-    ExportProfile profile = ExportProfile::Unreal;
-    ExportShaping shaping;
-    ExportBudget budget;
-    BlenderInstall blender;
-    BlenderRunOptions run{true, kBuildTimeout, {}};
-    std::vector<LibraryWanted> wanted;
-    bool reuse = true;                 // false makes every export again (#170 comparison)
-};
-
-struct LibraryExportOutcome {
-    Status status;
-    std::vector<LibraryExport> exports; // one per wanted entry, in the same order
-    int made = 0;                       // exported by this run
-    int reused = 0;                     // taken from the cache
-    std::vector<BlenderWarning> warnings;
-};
-
-// Issue 172. The Blender task that makes every missing library export of one send in one Blender session:
-// params {"entries": [<an export_library params object>]} (schema/blender-job-library.schema.json, "many"); result
-// output {"entries": [{"id", "ok": true, "output": <exportLibraryOutput>} or {"id", "ok": false, "error": {"code",
-// "message"}}]} (schema/blender-result.schema.json, exportLibraryManyOutput), one progress step per entry. Each
-// entry's output folder is its own temporary folder, as with the single task.
-inline constexpr std::string_view kExportLibraryManyTask = "export_library_many";
-
-// Makes sure every wanted entry has its cached export: reuses a complete cache folder of its key, otherwise runs
-// the Blender task "export_library" for it into a temporary folder and renames it into place. Blocks. (S3 writes
-// it.)
-LibraryExportOutcome prepareLibraryExports(const LibraryExportRequest& request,
-                                           const std::function<void(const BlenderProgress&)>& onProgress = {},
-                                           std::stop_token stop = {});
 
 }

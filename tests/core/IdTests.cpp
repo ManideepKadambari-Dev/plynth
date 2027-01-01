@@ -25,6 +25,7 @@
 #include <stdexcept>
 #include <thread>
 #include <vector>
+#include <set>
 
 using namespace plynth;
 using namespace plynth::test;
@@ -689,7 +690,7 @@ TEST_CASE("furniture groups of rooms with new ids", "[core][ids]")
         CHECK(group->name.size() <= kMaxExportGroupName);
         CHECK(std::regex_match(group->name, name));
         CHECK(std::regex_match(group->id, groupId));
-        CHECK(group->file == "Flat_" + exportFileStem(group->name) + ".fbx");
+        CHECK(group->file == "Flat_" + exportFileStem(group->name) + ".glb");
     }
 }
 
@@ -796,54 +797,6 @@ TEST_CASE("corners of differing materials keep the first room's pieces", "[core]
     CHECK(std::is_permutation(before.begin(), before.end(), after.begin(), after.end()));
 }
 
-TEST_CASE("jobs and the kit layout of a plan with new ids fit their schemas", "[core][ids]")
-{
-    SystemIds system;
-    TempDir dir("ids-random-jobs");
-    Project start = makeNewProject();
-    start.settings.name = "Flat";
-    start.settings.exportMode = ExportMode::Grouped;
-    clearMaterialDefaults(start);
-    Document doc;
-    doc.replace(start, {});
-    const Vec2 corners[4] = {{0.0, 0.0}, {4.0, 0.0}, {4.0, 4.0}, {0.0, 4.0}};
-    Id firstPoint;
-    Id lastPoint;
-    Id firstWall;
-    for (int k = 0; k < 4; ++k) {
-        const WallEnd from = k == 0 ? WallEnd::newPoint(corners[0]) : WallEnd::atPoint(lastPoint);
-        const WallEnd to = k == 3 ? WallEnd::atPoint(firstPoint) : WallEnd::newPoint(corners[k + 1]);
-        auto draw = std::make_unique<DrawWallCommand>("f1", from, to);
-        const DrawWallCommand* made = draw.get();
-        requireOk(doc.execute(std::move(draw)));
-        if (k == 0) {
-            firstPoint = made->fromPointId();
-            firstWall = made->wallId();
-        }
-        lastPoint = made->toPointId();
-    }
-    runAdd(doc, std::make_unique<AddRoomCommand>("f1", Vec2{2.0, 2.0}, std::string("living")), "r");
-    runAdd(doc, std::make_unique<AddOpeningCommand>(doorOn(firstWall, 2.0)), "o");
-    runAdd(doc, placeItem(), "i");
-    runAdd(doc, std::make_unique<AddFloorCommand>("Upper"), "f");
-    for (const Id& id : idsIn(doc.plan())) {
-        if (id != "f1") CHECK(newIdShape(id, std::string(1, id[0])));
-    }
-
-    const Project& project = doc.project();
-    const BuildPlan plan = makeBuildPlan(project, BuildAssetSource{}, sampleMaterialSource());
-    const Json build = makeBuildJob(project, plan, BuildSettings{}, dir.path(), "build-1a2b3c4d", dir.path() / "result.json");
-    CHECK(schemaProblem("blender-job.schema.json", nlohmann::json::parse(build.dump())) == "");
-
-    std::vector<ExportGroup> groups = automaticExportGroups(project);
-    nameExportGroupFiles(groups, project.settings.name);
-    const ModularKit kit = modularKit(project, plan);
-    const Json job = makeExportJob(project, groups, {}, ExportBuildState{}, ExportSettings{}, dir.path(),
-                                   dir.path() / "export" / ".staging", "export-1a2b3c4d", dir.path() / "r.json", &kit);
-    CHECK(schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump())) == "");
-    CHECK(schemaProblem("kit-layout.schema.json", nlohmann::json::parse(kitLayoutToJson(kit, "Flat", "Flat_Kit.fbx").dump())) ==
-          "");
-}
 
 TEST_CASE("a plan with new ids saves, loads and keeps its fingerprint", "[core][ids]")
 {

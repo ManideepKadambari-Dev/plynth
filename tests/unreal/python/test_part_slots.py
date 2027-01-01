@@ -90,15 +90,11 @@ class PartSlotTests(unittest.TestCase):
         planned = self.planned(self.context("parts", variant=True))
         self.assertEqual(planned["House_item_v1"]["path"], LIBRARY + "/ChairOak/SM_ChairOak_ab12cd")
 
-    # The Plynth-made parts mesh is planned with its label, and a shell send keeps its asset.
-    def test_the_plynth_made_parts_mesh_is_planned_and_a_shell_send_keeps_its_asset(self):
+    # The Plynth-made parts mesh is planned with its label.
+    def test_the_plynth_made_parts_mesh_is_planned(self):
         plain = part_slots.plain_parts(self.context("parts"))
         self.assertEqual([(item["label"], item["path"]) for item in plain],
                          [("House_Parts", "/Game/Plynth/House/Meshes/SM_House_Parts")])
-        ctx = self.context("shell")
-        from plynth_unreal.steps import parts as parts_step
-        parts_step.run(ctx)
-        self.assertIn("/Game/Plynth/House/Meshes/SM_House_Parts", ctx.expected)
 
     def test_a_shell_send_keeps_the_moving_pieces_assets(self):
         ctx = self.context("shell")

@@ -31,7 +31,7 @@ def run(job_path):
 
 # Runs every delivery step in order, then the self checks and the picture when the job asks for them.
 def deliver(job, result, result_file, started):
-    from . import checks, steps, ue
+    from . import checks, link_bundle, steps, ue
     from .context import Context
     from .registry import CHECKS, STEPS, discover
 
@@ -40,26 +40,97 @@ def deliver(job, result, result_file, started):
     discover(steps)
     discover(checks)
     ctx = Context(job, result)
+    # The editor's own check of the saved assets (data validation) loads every one of them again, which for a whole
+    # building and its library fills the memory the send worked to keep free, and Plynth runs its own checks. The plugin
+    # switches it off while the job runs; it is put back after.
+    plugin = link_bundle.plugin_library()
+    switch = getattr(plugin, "set_data_validation", None) if plugin is not None else None
+    was_on = bool(switch(False)) if switch is not None else False
+    ue.log("data validation was %s" % ("on, switched off for this send" if was_on else "off or not available"))
+    try:
+        return deliver_steps(ctx, job, result, result_file, started)
+    finally:
+        steps.starter_level.put_back(ctx)
+        if was_on:
+            switch(True)
+
+
+# Runs the job's action: the delivery steps in order, or the remove and clean up jobs.
+def deliver_steps(ctx, job, result, result_file, started):
+    from . import checks, steps, ue
+    from .registry import CHECKS, STEPS
     if job["action"] == "remove":
         return take_out(ctx, result, result_file, started)
     if job["action"] == "clean_shared":
         return clean_up(ctx, result, result_file, started)
+    from . import link_bundle
+    if link_bundle.bundle_job(job):
+        try:
+            link_bundle.require_plugin()
+        except LinkError as error:
+            return finish(result, result_file, started, error)
     for entry in STEPS.ordered():
         if not entry.applies(ctx):
             continue
+        step_started = time.monotonic()
         try:
             entry.run(ctx)
         except LinkError as error:
+            result.step(entry.name, (time.monotonic() - step_started) * 1000)
+            release_memory(result)
             return finish(result, result_file, started, error)
         except Exception as error:
+            result.step(entry.name, (time.monotonic() - step_started) * 1000)
             ue.warn("step %s failed:\n%s" % (entry.name, traceback.format_exc()))
+            release_memory(result)
             return finish(result, result_file, started, LinkError(entry.code, "%s failed: %s" % (entry.name, error)))
+        result.step(entry.name, (time.monotonic() - step_started) * 1000)
+    from . import link_bundle
+    result.note(link_bundle.summary(ctx))
     if job["checks"] is not None:
+        checks_started = time.monotonic()
         run_checks(ctx, CHECKS.ordered())
+        result.step("checks", (time.monotonic() - checks_started) * 1000)
         if job["checks"]["screenshot"]:
             from . import screenshot
             result.screenshot = screenshot.take(ctx, job["checks"]["screenshot"])
+    check_materials(ctx, result)
+    release_memory(result)
     return finish(result, result_file, started, None)
+
+
+# Says which materials Unreal cannot compile. It shows those as a grey checkerboard, and nothing else in a send notices.
+def check_materials(ctx, result):
+    from . import link_bundle, ue
+    library = link_bundle.plugin_library()
+    if library is None or not hasattr(library, "broken_materials"):
+        return
+    try:
+        broken = [line.split("\t", 1) for line in library.broken_materials("/Game/Plynth")]
+    except Exception as error:
+        ue.warn("could not look for materials that do not compile: %s" % error)
+        return
+    if not broken:
+        return
+    names = [entry[0] for entry in broken]
+    shown = ", ".join(names[:5]) + (" and %d more" % (len(names) - 5) if len(names) > 5 else "")
+    message = ("%d material%s not compile in Unreal and show%s as a grey checkerboard: %s. Unreal says: %s" % (
+        len(names), " does" if len(names) == 1 else "s do", "s" if len(names) == 1 else "", shown, broken[0][-1].strip()))
+    ue.warn(message)
+    result.check("materials_compile", "warning", message)
+
+
+# Unloads what the send loaded and nothing uses any more, so sending many buildings does not fill the editor's memory.
+# A send that stopped does it too: pictures read ahead for it must not reach the next send. A failure here only leaves
+# a warning.
+def release_memory(result):
+    from . import link_bundle, ue
+    released = time.monotonic()
+    try:
+        result.note(link_bundle.release_memory("/Game/Plynth"))
+    except Exception as error:
+        ue.warn("could not release the memory of the send: %s" % error)
+    result.step("release_memory", (time.monotonic() - released) * 1000)
 
 
 # Takes the building out of the editor for a remove job, then saves the picture when the job asks for one.

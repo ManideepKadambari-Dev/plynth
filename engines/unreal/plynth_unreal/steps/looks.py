@@ -4,7 +4,7 @@ import os
 
 import unreal
 
-from .. import components, copy_values, importing, instance_plan, looks, shared_content, texture_settings, ue
+from .. import assembly, components, copy_values, importing, instance_plan, looks, shared_content, texture_settings, ue
 from .. import user_slots
 from .. import openings_near as near
 from .. import blueprint_plan as bp
@@ -25,6 +25,14 @@ INTERIORS_SUFFIX = "_interiors.json"
 BACK_SLOT = "Window_Back"
 # The asset name ending of each material version.
 VERSION_SUFFIX = {looks.FAR: "_Far", looks.INTERIOR: "_Interior", looks.KIT: "_Kit"}
+
+
+# Says whether this Unreal measures draw distances to the edge of a component instead of its middle.
+def draws_to_edge():
+    try:
+        return bool(unreal.SystemLibrary.get_console_variable_bool_value("r.DistanceCullToSphereEdge"))
+    except Exception:
+        return False
 
 
 # Gives the building's components this send's looks before the Blueprint is written: the Blueprint's variation as
@@ -55,7 +63,8 @@ def run(ctx):
 
     back = ctx.slot_key(BACK_SLOT) if ctx.pack else None
     ctx.components, needed = looks.apply(ctx.components, found, lambda item: mesh_keys(ctx, item), is_glass,
-                                         needs_kit, lambda key: is_glass(key) or (back is not None and key == back))
+                                         needs_kit, lambda key: is_glass(key) or (back is not None and key == back),
+                                         assembly.glass_reach_m, draws_to_edge())
     for key, kind in needed:
         make_version(ctx, entries, key, kind, interiors)
     shared = share_copy_values(ctx, entries)
@@ -64,7 +73,7 @@ def run(ctx):
         summary.append("variation %s" % ", ".join("%g" % value for value in found["custom_data"]))
     twins = sum(1 for item in ctx.components if "min_distance" in item["values"])
     if twins:
-        summary.append("%d far glass twins from %g m" % (twins, found["far_glass"]))
+        summary.append("%d far glass twins from %g m in front of the glass" % (twins, found["far_glass"]))
     if found["fake_interiors"]:
         summary.append("interior windows from %d room pictures" % interiors["rooms"])
     if shared:
@@ -215,7 +224,7 @@ def interiors_file(ctx):
     return found[0].replace("\\", "/") if found else None
 
 
-# Reads and checks an interiors file (written by blender/plynth/exporting/fake_interiors.py). Raises bad_job when it
+# Reads and checks an interiors file (written by core/src/native/steps/RoomPictures.cpp). Raises bad_job when it
 # is not one.
 def read_interiors(path):
     try:
@@ -241,11 +250,12 @@ def read_interiors(path):
 
 
 # Imports the room pictures atlas of the interiors file into the building's Textures folder and returns what the
-# interior windows need, or None (with a note) when the export wrote none.
+# interior windows need, or None (with a note) when the building has no room large enough to picture.
 def import_interiors(ctx):
     path = interiors_file(ctx)
     if path is None:
-        ctx.result.note("Fake interiors are on, but the export wrote no room pictures, so the windows keep their glass.")
+        ctx.result.note("Fake interiors are on, but the building has no room large enough to picture, so the windows "
+                        "keep their glass.")
         return None
     doc = read_interiors(path)
     filename = ctx.source(doc["atlas"])

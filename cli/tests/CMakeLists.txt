@@ -56,6 +56,8 @@ add_executable(plynth_cli_tests
     BudgetChoiceCliTests.cpp
     ExportBudgetCliTests.cpp
     QualityCliTests.cpp
+    ExportRoomsCliTests.cpp
+    ExportSheetsCliTests.cpp
     ExportGroupsCliTests.cpp
     MaterialCliTests.cpp
     MaterialCatalogCliTests.cpp
@@ -105,6 +107,8 @@ add_executable(plynth_cli_tests
     InteriorStyleCliTests.cpp
     StyleCliTests.cpp
     ExportFormatCliTests.cpp
+    NativeEngineCliTests.cpp
+    LighterCliTests.cpp
     ExportOptionsCliTests.cpp
     IdTestListener.cpp
     TestSetup.cpp

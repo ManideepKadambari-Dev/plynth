@@ -18,6 +18,7 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QResizeEvent>
+#include <QShowEvent>
 #include <QScrollArea>
 
 #include <functional>
@@ -168,7 +169,7 @@ BuildPanel::BuildPanel(QWidget* parent) : QWidget(parent)
     t.setText(status_, TextRole::Label);
     checkButton_ = new QPushButton(tr("Check build"), bar);
     Theme::setRole(checkButton_, Role::Secondary);
-    checkButton_->setToolTip(tr("List the problems a build would have without running Blender, the same list as "
+    checkButton_->setToolTip(tr("List the problems a build would have without building, the same list as "
                                 "plynth build --check gives"));
     barRow->addWidget(statusIcon_);
     barRow->addWidget(status_, 1);
@@ -200,7 +201,8 @@ BuildPanel::BuildPanel(QWidget* parent) : QWidget(parent)
     rebuild();
 }
 
-// Keeps the report and the check and draws the body again.
+// Keeps the report and the check and draws the body again. A hidden panel draws it when it shows, because every edit of
+// the plan comes through here and a large building has hundreds of rows. The counts are right at once either way.
 void BuildPanel::setResults(const plynth::BuildReport* report, bool stale, const plynth::BuildCheck* check, bool checkStale)
 {
     report_.reset();
@@ -211,7 +213,20 @@ void BuildPanel::setResults(const plynth::BuildReport* report, bool stale, const
     if (check != nullptr)
         check_ = *check;
     checkStale_ = checkStale;
+    if (!isVisible()) {
+        drawOnShow_ = true;
+        emit resultsChanged();
+        return;
+    }
     rebuild();
+}
+
+// Draws what was given while the panel was hidden.
+void BuildPanel::showEvent(QShowEvent* event)
+{
+    QWidget::showEvent(event);
+    if (drawOnShow_)
+        rebuild();
 }
 
 // Counts the error rows of the last check and the last build.
@@ -246,6 +261,7 @@ void BuildPanel::resizeEvent(QResizeEvent* event)
 // Draws the status line, the last check, the last build and its card, or the page for nothing yet.
 void BuildPanel::rebuild()
 {
+    drawOnShow_ = false;
     clearLayout(column_);
     clearLayout(sideColumn_);
     updateStatus();
@@ -256,7 +272,7 @@ void BuildPanel::rebuild()
 
     const bool built = report_.has_value();
     checkButton_->setEnabled(built);
-    checkButton_->setToolTip(built ? tr("List the problems a build would have without running Blender, the same list as "
+    checkButton_->setToolTip(built ? tr("List the problems a build would have without building, the same list as "
                                         "plynth build --check gives")
                                    : tr("Needs a build first. Build the building (Ctrl+B), then check it here"));
     if (!report_ && !check_) {
@@ -425,8 +441,6 @@ void BuildPanel::addDetails(const plynth::BuildReport& report)
     const QDateTime when = QDateTime::fromSecsSinceEpoch(report.startedAt.time_since_epoch().count()).toLocalTime();
     fact(summary, tr("Built at"), when.toString(QStringLiteral("yyyy-MM-dd HH:mm")));
     fact(summary, tr("Took"), tr("%1 s").arg(report.elapsedMs / 1000.0, 0, 'f', 1));
-    if (!report.blenderVersion.empty())
-        fact(summary, tr("Blender"), fromCore(report.blenderVersion));
     if (report.status.ok()) {
         fact(summary, tr("Objects"), locale.toString(report.objects));
         fact(summary, tr("Triangles"), locale.toString(report.triangles));
@@ -434,25 +448,20 @@ void BuildPanel::addDetails(const plynth::BuildReport& report)
         fact(summary, tr("Doors and windows"), QString::number(report.counts.fills));
         fact(summary, tr("Rooms"), QString::number(report.counts.rooms));
         fact(summary, tr("Items"), QString::number(report.counts.items));
-        fact(summary, tr("Generators"), QString::number(report.counts.generators));
+        // Generator items are not built any more, so only a report from an older version counts them.
+        if (report.counts.generators > 0)
+            fact(summary, tr("Generators"), QString::number(report.counts.generators));
         fact(summary, tr("Materials"), QString::number(report.counts.materials));
     }
     card->body()->addWidget(summary);
 
-    if (!report.blendFile.empty() || !report.fbxFile.empty()) {
+    if (!report.glbFile.empty()) {
         auto* files = new InspectorSection(tr("Files"), card);
-        if (!report.blendFile.empty())
-            fact(files, tr("Blender"), QDir::toNativeSeparators(QString::fromStdWString(report.blendFile.wstring())));
-        if (!report.fbxFile.empty())
-            fact(files, tr("FBX"), QDir::toNativeSeparators(QString::fromStdWString(report.fbxFile.wstring())));
+        fact(files, tr("GLB"), QDir::toNativeSeparators(QString::fromStdWString(report.glbFile.wstring())));
         card->body()->addWidget(files);
         QPushButton* folder = card->addAction(tr("Open folder"), Role::Secondary);
         folder->setToolTip(tr("Open the build folder in Explorer"));
-        QPushButton* blender = card->addAction(tr("Open in Blender"), Role::Secondary);
-        blender->setToolTip(tr("Open building.blend in Blender"));
-        blender->setEnabled(!report.blendFile.empty());
         connect(folder, &QPushButton::clicked, this, &BuildPanel::openFolderRequested);
-        connect(blender, &QPushButton::clicked, this, &BuildPanel::openBlenderRequested);
     }
 
     if (!report.steps.empty()) {

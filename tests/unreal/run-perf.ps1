@@ -6,7 +6,6 @@ param(
     [string]$Plynth = '',
     [string]$Tools = '',
     [string]$Blender = '',
-    [string]$Endpoint = '239.0.0.1:6866',
     [int]$Affinity = 0,
     [string[]]$Samples = @('house', 'apartment', 'modern-villa'),
     [int]$Count = 500,
@@ -181,6 +180,7 @@ function Initialize-Project {
         Set-EngineAssociation (Join-Path $project 'PlynthLinkTest.uproject') $Editor
         if ($ProjectSettings -eq 'template') { Set-TemplateRendering $project }
         Enable-ProjectPlugin $project 'PCG'
+        Install-LinkPlugin $project (Join-Path $repo 'engines\unreal\PlynthLink') (Get-EditorVersion)
         Invoke-PerfProject @('uncap', $project) | Out-Null
         return $project
     }
@@ -191,6 +191,7 @@ function Initialize-Project {
         Add-Step 'the kept perf project is made' $true $project
     }
     Enable-ProjectPlugin $project 'PCG'
+    Install-LinkPlugin $project (Join-Path $repo 'engines\unreal\PlynthLink') (Get-EditorVersion)
     Set-EngineAssociation (Join-Path $project 'PlynthLinkTest.uproject') $Editor
     Invoke-PerfProject @('uncap', $project) | Out-Null
     Invoke-PerfProject @('init', $project, $ProjectSettings) | Out-Null
@@ -495,7 +496,7 @@ function Write-StreamReport($stream, [string]$out) {
     return $lines
 }
 
-Initialize-RemoteGroup
+Initialize-LinkRun
 $script:editorProcess = $null
 $script:memory = [ordered]@{}
 $script:sends = [ordered]@{}
@@ -569,12 +570,11 @@ try {
         BLENDER_USER_DATAFILES = Join-Path $private 'datafiles'
         XDG_DATA_HOME = Join-Path $private 'xdg'
         PLYNTH_BLENDER_PRIVATE = $private
-        PLYNTH_UNREAL_MULTICAST = $Endpoint
         PLYNTH_UNREAL_SCRIPTS = $scripts
     }
     if ($Blender) { $script:plynthEnv['PLYNTH_BLENDER'] = (Resolve-Path $Blender).Path }
     Write-Host "Plynth: $script:plynthExe"
-    Write-Host "Editor: $Editor on $Endpoint"
+    Write-Host "Editor: $Editor"
 
     $sendKey = ''
     $reuse = $null
@@ -601,14 +601,14 @@ try {
     $script:editorProcess = Start-Editor
     Add-Step 'start the editor' $true "process $($script:editorProcess.Id)"
     $waitStart = Get-Date
-    $script:nodeId = Wait-Pong (Get-MinutesLeft $FirstStartMinutes)
+    $script:nodeId = Wait-Link (Get-MinutesLeft $FirstStartMinutes)
     $waited = '{0:N1} minutes' -f ((Get-Date) - $waitStart).TotalMinutes
     if (-not $script:nodeId) {
         $why = if ($script:editorProcess.HasExited) { "the editor ended with code $($script:editorProcess.ExitCode)" } else { "no pong in $waited" }
-        Add-Step 'the editor answers on the test group' $false $why
+        Add-Step 'the editor has Plynth Link loaded' $false $why
         throw 'stop'
     }
-    Add-Step 'the editor answers on the test group' $true "node $($script:nodeId) after $waited"
+    Add-Step 'the editor has Plynth Link loaded' $true "node $($script:nodeId) after $waited"
     Add-MemorySample 'after-start'
 
     $blueprints = @()
@@ -677,7 +677,7 @@ try {
         Add-Step 'World Partition builds the HLODs of the city level' (-not $hlod) $(if ($hlod) { $hlod } else { 'ok' })
         if ($hlod) { throw 'stop' }
         $script:editorProcess = Start-Editor 'editor-stream'
-        $script:nodeId = Wait-Pong (Get-MinutesLeft $FirstStartMinutes)
+        $script:nodeId = Wait-Link (Get-MinutesLeft $FirstStartMinutes)
         if (-not $script:nodeId) {
             Add-Step 'the second editor session answers' $false 'no pong'
             throw 'stop'

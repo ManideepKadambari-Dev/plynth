@@ -94,6 +94,7 @@
               "source_folder": { "description": "The folder the user picked when the source is a folder. The worker looks in it for a license file and a readme (output source_info). Missing for a single file, which is given no folder to search.", "type": "string", "minLength": 1 },
               "search_folders": { "description": "Issue 193. Absolute folders the texture search looks in after the model's own folder, written by core when the model sits one level below the folder the user picked. Missing means none.", "type": "array", "items": { "type": "string", "minLength": 1 } },
               "missing_images": { "description": "Issue 167. Only neutral is written: an image a material uses that cannot be found gets a neutral value for its channel (warning image_missing). Missing: such an image stops the job with images_missing.", "const": "neutral" },
+              "convert_glb": { "description": "0.7.0. When true, after asset.blend is saved and the thumbnail is made, the same session writes asset.glb, asset-glb.json and textures/ next to asset.blend, as the convert_asset_glb task does, so the asset is ready for the native build. A failure is the warning glb_failed and the import goes on. Missing means false.", "type": "boolean" },
               "mount": { "$ref": "#/definitions/mount" },
               "thumbnail": { "$ref": "#/definitions/thumbnail" }
             }
@@ -348,7 +349,7 @@
                 "type": "array",
                 "items": {
                   "type": "object",
-                  "required": ["id", "file", "addons"],
+                  "required": ["id", "file"],
                   "additionalProperties": false,
                   "properties": {
                     "id": { "$ref": "#/definitions/catalogId" },
@@ -757,6 +758,14 @@
     {
       "if": { "properties": { "task": { "const": "export_library_many" } } },
       "then": { "properties": { "params": { "$ref": "urn:plynth:schema:blender-job-library:1#/definitions/many" } } }
+    },
+    {
+      "if": { "properties": { "task": { "const": "convert_asset_glb" } } },
+      "then": { "properties": { "params": { "$ref": "urn:plynth:schema:blender-job-convert:1" } } }
+    },
+    {
+      "if": { "properties": { "task": { "const": "render_glb_views" } } },
+      "then": { "properties": { "params": { "$ref": "urn:plynth:schema:blender-job-convert:1#/definitions/renderViews" } } }
     }
   ],
   "definitions": {

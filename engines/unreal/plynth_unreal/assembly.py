@@ -7,7 +7,7 @@ import unreal
 
 from . import blueprint_plan as bp
 from . import game_classes as gc
-from . import components, ies_profiles, jobfile, kit_shared, looks, mesh_settings, placements_file, project_settings, ue, user_slots
+from . import components, ies_profiles, jobfile, kit_shared, link_bundle, looks, mesh_settings, openings_near, placements_file, project_settings, ue, user_slots
 from .errors import LinkError
 from .materials_file import description_of
 from .parameters import CUSTOM_DATA_DEFAULT
@@ -312,6 +312,22 @@ def light_spec(component, group, where, tags):
     return bp.spec(component["name"], "light", group, **values)
 
 
+# Returns the package path of a library mesh of a native export, where the Plynth Link plugin builds it:
+# Library/Assets/<AssetPascal>/<mesh name>. The asset id is in the component's Library.Asset tag, else in the mesh id
+# "library:<asset>[:<variant>]"; the mesh name is the assembly's own, which is the name the library manifest lists.
+def native_library_path(ctx, mesh, tags):
+    from . import library_manifest
+
+    asset = ""
+    for tag in tags:
+        if str(tag).startswith("Library.Asset:"):
+            asset = str(tag)[len("Library.Asset:"):]
+    if not asset:
+        parts = str(mesh["id"]).split(":")
+        asset = parts[1] if len(parts) > 1 else parts[0]
+    return "%s/%s/%s" % (ctx.library_assets_folder, library_manifest.pascal(asset), mesh["asset"])
+
+
 # Returns where this send's import steps put each mesh role: the building's meshes and parts in Meshes, the moving
 # pieces in Openings and library meshes in the shared library, named by their Library.Asset and Library.Variant
 # tags. Kit pieces keep the shared kit folder the assembly names.
@@ -320,6 +336,8 @@ def import_places(ctx):
 
     # Returns the shared library path of a library mesh.
     def library(mesh, tags):
+        if link_bundle.bundle_job(ctx.job):
+            return native_library_path(ctx, mesh, tags)
         variant = ""
         for tag in tags:
             if str(tag).startswith("Library.Variant:"):
@@ -327,7 +345,7 @@ def import_places(ctx):
         return library_mesh_path(ctx, mesh["asset"], {"variant": variant})
     return {"shell": ctx.meshes_folder, "part": ctx.meshes_folder, "far": ctx.meshes_folder,
             "exterior": ctx.meshes_folder,
-            "opening": ctx.openings_folder, "library": library}
+            "opening": ctx.meshes_folder if link_bundle.bundle_job(ctx.job) else ctx.openings_folder, "library": library}
 
 
 # Returns the cull distance in metres of each mesh of the placements file that has one, by its package path and by its
@@ -537,7 +555,7 @@ def static_lighting_off():
 # own classes, which move.
 def add_draw_settings(ctx, specs):
     distance = (getattr(ctx, "job", None) or {}).get("light_distance", DEFAULT_LIGHT_DISTANCE_M)
-    glow_from = window_glow_from_cm(ctx)
+    glow_from = window_glow_from_cm(ctx, specs)
     for item in specs:
         values = item["values"]
         if item["kind"] in ("mesh", "instanced"):
@@ -566,15 +584,28 @@ def add_draw_settings(ctx, specs):
 # Returns where, in centimetres from the building, its windows start to glow on their own at night: the far glass
 # twin's distance, or the far version's when it comes first or there is no twin, or None when neither is sent. Up to
 # there the windows show the real rooms, so the room lights must still be fully on.
-def window_glow_from_cm(ctx):
+def window_glow_from_cm(ctx, specs=()):
     found = []
     far_glass = looks.read((getattr(ctx, "job", None) or {}))["far_glass"]
     if far_glass:
-        found.append(float(far_glass) * CM)
+        reach = max([glass_reach_m(item) for item in specs if openings_near.is_leaf_glass(item, None)] or [0.0])
+        found.append((float(far_glass) + reach) * CM)
     far = getattr(ctx, "far_proxy", None)
     if far and float(far.get("distance_cm") or 0.0) > 0.0:
         found.append(float(far["distance_cm"]))
     return min(found) if found else None
+
+
+# Returns how far a single mesh component goes from its own middle in metres, 0 when that is not known.
+def glass_reach_m(item):
+    values = item["values"]
+    mesh = ue.load(values.get("mesh")) if item["kind"] == "mesh" and values.get("mesh") else None
+    try:
+        radius = float(mesh.get_bounds().sphere_radius)
+    except Exception:
+        return 0.0
+    scale = (values.get("transform") or {}).get("scale") or [1.0]
+    return round(radius * max(abs(float(n)) for n in scale) / CM, 2)
 
 
 # Returns how far a light stands from the building's origin, in centimetres.

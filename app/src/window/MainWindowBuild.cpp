@@ -25,7 +25,6 @@
 #include <plynth/core/Blender.h>
 #include <plynth/core/BuildCheck.h>
 #include <plynth/core/BuildJob.h>
-#include <plynth/core/OpenInBlender.h>
 #include <plynth/core/Render.h>
 #include <plynth/core/Roofs.h>
 #include <plynth/core/Shells.h>
@@ -155,7 +154,7 @@ void MainWindow::showBuildLog()
 // Builds the project and, when the build ends well, exports it as Build > Export does.
 void MainWindow::startBuildAndExport()
 {
-    beginBuild(false);
+    beginBuild();
     exportAfterBuild_ = builder_->running();
 }
 
@@ -182,27 +181,14 @@ BackgroundTask* MainWindow::runTask(const QString& name, BackgroundTask::Work wo
     return task;
 }
 
-// Starts a build of the project as it is in memory. Only the floors that changed are made again when that is safe.
+// Starts a build of the project as it is in memory.
 void MainWindow::startBuild()
 {
-    beginBuild(false);
+    beginBuild();
 }
 
-// Starts a build that makes everything again.
-void MainWindow::startFullBuild()
-{
-    beginBuild(true);
-}
-
-// Starts a build that makes everything again and keeps nothing from earlier builds.
-void MainWindow::startScratchBuild()
-{
-    beginBuild(true, false);
-}
-
-// Starts a build of the project as it is in memory, of everything when full is true, without the kept results of
-// earlier builds when reuse is false.
-void MainWindow::beginBuild(bool full, bool reuse)
+// Starts a build of the project as it is in memory.
+void MainWindow::beginBuild()
 {
     if (workRunning()) {
         if (exportPanel_->linkBusy())
@@ -230,8 +216,6 @@ void MainWindow::beginBuild(bool full, bool reuse)
     plynth::BuildRequest request;
     request.projectFolder = doc_.folder();
     request.project = doc_.project();
-    request.full = full;
-    request.reuse = reuse;
     if (host_->hasLibrary())
         request.library = host_->paths();
     buildProgressText_ = tr("Starting");
@@ -239,6 +223,7 @@ void MainWindow::beginBuild(bool full, bool reuse)
     buildStepIndex_ = 0;
     buildStepCount_ = 0;
     lastLogStep_.clear();
+    builtProject_ = doc_.folder();
     builder_->start(std::move(request), host_->settings());
     if (builder_->running()) {
         bottomPanel_->clearLog();
@@ -257,6 +242,7 @@ void MainWindow::checkBuild()
         library = host_->paths();
     auto result = std::make_shared<plynth::BuildCheck>();
     const plynth::Project project = doc_.project();
+    const std::filesystem::path folder = doc_.folder();
     runTask(
         tr("Check build"),
         [result, project, library](std::stop_token, const std::function<void(const QString&, int)>& progress) {
@@ -264,7 +250,10 @@ void MainWindow::checkBuild()
             *result = plynth::checkBuild(project, library);
             return QVariant(true);
         },
-        [this, result](bool) {
+        [this, result, folder](bool) {
+            // The problems of a project that is not open any more say nothing about this one.
+            if (folder != doc_.folder())
+                return;
             buildCheck_ = *result;
             showBuildCheck();
         },
@@ -290,22 +279,37 @@ void MainWindow::showBuildCheck()
     bottomPanel_->open(BottomPanel::Tab::Problems);
 }
 
-// For checks only: gives building.blend the time of now and reads the reports again.
+// For checks only: gives building.glb the time of now and reads the reports again.
 void MainWindow::touchBuildForCheck()
 {
     if (!doc_.hasFolder())
         return;
     std::error_code ignored;
-    const std::filesystem::path blend = plynth::buildFolder(doc_.folder()) / "building.blend";
+    const std::filesystem::path blend = plynth::buildFolder(doc_.folder()) / "building.glb";
     if (std::filesystem::exists(blend, ignored))
         std::filesystem::last_write_time(blend, std::filesystem::file_time_type::clock::now(), ignored);
     loadBuildReport();
     loadExportReport();
 }
 
-// Takes the finished build: keeps its report, opens the 3D page on a good build and loads the new FBX.
+// Takes the finished build: keeps its report, opens the 3D page on a good build and loads the new GLB.
 void MainWindow::buildFinished(const plynth::BuildReport& report)
 {
+    // Another project was opened meanwhile. The building is in the folder of the one that was built and is not this one's.
+    if (builtProject_ != doc_.folder()) {
+        exportAfterBuild_ = false;
+        bottomPanel_->setBuildCancel({});
+        bottomPanel_->endBuildProgress();
+        showProjectBuildLog();
+        const QString name = QString::fromStdWString(builtProject_.filename().wstring());
+        statusBar_->showMessage(report.status.ok()
+                                    ? tr("The build of %1 ended.").arg(name)
+                                    : tr("The build of %1 did not finish. %2").arg(name, fromCore(report.status.message)),
+                                !report.status.ok());
+        updateBuildUi();
+        outsideJob_->recheck();
+        return;
+    }
     const bool exportNext = exportAfterBuild_ && report.status.ok();
     exportAfterBuild_ = false;
     bottomPanel_->setBuildCancel({});
@@ -466,10 +470,16 @@ void MainWindow::flyForCheck(const QString& mode)
 void MainWindow::loadBuildReport()
 {
     report_.reset();
-    if (doc_.hasFolder()) {
-        const plynth::BuildReportRead read = plynth::readBuildReport(doc_.folder());
-        if (read.status.ok())
+    // A build of an older Plynth left no GLB file to show or export, so its project counts as not built.
+    const auto keep = [this](const plynth::BuildReportRead& read) {
+        if (read.status.ok() && !(read.report.status.ok() && read.report.glbFile.empty()))
             report_ = read.report;
+    };
+    if (prefetchedBuild_.has_value()) {
+        keep(*prefetchedBuild_);
+        prefetchedBuild_.reset();
+    } else if (doc_.hasFolder()) {
+        keep(plynth::readBuildReport(doc_.folder()));
     }
     updateBuildUi();
 }
@@ -477,6 +487,9 @@ void MainWindow::loadBuildReport()
 // Shows the state of the last build and of the Build button in the bars, the menu and the Problems tab.
 void MainWindow::updateBuildUi()
 {
+    // A refresh that was asked for a moment ago is this one.
+    if (buildUiTimer_ != nullptr)
+        buildUiTimer_->stop();
     const bool outside = outsideJob_ != nullptr && outsideJob_->active();
     const bool running = workRunning();
     const bool stale = report_ && report_->status.ok() && doc_.hasFolder() &&
@@ -523,19 +536,16 @@ void MainWindow::updateBuildUi()
     const bool blocked = buildBlocked(&reason);
     state.buildTip = outside   ? tr("A build or an export runs from the command line. Build when it ends")
                      : blocked ? tr("Open the setup check: %1").arg(reason)
-                               : tr("Build the building in Blender (Ctrl+B)");
+                               : tr("Build the building (Ctrl+B)");
     topBar_->setBuildState(state);
     bottomPanel_->setProblemCount(state.problems);
     statusBar_->setProblemCount(state.problems);
     buildAction_->setEnabled(!running);
-    buildEverythingAction_->setEnabled(!running);
-    buildScratchAction_->setEnabled(!running);
     cancelBuildAction_->setEnabled(running);
-    const bool files = report_ && !report_->blendFile.empty();
+    const bool files = report_ && !report_->glbFile.empty();
     buildFolderAction_->setEnabled(doc_.hasFolder());
     if (variationsAction_ != nullptr)
         variationsAction_->setEnabled(doc_.hasFolder() && !running);
-    openBlenderAction_->setEnabled(doc_.hasFolder());
     save3dPictureAction_->setEnabled(files && !running);
     updateSelectionViewButtons();
     const bool checkStale = buildCheck_ && planFingerprintNow() != buildCheck_->planFingerprint;
@@ -569,28 +579,31 @@ void MainWindow::refreshProblemMarkers()
     canvas_->setProblems(markers);
 }
 
-// The key of the overlay picture of the shown floor: the built FBX with its size and write time, the floor, the
+// The key of the overlay picture of the shown floor: the built GLB with its size and write time, the floor, the
 // plan scale and the plan's fingerprint, so an edit of the plan never shows a picture kept from before it. Empty
 // when there is nothing to draw.
 QString MainWindow::overlayKey() const
 {
     std::error_code ignored;
-    const std::filesystem::path fbx = preview_->fbxPath();
+    const std::filesystem::path glb = preview_->glbPath();
     const std::optional<double> ppm = plynth::viewPixelsPerMetre(doc_.plan());
-    if (fbx.empty() || !std::filesystem::exists(fbx, ignored) || !ppm.has_value())
+    if (glb.empty() || !std::filesystem::exists(glb, ignored) || !ppm.has_value())
         return QString();
-    const QFileInfo info(QString::fromStdWString(fbx.wstring()));
+    const QFileInfo info(QString::fromStdWString(glb.wstring()));
     return info.absoluteFilePath() + QLatin1Char('|') + QString::number(info.size()) + QLatin1Char('|') +
            QString::number(info.lastModified().toMSecsSinceEpoch()) + QLatin1Char('|') + focus_->floorId() +
            QLatin1Char('|') + QString::number(*ppm, 'g', 17) + QLatin1Char('|') +
            QString::fromStdString(planFingerprintNow());
 }
 
-// Draws the building from above for the plan overlay, when the overlay is on and there is a built FBX. A floor
+// Draws the building from above for the plan overlay, when the overlay is on and there is a built GLB. A floor
 // drawn before shows its kept picture at once.
 void MainWindow::refreshBuilding3d()
 {
     overlayTimer_->stop();
+    // A picture that is still being drawn is for an older building, another floor or another project.
+    overlayRenderer_->cancel();
+    overlayPending_.clear();
     if (!overlay3dAction_->isChecked())
         return;
     const QString key = overlayKey();
@@ -605,8 +618,8 @@ void MainWindow::refreshBuilding3d()
         return;
     }
     overlayPending_ = key;
-    const std::filesystem::path fbx = preview_->fbxPath();
-    overlayRenderer_->render(QUrl::fromLocalFile(QString::fromStdWString(fbx.wstring())), doc_.plan(),
+    const std::filesystem::path glb = preview_->glbPath();
+    overlayRenderer_->render(QUrl::fromLocalFile(QString::fromStdWString(glb.wstring())), doc_.plan(),
                              *plynth::viewPixelsPerMetre(doc_.plan()), focus_->floorId());
 }
 
@@ -683,7 +696,7 @@ void MainWindow::updateSelectionViewButtons()
     if (preview_ == nullptr)
         return;
     const SelectionKind kind = selection_->kind();
-    const bool built = report_ && !report_->blendFile.empty();
+    const bool built = report_ && !report_->glbFile.empty();
     preview_->setSelectionChoices(built && (kind == SelectionKind::Item || kind == SelectionKind::Opening),
                                   built && kind == SelectionKind::Room, built && kind == SelectionKind::Item);
 }
@@ -798,30 +811,6 @@ void MainWindow::save3dPicture()
         true);
 }
 
-// Opens the last build in the Blender the settings choose, in a normal window, through the same core call as
-// "plynth build open".
-void MainWindow::openInBlender()
-{
-    if (!doc_.hasFolder())
-        return;
-    // Finding Blender can ask each candidate for its version, so it runs on a worker (issue 179).
-    const std::filesystem::path folder = doc_.folder();
-    const plynth::MachineSettings settings = host_->settings();
-    auto result = std::make_shared<plynth::OpenBuildResult>();
-    runTask(
-        tr("Open in Blender"),
-        [result, folder, settings](std::stop_token, const std::function<void(const QString&, int)>& progress) {
-            progress(tr("Finding Blender and starting it"), -1);
-            *result = plynth::openBuildInBlender(folder, settings);
-            return QVariant(true);
-        },
-        [this, result](bool) {
-            if (!result->status.ok())
-                showError(tr("Open in Blender"), fromCore(result->status.message));
-        },
-        false);
-}
-
 // For checks only: shows the Problems tab of the bottom panel.
 void MainWindow::showBuildTab()
 {
@@ -835,10 +824,7 @@ void MainWindow::showProjectBuildLog()
 {
     if (bottomPanel_ == nullptr || builder_ == nullptr || builder_->running())
         return;
-    if (doc_.hasFolder())
-        bottomPanel_->setLogFile(QString::fromStdWString((plynth::buildFolder(doc_.folder()) / "blender.log").wstring()));
-    else
-        bottomPanel_->clearLog();
+    bottomPanel_->clearLog();
 }
 
 }

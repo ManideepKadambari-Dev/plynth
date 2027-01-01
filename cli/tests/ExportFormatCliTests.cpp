@@ -37,7 +37,7 @@ struct FormatSample {
 
     // Runs export on the project with the fake Blender and any extra options.
     Outcome exportWith(std::vector<std::string> extra = {}) const {
-        std::vector<std::string> args = {"export", "--blender", utf8(fake)};
+        std::vector<std::string> args = {"export"};
         args.insert(args.end(), extra.begin(), extra.end());
         return sample.run(args);
     }
@@ -51,24 +51,8 @@ struct FormatSample {
 
 }
 
-TEST_CASE("export --format glb writes GLB files with the textures inside and says so", "[cli][export][exportformat]") {
-    FormatSample flat("export-format-glb");
-    const auto outcome = flat.exportWith({"--format", "glb"});
-    REQUIRE(outcome.exitCode == kExitOk);
-    const auto& result = outcome.answer.at("result");
-    CHECK(result.at("file_format") == "glb");
-    CHECK(result.at("embedded") == true);
-    CHECK_FALSE(result.at("format_notes").empty());
-    CHECK(result.at("outputs").at("files").at(0).at("file").get<std::string>().ends_with(".glb"));
-    CHECK_FALSE(fs::exists(flat.exportFolder() / "Textures"));
 
-    // The saved choice did not change: the next export is FBX again.
-    const auto again = flat.exportWith();
-    REQUIRE(again.exitCode == kExitOk);
-    CHECK_FALSE(again.answer.at("result").contains("file_format"));
-}
-
-TEST_CASE("export --embed-textures puts the textures inside the FBX", "[cli][export][exportformat]") {
+TEST_CASE("export --embed-textures puts the textures inside the file", "[cli][export][exportformat]") {
     FormatSample flat("export-format-embed");
     const auto outcome = flat.exportWith({"--embed-textures"});
     REQUIRE(outcome.exitCode == kExitOk);
@@ -80,9 +64,12 @@ TEST_CASE("export format shows and saves the plain export's file format", "[cli]
     FormatSample flat("export-format-saved");
     const auto shown = flat.sample.run({"export", "format"});
     REQUIRE(shown.exitCode == kExitOk);
-    CHECK(shown.answer.at("result").at("format") == "fbx");
-    CHECK(shown.answer.at("result").at("embedded") == false);
-    CHECK(shown.answer.at("result").at("formats").size() >= 2);
+    CHECK(shown.answer.at("result").at("format") == "glb");
+    CHECK(shown.answer.at("result").at("embedded") == true);
+    CHECK(shown.answer.at("result").at("formats").size() >= 1);
+    for (const auto& format : shown.answer.at("result").at("formats")) {
+        CHECK(format.at("id") != "fbx");
+    }
 
     const auto saved = flat.sample.run({"export", "format", "glb"});
     REQUIRE(saved.exitCode == kExitOk);
@@ -95,12 +82,13 @@ TEST_CASE("export format shows and saves the plain export's file format", "[cli]
     REQUIRE(outcome.exitCode == kExitOk);
     CHECK(outcome.answer.at("result").at("file_format") == "glb");
 
-    const auto embed = flat.sample.run({"export", "format", "fbx", "--embed-textures", "on"});
-    REQUIRE(embed.exitCode == kExitOk);
-    CHECK(embed.answer.at("result").at("embed_textures") == true);
+    const auto removed = flat.sample.run({"export", "format", "fbx"});
+    CHECK(removed.exitCode != kExitOk);
+    CHECK(errorCode(removed) == "bad_arguments");
+    CHECK(removed.answer.at("error").at("message").get<std::string>().find("removed") != std::string::npos);
     const auto back = flat.sample.run({"export", "format", "--embed-textures", "off"});
     REQUIRE(back.exitCode == kExitOk);
-    CHECK(back.answer.at("result").at("format") == "fbx");
+    CHECK(back.answer.at("result").at("format") == "glb");
     CHECK(back.answer.at("result").at("embed_textures") == false);
 }
 
@@ -117,22 +105,6 @@ TEST_CASE("an unknown format or a bad --embed-textures word is refused", "[cli][
     CHECK(errorCode(elsewhere) == "bad_arguments");
 }
 
-TEST_CASE("export --lods turns the LOD groups on or off for one export and reports their triangles", "[cli][export][exportformat][lods]") {
-    FormatSample flat("export-format-lods");
-    const auto on = flat.exportWith();
-    REQUIRE(on.exitCode == kExitOk);
-    CHECK(on.answer.at("result").at("lod_meshes") == 2);
-    CHECK(on.answer.at("result").at("lod_triangles") == nlohmann::json::array({144, 72, 24}));
-
-    const auto off = flat.exportWith({"--lods", "off", "--no-reuse"});
-    REQUIRE(off.exitCode == kExitOk);
-    CHECK(off.answer.at("result").at("lod_meshes") == 0);
-    CHECK_FALSE(off.answer.at("result").contains("lod_triangles"));
-
-    const auto alone = flat.exportWith({"--lods", "--no-reuse"});
-    REQUIRE(alone.exitCode == kExitOk);
-    CHECK(alone.answer.at("result").at("lod_meshes") == 2);
-}
 
 TEST_CASE("export format saves the LOD switch and the next export uses it", "[cli][export][exportformat][lods]") {
     FormatSample flat("export-format-lods-saved");
@@ -156,7 +128,12 @@ TEST_CASE("export format saves the LOD switch and the next export uses it", "[cl
     // With every choice back at its default the options file may hold nothing or be gone.
     const std::string againText = readFile(flat.sample.folder / "export-options.json");
     if (!againText.empty()) {
-        CHECK_FALSE(nlohmann::json::parse(againText).contains("plain"));
+        // 'export format' saves glb, the one real format, so the section may stay with only that.
+        const auto again = nlohmann::json::parse(againText);
+        if (again.contains("plain")) {
+            CHECK_FALSE(again.at("plain").contains("lods"));
+            CHECK_FALSE(again.at("plain").contains("embed_textures"));
+        }
     }
 }
 
@@ -168,4 +145,19 @@ TEST_CASE("a bad --lods word or a --lods on another command is refused", "[cli][
     CHECK(errorCode(saved) == "bad_arguments");
     const auto elsewhere = flat.sample.run({"export", "report", "--lods", "off"});
     CHECK(errorCode(elsewhere) == "bad_arguments");
+}
+
+TEST_CASE("export --format glb writes GLB files", "[cli][export][exportformat]") {
+    FormatSample flat("export-format-glb");
+    const auto outcome = flat.exportWith({"--format", "glb"});
+    REQUIRE(outcome.exitCode == kExitOk);
+    const auto& result = outcome.answer.at("result");
+    CHECK(result.at("file_format") == "glb");
+    CHECK(result.at("outputs").at("files").at(0).at("file").get<std::string>().ends_with(".glb"));
+    CHECK_FALSE(fs::exists(flat.exportFolder() / "Textures"));
+
+    // GLB is the only format, so the next export has it too.
+    const auto again = flat.exportWith();
+    REQUIRE(again.exitCode == kExitOk);
+    CHECK(again.answer.at("result").at("file_format") == "glb");
 }

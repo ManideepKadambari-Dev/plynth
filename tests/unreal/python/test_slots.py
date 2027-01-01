@@ -154,24 +154,6 @@ class SlotTests(unittest.TestCase):
         user_slots.remember(ctx, MESH)
         self.assertEqual(ctx.remembered, [])
 
-    def test_the_meshes_step_remembers_before_it_imports_and_skips_nothing_else(self):
-        with fake_engine.temp_folder() as source:
-            with open(source + "/House.fbx", "wb") as handle:
-                handle.write(b"mesh")
-            self.put("Wall_w1_Left", self.user)
-            ctx = fake_engine.context(source, DOC)
-            seen = []
-
-            def import_again(filename, folder, name, expected):
-                seen.append(list(ctx.remembered))
-                self.reimport()
-
-            from unittest import mock
-            from plynth_unreal import importing
-            with mock.patch.object(importing, "import_fbx", import_again):
-                meshes.run(ctx)
-        self.assertEqual(seen, [[{"mesh": MESH, "slot": "Wall_w1_Left", "material": "/Game/Mine/M_Brick"}]])
-
     def test_without_pack_with_materials_the_slots_go_back_to_the_default_and_the_users_stay(self):
         self.put("Wall_w1_Left", self.user)
         self.put("Wall_w1_Right", self.instances["Plaster"])

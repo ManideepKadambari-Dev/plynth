@@ -342,7 +342,7 @@ class AssemblyTests(unittest.TestCase):
         named = dict((item["name"], item) for item in specs)
         self.assertEqual(named["Shell_f1"]["values"]["mesh"], CONTENT + "/Meshes/Shell/SM_Square_Shell_f1")
         kit = named["Kit_Wall_0"]["values"]
-        self.assertEqual(kit["mesh"], "/Game/Plynth/Kit/Wall/SM_Kit_Wall_300x300x20_a1b2c3d4e5f6_c2")
+        self.assertEqual(kit["mesh"], "/Game/Plynth/Kit/Wall/SM_Kit_Wall_300x300x20_a1b2c3d4e5f6_c3")
         self.assertEqual(kit["instances"][0]["location"], [100.0, -200.0, 0.0])
         self.assertAlmostEqual(kit["instances"][0]["rotation"][1], -90.0)
         self.assertEqual(kit["materials"], ["brick"])
@@ -590,6 +590,45 @@ class StepTests(unittest.TestCase):
         self.assertEqual((answer["components_added"], answer["components_changed"], answer["components_removed"]),
                          (1, 0, 0))
 
+    # Unreal holds the Blueprint while its parts are added, and lets it go once at the end, also when a part fails.
+    def test_blueprint_is_held_while_parts_are_added(self):
+        calls = []
+        add = step.components.add
+
+        def add_root_only(blueprint, parent, key, name):
+            if name != "Root":
+                raise ValueError("no")
+            return add(blueprint, parent, key, name)
+
+        def hold(blueprint, held, changed=False):
+            calls.append((held, changed, len(blueprint.handles)))
+
+        with mock.patch.object(step.link_bundle, "hold_blueprint", hold):
+            self.send(self.context())
+            self.assertEqual(calls, [(True, False, 2), (False, True, 3)])
+            del calls[:]
+            self.editor.assets.pop(CONTENT + "/BP_Square")
+            with mock.patch.object(step.components, "add", add_root_only):
+                with self.assertRaises(Exception):
+                    self.send(self.context())
+        self.assertEqual([held for held, _, _ in calls][-1], False)
+
+    # A held Blueprint keeps the names of removed parts, so it is let go once before a part is made again under its name.
+    def test_a_part_made_again_finds_its_name_free(self):
+        calls = []
+        plan = {"remove": ["Lamp"], "change": [], "add": [{"name": "Lamp", "kind": "light"}]}
+        blueprint = mock.Mock()
+        with mock.patch.object(step.link_bundle, "hold_blueprint", lambda made, held, changed=False: calls.append((held, changed))), \
+                mock.patch.object(step.ue, "get_tag", return_value=""), \
+                mock.patch.object(step.components, "snapshot", return_value={}), \
+                mock.patch.object(step.components, "remove", lambda *_: calls.append("remove") or True), \
+                mock.patch.object(step.components, "add", lambda *_: calls.append("add") or (None, None)), \
+                mock.patch.object(step.components, "guarded_write", return_value=({}, {})), \
+                mock.patch.object(step.bp, "class_key", return_value="light_spot"), \
+                mock.patch.object(step, "save_record"):
+            step.write_parts(self.context(), blueprint, None, None, {"Lamp": (None, None)}, plan)
+        self.assertEqual(calls, ["remove", (False, True), (True, False), "add"])
+
     # A second send of the same job changes nothing: no compile, no new copy, the asset unchanged.
     def test_same_send_changes_nothing(self):
         self.send(self.context())
@@ -599,6 +638,25 @@ class StepTests(unittest.TestCase):
         self.assertEqual(len(self.editor.actors), 1)
         self.assertEqual(ctx.result.asset_action(CONTENT + "/BP_Square"), "unchanged")
         self.assertEqual(ctx.blueprint_plan["keep"], ["Shell_Square"])
+
+    # A component the user deleted comes back on the next send although nothing changed in the plan, and a send after
+    # that skips the comparison again.
+    def test_a_deleted_component_comes_back(self):
+        tags = {}
+        with mock.patch.object(ue, "set_tag", lambda asset, tag, value: tags.__setitem__((id(asset), tag), value)), \
+                mock.patch.object(ue, "get_tag", lambda asset, tag: tags.get((id(asset), tag), "")):
+            self.send(self.context())
+            made = self.blueprint()
+            self.assertTrue(tags[(id(made), step.TAG_PLAN)])
+            with mock.patch.object(step, "update", side_effect=AssertionError("nothing is missing")):
+                self.send(self.context())
+            made.handles = [handle for handle in made.handles if handle.name != "Shell_Square"]
+            before = len(self.compiled)
+            ctx = self.send(self.context())
+            self.assertIn("Shell_Square", self.names())
+            self.assertEqual([item["name"] for item in ctx.blueprint_plan["add"]], ["Shell_Square"])
+            self.assertEqual(len(self.compiled), before + 1)
+            self.assertEqual(ctx.result.asset_action(CONTENT + "/BP_Square"), "updated")
 
     # A changed mesh is written into the same template, the Blueprint object stays the same and is compiled again,
     # a component the user added is kept, and the placed copy stays.
@@ -897,7 +955,7 @@ class KitTests(unittest.TestCase):
         self.assertEqual([item["name"] for item in specs],
                          ["Kit_Wall_300x300x20_a1b2c3d4e5f6_0", "Kit_Wall_300x300x20_a1b2c3d4e5f6_1"])
         first = specs[0]["values"]
-        self.assertEqual(first["mesh"], "/Game/Plynth/Kit/Wall/SM_Kit_Wall_300x300x20_a1b2c3d4e5f6_c2")
+        self.assertEqual(first["mesh"], "/Game/Plynth/Kit/Wall/SM_Kit_Wall_300x300x20_a1b2c3d4e5f6_c3")
         self.assertEqual((first["materials"], first["slots"]), (["brick", "plaster"], ["S0", "S1"]))
         self.assertEqual(len(first["instances"]), 2)
         self.assertEqual(first["instances"][0]["location"], [100.0, 200.0, 0.0])

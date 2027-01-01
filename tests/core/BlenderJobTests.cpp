@@ -563,7 +563,7 @@ TEST_CASE("readCleanupResult refuses a bad result", "[core][blenderjob]") {
 
 TEST_CASE("readProbeResult reads add-ons and BlenderKit", "[core][blenderjob]") {
     JobFixture f("job-probe");
-    plynth::test::ScopedEnv addons("FAKE_BLENDER_ADDONS", "bl_ext.blender_org.archimesh,bagapie");
+    plynth::test::ScopedEnv addons("FAKE_BLENDER_ADDONS", "bl_ext.blender_org.first_addon,second_addon");
     plynth::test::ScopedEnv kit("FAKE_BLENDER_BLENDERKIT", "enabled");
     const std::string id = "probe-00000005";
     const BlenderJobRun run = runBlenderJob(f.exe, f.probeJob(id), f.work, f.options);
@@ -573,7 +573,7 @@ TEST_CASE("readProbeResult reads add-ons and BlenderKit", "[core][blenderjob]") 
     REQUIRE(probe.version == "5.2.0");
     REQUIRE(probe.python == "3.11.9");
     REQUIRE(probe.addons.size() == 3);
-    REQUIRE(probe.addons[0].module == "bl_ext.blender_org.archimesh");
+    REQUIRE(probe.addons[0].module == "bl_ext.blender_org.first_addon");
     REQUIRE(probe.blenderKitInstalled);
     REQUIRE(probe.blenderKitEnabled);
     REQUIRE_FALSE(probe.blenderKitSignedIn);

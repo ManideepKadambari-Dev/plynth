@@ -2,7 +2,7 @@ import math
 
 import unreal
 
-from .. import ue
+from .. import link_bundle, ue, usage
 from ..registry import step
 
 LEVEL_PREFIX = "L_"
@@ -36,18 +36,55 @@ def level_path(ctx):
     return ctx.levels_folder + "/" + LEVEL_PREFIX + ctx.building
 
 
+# Leaves the open level before the send loads anything when the building gets a level of its own, which opens later
+# anyway. The building in the open level would otherwise stay in memory next to the new one. A level with changes
+# that are not saved is kept open, as in the starter_level step. When the building's own level is open and nothing in
+# the editor waits to be saved, that is noted, so the send can save what it changes there.
+@step("leave_level", 5, "level_failed", applies=wanted)
+def leave(ctx):
+    path = usage.open_level()
+    if path == level_path(ctx) and nothing_unsaved():
+        ctx.clean_level = path
+    if not path.startswith("/Game/") or ue.exists(level_path(ctx)):
+        return
+    dirty = unsaved_maps()
+    if dirty:
+        ue.log("the open level stays open during the send, it has changes that are not saved: %s" % ", ".join(dirty[:3]))
+        return
+    try:
+        unreal.EditorLoadingAndSavingUtils.new_blank_map(False)
+    except Exception as error:
+        ue.warn("could not close the open level before the send: %s" % error)
+        return
+    ctx.left_level = path
+    ue.log("closed %s for the send. %s" % (path, link_bundle.release_memory("/Game/Plynth")))
+
+
+# Opens the level the send left again when the building got no level of its own, such as after a send that failed.
+def put_back(ctx):
+    path = getattr(ctx, "left_level", None)
+    if path is None or usage.open_level().startswith("/Game/"):
+        return
+    try:
+        unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).load_level(path)
+    except Exception as error:
+        ue.warn("could not open %s again: %s" % (path, error))
+
+
 # Makes a starter level for the building, once, and opens it so the building's actors land in it: a ground
 # under the house, a sky atmosphere, a sky light, a directional afternoon sun, height fog, a post process volume
 # with exposure and Lumen set for buildings, a reflection capture around the building and a player start in
 # front of the main door. A level that is already there is never touched, and the level the user has open is
 # left alone when it has changes that are not saved. The new level is saved. None of this is in the export files.
-@step("starter_level", 95, "level_failed", applies=wanted)
+@step("starter_level", 82, "level_failed", applies=wanted)
 def run(ctx):
     path = level_path(ctx)
     if ue.exists(path):
         ue.log("the starter level %s is already there and is left as it is" % path)
         return
     dirty = unsaved_maps()
+    if getattr(ctx, "left_level", None):
+        dirty = [name for name in dirty if not name.startswith("/Temp/")]
     if dirty:
         ue.warn("the open level has changes that are not saved, so the starter level was not made: %s"
                 % ", ".join(dirty[:3]))
@@ -73,7 +110,16 @@ def run(ctx):
                 ue.warn("could not put %s in an outliner folder: %s" % (label, error))
     recapture_sky()
     editor.save_current_level()
+    ctx.made_level = path
     ctx.result.asset(path, "file", "created")
+
+
+# Saves the building's own level, so the next send can close it: one this send made, or one that was open with no unsaved
+# changes when the send began, where every change is the send's. A level with changes of the user's own is left unsaved.
+def save_made(ctx):
+    path = getattr(ctx, "made_level", None) or getattr(ctx, "clean_level", None)
+    if path and usage.open_level() == path:
+        unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).save_current_level()
 
 
 # Asks every sky light to capture the sky again, so the first picture and the first frame are lit by the sky as
@@ -92,9 +138,19 @@ def recapture_sky():
 # Returns the names of the maps that have unsaved changes.
 def unsaved_maps():
     try:
-        return [str(name) for name in unreal.EditorLoadingAndSavingUtils.get_dirty_map_packages()]
+        found = unreal.EditorLoadingAndSavingUtils.get_dirty_map_packages()
+        return [str(package.get_name()) if hasattr(package, "get_name") else str(package) for package in found]
     except Exception:
         return []
+
+
+# Returns True when no map of the project has unsaved changes. When the engine cannot say, the answer is no.
+def nothing_unsaved():
+    try:
+        found = unreal.EditorLoadingAndSavingUtils.get_dirty_map_packages()
+        return all(str(package.get_name() if hasattr(package, "get_name") else package).startswith("/Temp/") for package in found)
+    except Exception:
+        return False
 
 
 # Spawns an actor of a class at a place.
@@ -144,7 +200,9 @@ def make_fog(ctx):
     fog = ue.try_get(actor, "component")
     if fog is not None:
         ue.try_set(fog, "fog_density", FOG_DENSITY)
-        ue.try_set(fog, "volumetric_fog", True)
+        # The property was volumetric_fog up to 5.8 and is enable_volumetric_fog from 5.9.
+        name = "enable_volumetric_fog" if ue.try_get(fog, "enable_volumetric_fog") is not None else "volumetric_fog"
+        ue.try_set(fog, name, True)
         ue.try_set(fog, "start_distance", 2000.0)
     return actor
 

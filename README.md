@@ -7,7 +7,7 @@
 <p align="center"><b>Plynth is in alpha.</b> It works end to end, but expect rough edges and changes between releases.</p>
 
 <p align="center">
-  <b>From a floor plan image to a game-ready 3D building for Unreal Engine, built in Blender.</b><br>
+  <b>From a floor plan image to a game-ready 3D building for Unreal Engine.</b><br>
   Draw or detect the plan, press Build, check the result, then export it or send it into your Unreal project.
 </p>
 
@@ -46,9 +46,9 @@
 2. **Detect or draw the walls.** Sliders find the walls in the image and you fix the result by hand. Or draw them yourself.
 3. **Add rooms and openings.** Rooms get names, types and areas. Doors, windows and gaps go into the walls.
 4. **Furnish.** Place furniture, lights, stairs, roofs and materials from the catalogs, or furnish a room in one step.
-5. **Build.** One click. Blender runs in the background with no window and makes the geometry, materials and collision.
+5. **Build.** One click. Plynth makes the geometry, materials and collision itself, on all the cores of your PC, and writes one GLB. It needs no Blender.
 6. **Check.** Look at the building in the 3D view and read the quality checks: scale, naming, UVs, textures, triangles and more.
-7. **Export or send to Unreal.** Write an FBX or a GLB, or send the building straight into the Unreal project you have open.
+7. **Export or send to Unreal.** Write a GLB, or send the building straight into the Unreal project you have open.
 
 | | | |
 |:---:|:---:|:---:|
@@ -57,14 +57,15 @@
 | <img src=".github/readme/stage-4.jpg" alt="Plynth's own 3D view of the built cottage with its roof and dormer"> | <img src=".github/readme/stage-5.jpg" alt="The built cottage seen from above with the roof hidden, showing every furnished room"> | <img src=".github/readme/stage-6.jpg" alt="The finished cottage rendered in its garden"> |
 | **Built.** Plynth's own 3D view. | **Every room inside.** The same build, roof hidden. | **Finished.** Exported, or rendered. |
 
-The plan is kept in metres in a plain JSON project. You install Blender once. Plynth finds it and runs it for you.
+The plan is kept in metres in a plain JSON project. Building and exporting need no Blender. Blender is used to import from BlenderKit and `.blend` files.
 
 ## Why Plynth
 
 - **Finished buildings, not blockouts.** Walls with cut openings, doors and windows, floors, ceilings, stairs, roofs, trim, furniture, materials and collision come out of one build.
 - **Every part can be yours.** Columns, pergolas, awnings, frames, bands, cornices, doors, windows, stairs, railings and furniture can each be swapped for a model from your own library. Plynth's own part is the fallback when no model is set or it cannot fit.
 - **Checked before it is written.** Quality checks cover scale, transforms, naming, UVs, texture sharpness, triangles and materials, and `plynth check` scores an export against a quality target.
-- **FBX and GLB.** A plain FBX any 3D tool can open, or one GLB with its materials and textures inside.
+- **GLB.** One GLB any 3D tool can open, with its materials and textures inside.
+- **Native build.** Plynth builds and exports inside the program with no Blender: a furnished house builds in seconds. It writes the GLB and the Unreal hand-off.
 - **Lighter exports with the same look.** Repeated items share one mesh, equal materials and pictures are written once, and nothing visible changes.
 - **A shared Unreal library.** One master material, material instances, and every shared asset and texture go once into `Content/Plynth/Library/`. A second building sends only what is new.
 - **Nanite ready.** Building meshes are split by floor and arrive in Unreal with Nanite on, at full detail.
@@ -111,9 +112,9 @@ Get the latest version from the [releases page](https://github.com/ManideepKadam
 You need:
 
 - Windows 10 or 11, 64-bit.
-- [Blender](https://www.blender.org/download/) 4.2 or newer. Plynth uses an installed one when it finds it. If there is none, press **Get Blender for me** and Plynth downloads the official portable Blender from blender.org (about 400 MB).
+- [Blender](https://www.blender.org/download/) 4.2 or newer, only to import from BlenderKit and `.blend` files and to convert library assets once. Building and exporting need none. Plynth uses an installed one when it finds it. If there is none, press **Get Blender for me** and Plynth downloads the official portable Blender from blender.org (about 400 MB).
 - The Microsoft Visual C++ runtime (x64), if your PC does not have it yet. The installer links to Microsoft's page.
-- Unreal Engine 5.8 or newer with the Python Editor Script Plugin, only if you use the Unreal Engine link.
+- Unreal Engine 5.8 or newer with the Python Editor Script Plugin, only if you use the Unreal Engine link. The link installs the small Plynth Link plugin (MIT license) into your project on the first send; restart Unreal after that first install.
 
 [Setting up Plynth](docs/SETUP.md) explains the setup check, Blender and the library folder.
 
@@ -176,7 +177,7 @@ An edit session lets the app and a script work on the same project without overw
 
 ## What is coming
 
-Plynth is an alpha. Plans can change. The live link is for Unreal Engine; other engines get a plain FBX or GLB.
+Plynth is an alpha. Plans can change. The live link is for Unreal Engine; other engines get a plain GLB.
 
 Planned work and known problems are in the [issues](https://github.com/ManideepKadambari-Dev/plynth/issues) and [milestones](https://github.com/ManideepKadambari-Dev/plynth/milestones). Every release opens projects saved by older releases and keeps your old files in a backup folder (see [Compatibility](docs/COMPATIBILITY.md)). Keep a copy of projects you care about.
 
@@ -258,6 +259,7 @@ Add `--screenshot-window <name>` to save a picture of one of the app's own windo
 ## License
 
 - The code is free software under the GNU General Public License, version 3 or later. See [LICENSE](LICENSE).
+- The Unreal Engine plugin in `engines/unreal/PlynthLink/` and the Python link in `engines/unreal/plynth_unreal/` are under the MIT license, each with its own `LICENSE` file, so they can sit in an Unreal project beside Epic's code. They hold no GPL code and know Plynth only through the files it writes.
 - The sample plans, models, materials and projects in `samples/` are CC0 1.0. See [samples/LICENSE](samples/LICENSE).
 - The logo and the program icon are not CC0 and are not part of the samples.
 - The libraries Plynth uses and their licenses are listed in [THIRD_PARTY_NOTICES.md](licenses/THIRD_PARTY_NOTICES.md).

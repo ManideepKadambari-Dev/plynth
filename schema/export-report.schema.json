@@ -4,7 +4,7 @@
   "title": "Plynth export report, version 1",
   "description": "Written by Plynth as export/export_report.json in a project folder after every export that got past the lock, blocked or not, and printed as the result of plynth export (core/include/plynth/core/Export.h). It holds the quality gate (DESIGN.md section 7.17). Paths are absolute, UTF-8, with forward slashes.",
   "type": "object",
-  "required": ["format", "version", "ok", "error", "exported", "checked_only", "forced", "overridden", "job_id", "started_at", "elapsed_ms", "blender_version", "exporter", "plan_fingerprint", "build_fingerprint", "outputs", "objects", "triangles", "collision_objects", "quality", "steps"],
+  "required": ["format", "version", "ok", "error", "exported", "checked_only", "forced", "overridden", "job_id", "started_at", "elapsed_ms", "exporter", "plan_fingerprint", "build_fingerprint", "outputs", "objects", "triangles", "collision_objects", "quality", "steps"],
   "additionalProperties": false,
   "properties": {
     "format": { "const": "plynth-export-report" },
@@ -33,14 +33,13 @@
     "job_id": { "type": "string", "pattern": "^[a-z0-9_-]+$" },
     "started_at": { "description": "UTC, ISO 8601 with whole seconds.", "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$" },
     "elapsed_ms": { "type": "integer", "minimum": 0 },
-    "blender_version": { "description": "Empty when Blender did not run.", "type": "string" },
     "exporter": { "description": "The exporter id, the project's export mode, for example single.", "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
     "profile": { "description": "The export profile: plain for Export, unreal for the Unreal Engine link. Missing in reports written before profiles, which read as unreal.", "enum": ["plain", "unreal"] },
     "plan_fingerprint": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
     "build_fingerprint": { "description": "The plan_fingerprint of the build that was exported, or null when there was no build report.", "oneOf": [{ "type": "string", "pattern": "^[0-9a-f]{16}$" }, { "type": "null" }] },
     "outputs": {
       "type": "object",
-      "required": ["files", "textures_folder", "texture_count", "report_file", "log_file"],
+      "required": ["files", "textures_folder", "texture_count", "report_file"],
       "additionalProperties": false,
       "properties": {
         "files": {
@@ -84,8 +83,7 @@
         },
         "textures_folder": { "description": "export/Textures, or null unless exported.", "type": ["string", "null"] },
         "texture_count": { "type": "integer", "minimum": 0 },
-        "report_file": { "type": "string", "minLength": 1 },
-        "log_file": { "description": "build/export_work/blender.log, or null when Blender did not run.", "type": ["string", "null"] }
+        "report_file": { "type": "string", "minLength": 1 }
       }
     },
     "objects": { "type": "integer", "minimum": 0 },
@@ -114,7 +112,8 @@
         "layout_file": { "description": "export/<Stem>_Kit_layout.json, or null unless written.", "type": ["string", "null"] },
         "pieces": { "type": "integer", "minimum": 0 },
         "placements": { "type": "integer", "minimum": 0 },
-        "triangles": { "type": "integer", "minimum": 0 }
+        "triangles": { "type": "integer", "minimum": 0 },
+        "bundle": { "description": "0.7.0 native export: the pieces are meshes of the link bundle and no kit file is written. Missing in older reports, which means false.", "type": "boolean" }
       }
     },
     "licenses": {
@@ -272,7 +271,7 @@
               "constant": { "description": "Only on a picture of one colour written as a 4 by 4 PNG: a lossless cut, never counted as made smaller by a cap.", "const": true },
               "value": { "description": "Only on a picture of one colour whose colour went onto the material as a value and that no material of the file shows: the file carries it as a value, not as a picture.", "const": true },
               "part_kind": { "description": "Issue 249, only on a picture a part texture cap applied to: the kind of part (item, dressing, door, window, railing, stair or part).", "enum": ["item", "dressing", "door", "window", "railing", "stair", "part"] },
-              "hash": { "description": "SHA-1 of the file, 40 lower case hex digits. Missing means not worked out.", "type": "string", "pattern": "^[0-9a-f]{40}$" },
+              "hash": { "description": "0.7.0: what the picture's bytes are, 16 lower case hex digits, the start of the file's SHA-256 or of a hash of what a made picture holds. Reports written before 0.7.0 have the file's SHA-1, 40 digits. Missing means not worked out.", "type": "string", "pattern": "^([0-9a-f]{16}|[0-9a-f]{40})$" },
               "source_hash": { "description": "Issue 241: SHA-1 of everything the picture is made from, 40 lower case hex digits. Missing means not worked out.", "type": "string", "pattern": "^[0-9a-f]{40}$" },
               "reused": { "description": "Issue 241: the picture was copied from the last export because its source hash was unchanged. Written only when true.", "const": true }
             }
@@ -316,8 +315,8 @@
         },
         "instance_meshes": { "type": "integer", "minimum": 0 },
         "placements": { "type": "integer", "minimum": 0 },
-        "hidden_faces_removed": { "type": "integer", "minimum": 0 },
-        "hidden_triangles_removed": { "description": "Triangles the removed hidden faces made. Missing means 0.", "type": "integer", "minimum": 0 },
+        "hidden_faces_removed": { "description": "Flat faces that lost triangles because nobody can see them, counted for every placement of a mesh.", "type": "integer", "minimum": 0 },
+        "hidden_triangles_removed": { "description": "The triangles taken out of those faces, counted for every placement. Missing means 0.", "type": "integer", "minimum": 0 },
         "sheets": { "description": "Issues 121, 122 and 161: what the atlas, trim sheets and baked wear did, as the worker's result holds it. Written only when one of them ran.", "type": "object" },
         "no_collision": { "description": "Issue 248: part models and meshes left without collision (tiny props, doors and windows), sorted. Written only when not empty.", "type": "array", "items": { "type": "string" } }
       }
@@ -325,6 +324,7 @@
     "instances_file": { "description": "export/<Stem>_Instances.fbx, or null unless written.", "type": ["string", "null"] },
     "instances_data": { "description": "export/<Stem>_instances.json, or null unless written.", "type": ["string", "null"] },
     "assembly_file": { "description": "Unreal 2.0: export/<Stem>_assembly.json (export-assembly.schema.json), written only when the export wrote one.", "type": "string", "minLength": 1 },
+    "link_bundle_file": { "description": "0.7.0: <Stem>_link.json (link-bundle.schema.json), the hand-off to the Plynth Link plugin, written only by a native engine link export.", "type": "string", "minLength": 1 },
     "exterior": {
       "description": "Issue 256: the outside only version, written only when the export wrote one.",
       "type": "object",
@@ -347,6 +347,20 @@
         "outside_triangles": { "type": "integer", "minimum": 0 },
         "split_objects": { "type": "integer", "minimum": 0 },
         "inside_openings": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "interiors": {
+      "description": "Issue 257: the room pictures behind the windows. Written only when the export was asked for them (the Unreal link's fake interiors). rooms is 0 and atlas null when the building has no room large enough to picture; the other fields are then missing.",
+      "type": "object",
+      "required": ["rooms", "atlas"],
+      "additionalProperties": false,
+      "properties": {
+        "rooms": { "description": "Room pictures in the atlas.", "type": "integer", "minimum": 0, "maximum": 8 },
+        "atlas": { "description": "The picture inside the export folder, Textures/T_<Stem>_Interiors.png, or null.", "type": ["string", "null"] },
+        "columns": { "type": "integer", "minimum": 1 },
+        "rows": { "type": "integer", "minimum": 1 },
+        "room_size": { "description": "Width, height and depth in metres every room of the atlas is shown at.", "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" } },
+        "file": { "description": "<Stem>_interiors.json, absolute: how an engine reads the atlas (format plynth-interiors).", "type": "string", "minLength": 1 }
       }
     },
     "parts": {

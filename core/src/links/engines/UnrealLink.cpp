@@ -3,7 +3,8 @@
 #include "plynth/core/EngineLink.h"
 #include "plynth/core/ProjectFiles.h"
 #include "plynth/core/UnrealLink.h"
-#include "plynth/core/UnrealRemote.h"
+#include "plynth/core/UnrealPlugin.h"
+#include "plynth/core/UnrealConnection.h"
 
 #include <algorithm>
 #include <chrono>
@@ -47,7 +48,36 @@ std::vector<std::string> resultNotes(const Json& answer)
     return out;
 }
 
-// The Unreal Engine link: finds editors through remote execution and runs the Plynth script inside one.
+// The editor's node with the session of its Plynth Link: the project's link.json when it names this editor's process,
+// checked with a ping. Port 0 when the plugin is not loaded or does not answer.
+UnrealEditorNode connectedNode(const EngineEditor& editor, std::stop_token stop)
+{
+    UnrealEditorNode node;
+    node.nodeId = editor.id;
+    node.projectName = editor.target.projectName;
+    node.projectRoot = editor.target.projectRoot;
+    node.engineVersion = editor.target.engineVersion;
+    node.user = editor.user;
+    node.machine = editor.machine;
+    const UnrealLinkFile link = readUnrealLinkFile(node.projectRoot);
+    if (!link.status.ok() || std::to_string(link.pid) != editor.id) return node;
+    node.port = link.port;
+    node.token = link.token;
+    if (!pingUnrealEditor(node, std::chrono::seconds(5), stop).ok()) {
+        node.port = 0;
+        node.token.clear();
+    }
+    return node;
+}
+
+// Whether the program of an editor is still running.
+bool editorIsOpen(const UnrealEditorNode& node)
+{
+    const std::vector<UnrealProcess> running = runningUnrealProcesses();
+    return std::any_of(running.begin(), running.end(), [&](const UnrealProcess& p) { return std::to_string(p.pid) == node.nodeId; });
+}
+
+// The Unreal Engine link: finds the open editors and runs the Plynth script inside one through its Plynth Link plugin.
 class UnrealLink final : public EngineLink {
 public:
     std::string_view id() const override { return kUnrealLinkId; }
@@ -77,16 +107,11 @@ public:
         return shaping;
     }
 
-    // Pings for running Unreal editors and lists those that answered.
+    // Lists the running Unreal editors that have a project open.
     EngineEditorSearch findEditors(std::chrono::milliseconds wait, std::stop_token stop) const override
     {
         EngineEditorSearch search;
-        const UnrealEndpointRead endpoint = unrealEndpoint();
-        if (!endpoint.status.ok()) {
-            search.status = endpoint.status;
-            return search;
-        }
-        const UnrealDiscovery found = findUnrealEditors(endpoint.endpoint, wait, stop);
+        const UnrealDiscovery found = findUnrealEditors(wait, stop);
         search.status = found.status;
         for (const UnrealEditorNode& node : found.editors) {
             EngineEditor editor;
@@ -99,6 +124,14 @@ public:
             search.editors.push_back(std::move(editor));
         }
         return search;
+    }
+
+    // Before a native send: the project has the current plugin and the editor has loaded it.
+    Status checkEditor(const EngineEditor& editor, std::stop_token stop) const override
+    {
+        const UnrealEditorNode node = connectedNode(editor, stop);
+        if (node.port == 0 && !editorIsOpen(node)) return fail(ErrorCode::EngineNotFound, std::string(kUnrealClosed));
+        return checkUnrealPluginReady(node);
     }
 
     // Writes the Unreal job, runs the Plynth script in the editor and reads what it did.
@@ -116,8 +149,8 @@ public:
         if (scripts.empty()) {
             return fail(ErrorCode::NotFound, "The Plynth scripts for Unreal Engine were not found. Install Plynth again.");
         }
-        const UnrealEndpointRead endpoint = unrealEndpoint();
-        if (!endpoint.status.ok()) return endpoint.status;
+        const UnrealEditorNode node = connectedNode(delivery.editor, stop);
+        if (node.port == 0) return editorIsOpen(node) ? checkUnrealPluginReady(node) : fail(ErrorCode::EngineNotFound, std::string(kUnrealClosed));
 
         std::error_code ec;
         fs::create_directories(delivery.workFolder, ec);
@@ -129,7 +162,7 @@ public:
         UnrealJobChecks checks;
         checks.enabled = delivery.selfCheck;
         if (delivery.selfCheck) {
-            checks.expectedBounds = expectedWallBounds(delivery.project);
+            checks.expectedBounds = expectedWallBounds(delivery.project, wallRoundingWidth(delivery.project));
             checks.screenshot = delivery.screenshot;
             checks.swapProbe = delivery.swapProbe;
         }
@@ -139,28 +172,18 @@ public:
             const fs::path source = delivery.workFolder / pathFromUtf8(kLinkOutputFolder);
             const std::string stem = unrealBuildingName(delivery.project.settings.name);
             std::error_code removing;
-            fs::remove(source / pathFromUtf8(stem + std::string(kLibraryManifestSuffix)), removing);
-            if (delivery.library && delivery.exported) {
-                LibrarySendRequest send;
-                send.exports.library = *delivery.library;
-                send.exports.link = std::string(id());
-                send.exports.profile = ExportProfile::Unreal;
-                send.exports.shaping = shaping();
-                send.exports.budget = delivery.project.settings.budget;
-                send.exports.blender = delivery.blender;
-                send.exports.run = delivery.run;
-                send.exports.reuse = delivery.reuse;
-                send.sourceFolder = source;
-                if (delivery.options.packMaterials) send.materialsFile = delivery.exported->materialsFile;
-                send.reportFile = delivery.exported->reportFile;
-                send.stem = stem;
-                progress("Preparing the shared library.");
-                const auto libraryStart = std::chrono::steady_clock::now();
-                const LibrarySendOutcome sent = sendLibrary(send, [&](const BlenderProgress& p) { progress(p.message); }, stop);
-                timing.libraryMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - libraryStart).count();
-                if (!sent.status.ok()) return sent.status;
-                report.libraryMade = sent.made;
-                report.libraryReused = sent.reused;
+            const fs::path manifest = source / pathFromUtf8(stem + std::string(kLibraryManifestSuffix));
+            // The export wrote the manifest with the bundle (NativeLibrarySend.h).
+            const fs::path written = delivery.exported ? delivery.exported->libraryManifestFile : fs::path();
+            if (written.empty()) {
+                fs::remove(manifest, removing);
+            } else {
+                if (written.lexically_normal() != manifest.lexically_normal()) {
+                    fs::copy_file(written, manifest, fs::copy_options::overwrite_existing, removing);
+                    fs::remove(written, removing);
+                }
+                report.libraryMade = delivery.exported->libraryMade;
+                report.libraryReused = delivery.exported->libraryReused;
             }
         }
         const Json job = makeUnrealJob(delivery, checks, resultFile);
@@ -172,19 +195,11 @@ public:
         }
         if (const Status written = fileio::writeAtomic(jobFile, job.dump(2) + "\n"); !written.ok()) return written;
 
-        UnrealEditorNode node;
-        node.nodeId = delivery.editor.id;
-        node.projectName = delivery.editor.target.projectName;
-        node.projectRoot = delivery.editor.target.projectRoot;
-        node.engineVersion = delivery.editor.target.engineVersion;
-        node.user = delivery.editor.user;
-        node.machine = delivery.editor.machine;
         const std::string command = "\"" + pathToUtf8(scripts / pathFromUtf8(kUnrealLinkScript)) + "\" \"" + pathToUtf8(jobFile) + "\"";
         const std::string project = node.projectName.empty() ? std::string("Unreal Engine") : node.projectName;
         progress(cleaning ? "Looking for unused shared materials in " + project + "."
                          : removing ? "Taking the building out of " + project + "." : "Importing the building into " + project + ".");
-        const UnrealCommandResult ran = runUnrealCommand(endpoint.endpoint, node, command, UnrealExecMode::ExecuteFile,
-                                                         kUnrealDeliveryTimeout, stop);
+        const UnrealCommandResult ran = runUnrealCommand(node, command, UnrealExecMode::ExecuteFile, kUnrealDeliveryTimeout, stop);
         report.timing = timing;
 
         report.logFile = delivery.workFolder / L"editor.log";
@@ -227,7 +242,8 @@ public:
         report.checks.clear();
         for (const UnrealCheck& c : result.checks) report.checks.push_back({c.id, c.status, c.message});
         report.materialNotExact = result.materialNotExact;
-        report.notes = resultNotes(answer);
+        report.notes.clear();
+        for (std::string& note : resultNotes(answer)) report.notes.push_back(std::move(note));
         if (!removing) {
             for (std::string& note : unrealLumenNotes(delivery.project.plan)) {
                 if (std::find(report.notes.begin(), report.notes.end(), note) == report.notes.end()) report.notes.push_back(std::move(note));
@@ -238,7 +254,9 @@ public:
         if (!result.ok) {
             const char* what = cleaning ? "Cleaning the shared materials in Unreal Engine failed."
                                : removing ? "Removing the building in Unreal Engine failed." : "The import in Unreal Engine failed.";
-            return fail(ErrorCode::EngineFailed, result.errorMessage.empty() ? std::string(what) : result.errorMessage);
+            // The script stops before its first step when the editor has not loaded the plugin, and says why.
+            const ErrorCode code = result.errorCode == "plugin_not_loaded" ? ErrorCode::EnginePluginMissing : ErrorCode::EngineFailed;
+            return fail(code, result.errorMessage.empty() ? std::string(what) : result.errorMessage);
         }
         return {};
     }

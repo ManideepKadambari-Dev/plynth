@@ -82,7 +82,8 @@ runs:
       if: env.COMPILER_CACHE == 'true'
       uses: mozilla-actions/sccache-action@7d986dd989559c6ecdb630a3fd2557667be217ad # v0.0.9
 
-    # One cache a day for each branch and configuration. A branch can also read main's. sccache only reuses an
+    # Each run saves under a key of its own and reads the newest one of its branch and configuration, so a second run on
+    # the same day starts from the first. A branch can also read main's. sccache only reuses an
     # object whose preprocessed source, compiler and options are the same, and never stores a failed compile.
     - name: Pick the compiler cache key
       id: sccache-key
@@ -91,8 +92,7 @@ runs:
       env:
         CONFIG: ${{ inputs.config }}
       run: |
-        $day = (Get-Date).ToUniversalTime().ToString('yyyyMMdd')
-        "key=sccache-$env:RUNNER_OS-$env:CONFIG-$env:GITHUB_REF_NAME-$day" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+        "key=sccache-$env:RUNNER_OS-$env:CONFIG-$env:GITHUB_REF_NAME-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
         "prefix=sccache-$env:RUNNER_OS-$env:CONFIG-$env:GITHUB_REF_NAME-" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
     - name: Restore the compiler cache

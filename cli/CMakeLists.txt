@@ -36,6 +36,7 @@ add_library(plynth_cli STATIC
     src/commands/GeneratorCommands.cpp
     src/commands/LibraryCommands.cpp
     src/commands/MaterialCommands.cpp
+    src/commands/NativeCommands.cpp
     src/commands/MaterialCatalogCommands.cpp
     src/commands/MaterialImportCommands.cpp
     src/commands/OpeningCommands.cpp
@@ -68,6 +69,7 @@ add_library(plynth_cli STATIC
     src/commands/UpdateCommands.cpp
     src/commands/VersionCommand.cpp
     src/commands/WallCommands.cpp
+    src/commands/LighterCommands.cpp
     src/commands/LightCommands.cpp
     src/commands/LightPlanCommands.cpp
     src/commands/IesCommands.cpp

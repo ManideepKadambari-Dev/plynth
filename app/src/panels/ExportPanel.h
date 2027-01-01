@@ -53,7 +53,7 @@ struct ExportPanelState {
     bool offerBuild = false;   // show the Build button beside the notice
     QString error;             // the sentence of the last export that failed before it had a report
     bool folderExists = false; // the export folder is there to open
-    bool grouped = false;      // the project exports one FBX for each group
+    bool grouped = false;      // the project exports one file for each group
     bool readOnly = false;     // the project is read only, so the game budget cannot be changed
     bool built = false;        // the project has a build, so its groups can be shown
     bool reportOutOfDate = false; // the last export was made from an older build than the one there now
@@ -84,6 +84,9 @@ public:
 
     // Shows a report, or the empty text when it is null.
     void setReport(const plynth::ExportReport* report, const ExportPanelState& state);
+    // Tells the hidden panel which project is open and whether work runs. It builds nothing: the first show after this
+    // asks for a report. When the project is another one, nothing can be written into the old one from here on.
+    void waitForShow(const std::filesystem::path& projectFolder, bool running);
     // For checks only: opens every group of the list, now and after each refresh.
     void setGroupsExpanded(bool expanded);
     // Switches the license report on or off in the project's export options, as the checkbox does.
@@ -101,6 +104,10 @@ public:
     void cancelLink();
     // For screenshots: the Unreal Engine section knows whether the editor is open.
     bool linkPictureReady() const;
+    // For checks only: scrolls the page so the Unreal Engine card is at the top.
+    void scrollToUnrealForCheck();
+    // For checks only: sends to Unreal as Send to Unreal does, once an editor that can take it is found.
+    void sendToUnrealForCheck();
     // True when the next plain export packs occlusion, roughness and metallic into one image, as its box says.
     bool packOrm() const { return packOrm_; }
     bool keepHiddenFaces() const { return keepHiddenFaces_; }
@@ -222,6 +229,7 @@ private:
     QPointer<QWidget> checksCard_;
     QPointer<QPushButton> exportButton_;
     QPointer<QPushButton> buildButton_;
+    bool waiting_ = false;      // the body is from before a change made while the panel was hidden
     bool stale_ = false;        // the last review was out of date, so the old body is shown greyed
     bool refreshDue_ = false;   // a refresh waits for the name editor to close
     bool refreshAsked_ = false; // a request for a new review is on its way

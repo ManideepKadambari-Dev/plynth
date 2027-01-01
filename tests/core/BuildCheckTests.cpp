@@ -152,7 +152,7 @@ TEST_CASE("the check gives exactly the problems the build plan of the resolved p
     const BuildChoices choices = buildChoicesFrom(f.lib.catalog.get(), f.materials.get());
     const ResolvedBuild resolved = resolveBuild(f.project, choices);
     const BuildPlan plan = makeBuildPlan(resolved.project, buildAssetSourceFor(*f.lib.catalog),
-                                         buildMaterialSourceFor(*f.materials), &generators, std::nullopt, &choices);
+                                         buildMaterialSourceFor(*f.materials), &generators, &choices);
     REQUIRE(check.problems == plan.problems);
     // The fingerprint is of the project as given, not of the resolved copy.
     REQUIRE(check.planFingerprint == planFingerprint(f.project));

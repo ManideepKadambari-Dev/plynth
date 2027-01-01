@@ -141,7 +141,9 @@ LEAF_GLASS_UV = 1
 # The room switch: 1 in PlynthRoomKnown when the building's glass components carry which rooms are lit, as bits of the
 # four whole numbers of PlynthRoomBits (room index n from 1 is bit (n - 1) % 24 of number (n - 1) // 24). Each pane of
 # the building's glass carries its room index in U of UV channel ROOM_UV (0 for none). With PlynthRoomKnown at 0, or a
-# pane without a room, the window is lit by MPC_Plynth's LitShare as before.
+# pane without a room, the window is lit by MPC_Plynth's LitShare as before. PlynthRoomKnown also says that the mesh has
+# the pane marks at all: Unreal reads the last UV map a mesh has in place of a missing one, so the material trusts
+# LEAF_GLASS_UV and ROOM_UV only on a component with it.
 ROOM_KNOWN_INDEX = LEAF_GLASS_INDEX + 1
 ROOM_BITS_INDEX = ROOM_KNOWN_INDEX + 1
 # The number of rooms with lights at the send, after the room words: the far version dims by the share of them lit.

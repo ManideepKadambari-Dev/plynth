@@ -4,7 +4,7 @@ This page gets you from a fresh install to your first building in about ten minu
 
 ## 1. Install Blender and run the setup check
 
-Plynth uses Blender in the background to clean up models, draw thumbnails and build your building. You never see its window.
+Plynth uses Blender in the background to clean up the models you import and to draw their thumbnails. You never see its window. Building and exporting need no Blender.
 
 1. Plynth needs Blender 4.2 or newer. It uses one that is already installed. If you ticked **Get Blender for me** in the installer, it is already there. Otherwise the setup check shows a **Get Blender for me** button: press it, read the question, and press **Download**. You can also install Blender yourself from blender.org.
 2. The setup check opens the first time you start Plynth. Press **Create** next to the library folder and next to the projects folder, then **Check again**. When everything required says Found, press **Continue**.
@@ -46,8 +46,8 @@ If the chip beside Build says there are problems, click it. The Problems tab of 
 ## 6. Look at the result and export
 
 1. Press Ctrl+Shift+E to run the quality checks without writing anything. The Export page lists each check in its Quality checks card.
-2. Press Ctrl+E, or **Export** on the Export page (click **Export** in the top bar, or press Ctrl+Shift+X). Plynth writes the project's `export` folder: `Apartment.fbx`, a `Textures` folder and `export_report.json`.
-3. Press **Open folder** on the Export page to see them. The textures are found by relative paths, so you can copy the whole folder somewhere else. In Unreal, import the FBX with Combine Meshes off and keep `Textures` beside it.
+2. Press Ctrl+E, or **Export** on the Export page (click **Export** in the top bar, or press Ctrl+Shift+X). Plynth writes the project's `export` folder: `Apartment.glb`, which holds its pictures, and `export_report.json`.
+3. Press **Open folder** on the Export page to see them. The GLB is one file, so you can copy it anywhere and open it in Blender, Godot or a web viewer. For Unreal, use **Send to Unreal** on the Export page instead.
 
 If a check fails, the page says "Export blocked" and names the check. Click a finding to see it on the plan.
 

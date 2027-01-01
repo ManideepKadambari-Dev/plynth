@@ -1,3 +1,4 @@
+#include "NativeSceneSupport.h"
 #include "SchemaSupport.h"
 #include "SquareFixtures.h"
 #include "TestSupport.h"
@@ -257,38 +258,6 @@ TEST_CASE("the spandrel covers the slab edge on the face that looks into no room
     CHECK(spandrels == 1);
 }
 
-TEST_CASE("a door on a curtain wall is built in the grid without a cut", "[core][curtain]")
-{
-    Project p = squareWithRoom();
-    AddOpeningCommand add(test::doorOn("w1", 2.0));
-    test::requireOk(add.apply(p));
-    const Id door = p.plan.floors[0].openings[0].id;
-    makeCurtain(p, "w1");
-    const BuildPlan plan = makeBuildPlan(p, {});
-    REQUIRE(plan.floors[0].openings.size() == 1);
-    const OpeningBuild& built = plan.floors[0].openings[0];
-    CHECK(built.id == door);
-    CHECK(built.uncut);
-    CHECK(built.threshold.size() >= 3);
-    CHECK_FALSE(hasProblem(plan, "opening_on_open_wall", door));
-    CHECK_FALSE(hasProblem(plan, "opening_does_not_fit", door));
-
-    const BuildPart* part = partOf(plan, "w1", "curtain_wall");
-    REQUIRE(part != nullptr);
-    // No glass stands in the doorway: every pane that reaches down to the sill is clear of the door's span.
-    const Vec2 centre = built.centre;
-    for (const PartPrism& glass : prismsIn(*part, "Glass")) {
-        if (glass.bottom > 2.0) continue;
-        for (const Vec2& point : glass.outline) CHECK(std::abs(point.x - centre.x) > 0.44);
-    }
-
-    test::TempDir tmp("curtain-job");
-    const Json job = makeBuildJob(p, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    CHECK(job["params"]["floors"][0]["openings"][0]["uncut"] == true);
-    const std::string problem = test::schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump()));
-    INFO(problem);
-    CHECK(problem.empty());
-}
 
 TEST_CASE("an opening on an open wall is still left out", "[core][curtain][openwall]")
 {
@@ -324,18 +293,6 @@ TEST_CASE("a curtain wall too small for its mullions is reported and left out", 
     CHECK(partOf(plan, "w1", "curtain_wall") == nullptr);
 }
 
-TEST_CASE("a plan without curtain walls builds no curtain parts and writes no uncut opening", "[core][curtain]")
-{
-    Project p = squareWithRoom();
-    AddOpeningCommand add(test::doorOn("w1", 2.0));
-    test::requireOk(add.apply(p));
-    const BuildPlan plan = makeBuildPlan(p, {});
-    for (const BuildPart& part : plan.floorParts.at(0)) CHECK(part.kind != "curtain_wall");
-    for (const OpeningBuild& opening : plan.floors[0].openings) CHECK_FALSE(opening.uncut);
-    test::TempDir tmp("curtain-none-job");
-    const Json job = makeBuildJob(p, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    CHECK_FALSE(job["params"]["floors"][0]["openings"][0].contains("uncut"));
-}
 
 TEST_CASE("a curtain wall and its grid round trip through the plan file", "[core][curtain][json]")
 {
@@ -353,4 +310,30 @@ TEST_CASE("a curtain wall and its grid round trip through the plan file", "[core
     Json bad = json;
     bad["floors"][0]["walls"][1]["curtain"]["mullion_spacing"] = 0.1;
     CHECK_FALSE(planFromJson(bad).status.ok());
+}
+
+TEST_CASE("a door on a curtain wall is built in the grid by the native build", "[core][curtain][native]")
+{
+    Project p = squareWithRoom();
+    AddOpeningCommand add(test::doorOn("w1", 2.0));
+    test::requireOk(add.apply(p));
+    const Id door = p.plan.floors[0].openings[0].id;
+    makeCurtain(p, "w1");
+    const auto built = test::buildNatively(p, "curtain-native");
+    const auto walls = built->ofKind("curtain_wall");
+    REQUIRE(walls.size() == 1);
+    CHECK(walls[0]->id == "w1");
+    CHECK(std::any_of(built->scene.instances.begin(), built->scene.instances.end(),
+                      [&](const NativeInstance& i) { return i.id == door; }));
+    CHECK(built->problems("opening_on_open_wall") == 0);
+    CHECK(built->problems("opening_does_not_fit") == 0);
+}
+
+TEST_CASE("a plan without curtain walls builds no curtain parts natively", "[core][curtain][native]")
+{
+    Project p = squareWithRoom();
+    AddOpeningCommand add(test::doorOn("w1", 2.0));
+    test::requireOk(add.apply(p));
+    const auto built = test::buildNatively(p, "curtain-none-native");
+    CHECK(built->ofKind("curtain_wall").empty());
 }

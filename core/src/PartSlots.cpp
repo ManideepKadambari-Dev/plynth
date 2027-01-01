@@ -1,16 +1,19 @@
 #include "plynth/core/PartSlots.h"
 
+#include "FileIo.h"
 #include "plynth/core/BuildGeometry.h"
 #include "plynth/core/BuildJob.h"
 #include "plynth/core/MaterialSlots.h"
 #include "plynth/core/PartAssets.h"
 #include "plynth/core/Project.h"
+#include "plynth/core/ProjectFiles.h"
 #include "plynth/core/Roofs.h"
 #include "plynth/core/Stairs.h"
 
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <fstream>
 #include <limits>
 #include <map>
 #include <set>
@@ -551,13 +554,60 @@ std::string plainSlotName(std::string_view text)
     return plainName(text);
 }
 
+// Writes build/part-slots.json.
+Status writeBuiltSlots(const std::filesystem::path& projectFolder, const BuiltSlots& slots)
+{
+    Json materials = Json::array();
+    for (const BuiltMaterial& m : slots.materials) {
+        materials.push_back(Json{{"slot", m.name},
+                                 {"material", m.material.empty() ? Json(nullptr) : Json(m.material)},
+                                 {"surface", m.surface.empty() ? Json(nullptr) : Json(m.surface)}});
+    }
+    Json objects = Json::array();
+    for (const BuiltObjectSlots& o : slots.objects) objects.push_back(Json{{"object", o.object}, {"slots", o.slotNames}});
+    const Json json{{"format", std::string(kBuiltSlotsFormat)}, {"version", kBuiltSlotsVersion}, {"materials", std::move(materials)}, {"objects", std::move(objects)}};
+    return fileio::writeAtomic(buildFolder(projectFolder) / pathFromUtf8(kBuiltSlotsFileName),
+                               json.dump(2, ' ', false, Json::error_handler_t::replace) + "\n");
+}
+
+// Reads build/part-slots.json.
+std::optional<BuiltSlots> readBuiltSlots(const std::filesystem::path& projectFolder)
+{
+    std::ifstream in(buildFolder(projectFolder) / pathFromUtf8(kBuiltSlotsFileName), std::ios::binary);
+    if (!in) return std::nullopt;
+    const Json json = Json::parse(in, nullptr, false);
+    if (!json.is_object() || json.value("format", std::string()) != kBuiltSlotsFormat || !json.contains("version") ||
+        json["version"] != kBuiltSlotsVersion) {
+        return std::nullopt;
+    }
+    BuiltSlots out;
+    try {
+        const auto text = [](const Json& value) { return value.is_null() ? std::string() : value.get<std::string>(); };
+        for (const Json& m : json.at("materials")) {
+            BuiltMaterial material;
+            material.name = m.at("slot").get<std::string>();
+            material.material = text(m.at("material"));
+            material.surface = text(m.at("surface"));
+            out.materials.push_back(std::move(material));
+        }
+        for (const Json& o : json.at("objects")) {
+            out.objects.push_back({o.at("object").get<std::string>(), o.at("slots").get<std::vector<std::string>>()});
+        }
+    } catch (const nlohmann::json::exception&) {
+        return std::nullopt;
+    }
+    return out;
+}
+
 // The part slots a build of this plan can place textures on.
 std::vector<PartSlot> buildPartSlots(const Plan& plan, const std::filesystem::path& projectFolder)
 {
-    const BuiltMaterialsRead last = readBuiltMaterials(projectFolder);
     std::vector<BuiltMaterial> materials;
     std::vector<BuiltObjectSlots> objects;
-    if (last.status.ok()) {
+    if (std::optional<BuiltSlots> built = readBuiltSlots(projectFolder)) {
+        materials = std::move(built->materials);
+        objects = std::move(built->objects);
+    } else if (const BuiltMaterialsRead last = readBuiltMaterials(projectFolder); last.status.ok()) {
         materials = last.materials;
         objects = last.objects;
     }

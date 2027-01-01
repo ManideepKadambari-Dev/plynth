@@ -1,10 +1,11 @@
 #include "ModelView.h"
 
+#include "NativeView.h"
+#include "ShaderStore.h"
 #include "ThemeQml.h"
 #include "theme/Theme.h"
 
 #include <plynth/core/Build.h>
-#include <plynth/core/BuildPreview.h>
 
 #include <QFileInfo>
 #include <QDebug>
@@ -75,6 +76,8 @@ ModelView::ModelView(bool interactive, bool shadows, QWidget* parent, double ort
     }
     rootContext()->setContextProperty(QStringLiteral("Theme"), sharedTheme());
     rootContext()->setContextProperty(QStringLiteral("scene"), this);
+    connect(quickWindow(), &QQuickWindow::sceneGraphInitialized, this, [this]() { reuseCompiledShaders(quickWindow()); });
+    connect(this, &ModelView::pictureDrawn, this, [this]() { keepCompiledShaders(quickWindow()); });
     connect(quickWindow(), &QQuickWindow::afterRendering, this, [this]() {
         if (holding_ || parts_.isEmpty())
             emptyFrames_ = std::min(emptyFrames_ + 1, kEmptyFramesBeforeLoad);
@@ -84,7 +87,7 @@ ModelView::ModelView(bool interactive, bool shadows, QWidget* parent, double ort
             QTimer::singleShot(0, this, &ModelView::continueHold);
             return;
         }
-        if (state_ == State::Ready && framesSinceLoad_ < kFramesAfterLoad && ++framesSinceLoad_ == kFramesAfterLoad)
+        if (state_ == State::Ready && settled() && framesSinceLoad_ < kFramesAfterLoad && ++framesSinceLoad_ == kFramesAfterLoad)
             emit pictureDrawn();
     });
     // PLYNTH_DEV_SCENE can name a BuildScene.qml on disk, so the 3D view can be tuned without a rebuild.
@@ -132,7 +135,7 @@ void ModelView::setAssetMaterials(const QVariantList& list)
     emit materialsChanged();
 }
 
-// Reads materials.json of the project that holds the loaded building.fbx, which sits in the build folder. A
+// Reads materials.json of the project that holds the loaded model, which sits in the build folder. A
 // missing or broken file leaves the list empty, so the FBX keeps its own materials. Furniture entries are
 // included, so furniture shows its maps too.
 void ModelView::readMaterials()
@@ -142,9 +145,7 @@ void ModelView::readMaterials()
     QVariantList list;
     if (useMaterials_ && file_.isLocalFile()) {
         const std::filesystem::path fbx = file_.toLocalFile().toStdWString();
-        std::filesystem::path buildFolder = fbx.parent_path();
-        if (buildFolder.filename() == std::string(plynth::kBuildPreviewFolder))
-            buildFolder = buildFolder.parent_path();
+        const std::filesystem::path buildFolder = fbx.parent_path();
         const plynth::BuiltMaterialsRead read = plynth::readBuiltMaterials(buildFolder.parent_path());
         if (read.status.ok()) {
             for (const plynth::BuiltMaterial& m : read.materials)
@@ -176,6 +177,10 @@ void ModelView::setParts(const QList<Part>& parts, const QVector3D& boundsMin, c
         return;
     if (parts.isEmpty())
         return;
+    if (nativeShown_) {
+        nativeShown_ = false;
+        native_->setScene(nullptr);
+    }
     boundsMin_ = boundsMin;
     boundsMax_ = boundsMax;
     const bool same = parts == parts_;
@@ -228,6 +233,8 @@ void ModelView::setPartFilter(bool showRoofs, int cutFloorIndex, const QVector3D
     showRoofs_ = showRoofs;
     cutFloorIndex_ = cutFloorIndex;
     hiddenFloors_ = hiddenFloors;
+    if (nativeActive())
+        native_->setFilter(showRoofs, cutFloorIndex, hiddenFloors);
     updateVisibility();
     if (boundsMin != boundsMin_ || boundsMax != boundsMax_) {
         boundsMin_ = boundsMin;
@@ -292,6 +299,10 @@ void ModelView::clearModel(const QString& emptyText)
     parts_.clear();
     partVisible_.clear();
     holding_ = false;
+    if (nativeShown_) {
+        nativeShown_ = false;
+        native_->setScene(nullptr);
+    }
     state_ = State::Empty;
     setLoadingText(QString());
     error_.clear();
@@ -367,6 +378,33 @@ void ModelView::clearCamera()
     emit cameraChanged();
 }
 
+// Hands the orbit to the scene, whose own report of it is then not sent on.
+void ModelView::followOrbit(const Orbit& orbit)
+{
+    following_ = true;
+    emit orbitGiven(orbit.yaw, orbit.pitch, orbit.distance, orbit.target, orbit.moved, orbit.flown);
+    following_ = false;
+}
+
+// Keeps where the camera is and tells the views that follow this one.
+void ModelView::reportOrbit(double yaw, double pitch, double distance, const QVector3D& target, bool moved, bool flown)
+{
+    orbit_ = Orbit{yaw, pitch, distance, target, moved, flown};
+    if (!following_)
+        emit orbitChanged();
+}
+
+// Switches between the materials and the bare edges.
+void ModelView::setWireframe(bool on)
+{
+    if (on == wireframe_)
+        return;
+    wireframe_ = on;
+    emit wireframeChanged();
+    if (state_ == State::Ready)
+        startFrameCount();
+}
+
 // Build world is X plan x, Y minus plan y, Z up. The scene is X right, Y up, Z toward the front of the plan.
 QVector3D ModelView::fromBuildWorld(double x, double y, double z)
 {
@@ -381,13 +419,109 @@ void ModelView::setShowOnly(const QStringList& names)
     showOnly_ = names;
     showOnlyMatched_ = -1;
     emit showOnlyChanged();
+    if (!nativeActive())
+        return;
+    const int matched = native_->setShowOnly(names);
+    if (state_ == State::Ready)
+        startFrameCount();
+    reportShowOnly(names.isEmpty() ? -1 : matched);
 }
 
-// Takes the count of matching nodes from the scene.
+// Keeps how many objects carry one of the names.
 void ModelView::reportShowOnly(int matched)
 {
     showOnlyMatched_ = matched;
     emit showOnlyApplied(matched);
+}
+
+// Shows a native building with instancing. The batches load a few at a time, so the window stays responsive.
+void ModelView::setNativeModel(std::shared_ptr<const plynth::ViewScene> view, const QUrl& file,
+                               const QVector3D& boundsMin, const QVector3D& boundsMax)
+{
+    if (state_ == State::Failed && status() == QQuickWidget::Error)
+        return;
+    if (native_ == nullptr) {
+        native_ = new NativeViewModel(this);
+        connect(native_, &NativeViewModel::batchesChanged, this, &ModelView::nativeChanged);
+        connect(native_, &NativeViewModel::closeChanged, this, &ModelView::nativeCloseChanged);
+        connect(native_, &NativeViewModel::lightsChanged, this, &ModelView::nativeLightsChanged);
+        connect(native_, &NativeViewModel::warningChanged, this, &ModelView::nativeWarningChanged);
+        connect(native_, &NativeViewModel::loadProgress, this, [this](int done, int total) {
+            if (state_ == State::Loading)
+                reportLoadProgress(done, total);
+        });
+        connect(native_, &NativeViewModel::ready, this, [this]() {
+            if (nativeShown_)
+                reportStatus(1, QString());
+        });
+    }
+    parts_.clear();
+    partVisible_.clear();
+    holding_ = false;
+    boundsMin_ = boundsMin;
+    boundsMax_ = boundsMax;
+    file_ = file;
+    nativeShown_ = true;
+    state_ = State::Loading;
+    error_.clear();
+    framesSinceLoad_ = 0;
+    emit stateChanged();
+    emit boundsChanged();
+    emit modelFileChanged();
+    emit partsChanged();
+    native_->setFilter(showRoofs_, cutFloorIndex_, hiddenFloors_);
+    native_->setScene(std::move(view));
+    const int matched = native_->setShowOnly(showOnly_);
+    if (!showOnly_.isEmpty())
+        reportShowOnly(matched);
+}
+
+QAbstractItemModel* ModelView::nativeBatches() const
+{
+    return native_ != nullptr && nativeShown_ ? native_->batches() : nullptr;
+}
+
+QVariantList ModelView::nativeMaterials() const
+{
+    return native_ != nullptr && nativeShown_ ? native_->materials() : QVariantList();
+}
+
+bool ModelView::nativeInside() const
+{
+    return native_ != nullptr && nativeShown_ && native_->inside();
+}
+
+QStringList ModelView::nativeFullMaps() const
+{
+    return native_ != nullptr && nativeShown_ ? native_->fullMaps() : QStringList();
+}
+
+QVariantList ModelView::nativeLights() const
+{
+    return native_ != nullptr && nativeShown_ ? native_->lights() : QVariantList();
+}
+
+// Keeps whether the scene is still putting maps on its materials.
+void ModelView::reportNativeBusy(bool busy)
+{
+    if (busy == nativeBusy_)
+        return;
+    nativeBusy_ = busy;
+    framesSinceLoad_ = 0;
+    if (state_ == State::Ready)
+        startFrameCount();
+}
+
+QString ModelView::nativeWarning() const
+{
+    return native_ != nullptr && nativeShown_ ? native_->warning() : QString();
+}
+
+// Passes the camera to the native view, which loads and swaps what the camera needs.
+void ModelView::reportCamera(const QVector3D& position)
+{
+    if (nativeActive())
+        native_->setCamera(position);
 }
 
 // Asks the scene to frame the model again.
@@ -396,10 +530,15 @@ void ModelView::fit()
     emit fitRequested();
 }
 
+bool ModelView::settled() const
+{
+    return !nativeBusy_ && !(nativeActive() && native_->pending());
+}
+
 // Ready once the model has been drawn a few times, or when there is nothing to wait for.
 bool ModelView::pictureReady() const
 {
-    if (state_ == State::Loading)
+    if (state_ == State::Loading || !settled())
         return false;
     if (state_ == State::Ready)
         return framesSinceLoad_ >= kFramesAfterLoad;

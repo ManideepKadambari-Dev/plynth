@@ -1,4 +1,5 @@
 #include "BuildFixtures.h"
+#include "NativeSceneSupport.h"
 #include "SchemaSupport.h"
 #include "TestSupport.h"
 
@@ -159,28 +160,6 @@ TEST_CASE("outside steps arrive on no floor and cut no hole", "[stairs][outside]
     CHECK(slabBuild(plan, 0, floorElevations(plan)) != plain);
 }
 
-TEST_CASE("outside steps cut no ceiling hole and send no floor above in the job", "[stairs][outside]")
-{
-    plynth::test::TempDir tmp("outside-steps-job");
-    Project plain = buildProject();
-    Project project = plain;
-    // Steps up to a platform inside the room: without the rise rule they would hole the ceiling.
-    project.plan.floors[0].stairs.push_back(stepsUpTo(2.0, 3.0, 0.6));
-    const BuildPlan without = makeBuildPlan(plain, sampleAssetSource(), sampleMaterialSource());
-    const BuildPlan with = makeBuildPlan(project, sampleAssetSource(), sampleMaterialSource());
-    REQUIRE(with.floors[0].stairs.size() == 1);
-    CHECK(with.floors[0].stairs[0].toFloor.empty());
-    CHECK(with.floors[0].stairs[0].riserCount == 4);
-    CHECK(with.floors[0].rooms == without.floors[0].rooms);
-    CHECK(std::none_of(with.problems.begin(), with.problems.end(),
-                       [](const BuildProblem& p) { return p.code == "stair_no_floor_above"; }));
-
-    const Json job = makeBuildJob(project, with, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    CHECK(job["params"]["floors"][0]["stairs"][0]["to_floor"].is_null());
-    const std::string problem = schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump()));
-    INFO(problem);
-    CHECK(problem.empty());
-}
 
 TEST_CASE("checkStair refuses a rise outside the range", "[stairs][outside]")
 {
@@ -488,4 +467,20 @@ TEST_CASE("cheeks go through the build as a stair part", "[stairs][outside][part
     CHECK(plan.floorParts[0][0].faces[0].slot == "Stair");
     CHECK(std::none_of(plan.problems.begin(), plan.problems.end(),
                        [](const BuildProblem& p) { return p.code == "part_invalid" || p.code == "stair_rise_mismatch"; }));
+}
+
+TEST_CASE("outside steps cut no ceiling hole and ask for no floor above in the native build", "[stairs][outside][native]")
+{
+    Project project = buildProject();
+    // The fixture's open room, window past the wall's end and furniture without a library are errors of their own.
+    Floor& floor = project.plan.floors[0];
+    floor.rooms.resize(1);
+    floor.openings.resize(1);
+    floor.items.clear();
+    floor.stairs.push_back(stepsUpTo(2.0, 3.0, 0.6));
+    const auto built = plynth::test::buildNatively(project, "outside-steps-native");
+    CHECK(built->problems("stair_no_floor_above") == 0);
+    INFO(built->errors());
+    CHECK(built->report.errorCount() == 0);
+    CHECK_FALSE(built->ofKind("stair").empty());
 }

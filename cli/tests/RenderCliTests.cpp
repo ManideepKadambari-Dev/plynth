@@ -55,7 +55,7 @@ struct BuiltSample {
         build();
     }
 
-    // Writes build/built-plan.json and building.fbx for the project as it is saved now.
+    // Writes build/built-plan.json and building.glb for the project as it is saved now.
     void build() const {
         const plynth::ProjectLoad load = plynth::loadProject(sample.folder);
         REQUIRE(load.status.ok());
@@ -64,7 +64,7 @@ struct BuiltSample {
         json["plan_fingerprint"] = plynth::planFingerprint(load.project);
         json["plan"] = plynth::planToJson(load.project.plan);
         std::ofstream(sample.folder / "build" / "built-plan.json", std::ios::binary) << json.dump(2);
-        std::ofstream(sample.folder / "build" / "building.fbx", std::ios::binary) << "FBX";
+        std::ofstream(sample.folder / "build" / "building.glb", std::ios::binary) << "FBX";
     }
 
     // Runs a command on the project with the host.

@@ -1,6 +1,5 @@
 #pragma once
 
-#include "Addons.h"
 #include "Items.h"
 #include "Plan.h"
 #include "Status.h"
@@ -20,7 +19,7 @@ namespace plynth {
 // "#" comment lines, starts with the marker line and holds one JSON object in the form of
 // schema/generator.schema.json:
 //   """plynth-generator
-//   {"format": "plynth-generator", "version": 1, "name": "Column", "description": "...", "addons": [],
+//   {"format": "plynth-generator", "version": 1, "name": "Column", "description": "...",
 //    "size": {"width": {"param": "diameter"}, "depth": {"param": "diameter"}, "height": {"param": "height"}},
 //    "params": [{"id": "diameter", "label": "Diameter", "type": "number", "unit": "m", "default": 0.3,
 //                "min": 0.05, "max": 2.0}, ...]}
@@ -35,10 +34,7 @@ namespace plynth {
 // other) and its size is generatorSize of them, stored in the item like an asset's measured size, so the
 // footprint, fit and overlap work without the library.
 //
-// Generators may need Blender add-ons ("addons", short module names, see Addons.h). A generator whose add-on is
-// known to be off is unavailable: the picker shows it switched off, the CLI refuses to place it, and a placed
-// one is left out of the build with the warning generator_unavailable. It is never an error, and nothing else
-// depends on an add-on.
+// Older generator files may still have an "addons" list. It is read and ignored: no Blender add-on is used.
 
 inline constexpr std::string_view kGeneratorFormatName = "plynth-generator";
 inline constexpr int kGeneratorFormatVersion = 1;
@@ -118,7 +114,6 @@ struct GeneratorInfo {
     std::string id;          // the file stem, a lower case name of at most 64 characters
     std::string name;        // shown in the app, for example "Column"
     std::string description; // one or two plain sentences
-    std::vector<std::string> addons; // short module names it needs, lower case, sorted, each once
     std::vector<GeneratorParam> params; // in file order
     GeneratorSizeRule size;
     std::filesystem::path file; // absolute
@@ -138,8 +133,7 @@ struct GeneratorFile {
 // Reads the declaration from a file's text. id is the file stem. BadFile, with a message naming the problem and
 // where set to a JSON pointer inside the declaration when it is about a field, when: id is not a well formed
 // lower case name; there is no docstring starting with the marker line; the JSON is not valid; format or
-// version is wrong; a field is missing, unknown or of the wrong kind; name is empty; an add-on name is not a
-// lower case name; there are no parameters or more than kMaxGeneratorParams, or an id is used twice; a label
+// version is wrong; a field is missing, unknown or of the wrong kind; name is empty; there are no parameters or more than kMaxGeneratorParams, or an id is used twice; a label
 // is empty; a default does not fit its type, range or choices ("ceiling_height" only for numbers in metres, a
 // material default a catalog id or null); min is above max; a step is not above zero; a choice id is used twice;
 // a size side names an unknown parameter or one that is not a number or integer, or a fixed side is not above 0.
@@ -231,31 +225,9 @@ GeneratorPlacement makeGeneratorUse(const GeneratorInfo& info, const std::vector
 // The ids of the material parameters of a generator, in declaration order.
 std::vector<std::string> generatorMaterialParams(const GeneratorInfo& info);
 
-enum class GeneratorAvailability {
-    Available,  // "available": needs no add-on, or every add-on it needs is enabled
-    NeedsAddon, // "needs_addon": the cache says an add-on it needs is not enabled
-    Unknown,    // "unknown": it needs an add-on and there is no cache for the Blender in use
-};
-
-std::string_view generatorAvailabilityName(GeneratorAvailability availability);
-
-struct GeneratorState {
-    GeneratorAvailability availability = GeneratorAvailability::Available;
-    std::vector<std::string> missingAddons; // short names, sorted; only for NeedsAddon
-    // One plain sentence for NeedsAddon and Unknown, for example "Needs the Archimesh add-on, which is not
-    // enabled in Blender." or "Needs the Archimesh add-on. Check the add-ons to see if it is enabled.". Empty
-    // for Available.
-    std::string message;
-};
-
-// Works out whether a generator can run, from the add-on cache. An empty cache gives Unknown for a generator
-// that needs an add-on. The caller passes a cache only when addonCacheMatches the Blender in use.
-GeneratorState generatorState(const GeneratorInfo& info, const std::optional<AddonCache>& addons);
-
 // A lookup for checkItem and itemProblems (Items.h): empty when the generator is not in the library; otherwise
-// available from generatorState (Unknown counts as available), valuesFit from checkGeneratorParams, and size
-// from generatorSize. The library must outlive the lookup.
-GeneratorItemLookup generatorItemLookupFor(const GeneratorLibrary& library, const std::optional<AddonCache>& addons);
+// valuesFit from checkGeneratorParams, and size from generatorSize. The library must outlive the lookup.
+GeneratorItemLookup generatorItemLookupFor(const GeneratorLibrary& library);
 
 // What copying the sample generators did.
 struct SampleGeneratorsCopy {

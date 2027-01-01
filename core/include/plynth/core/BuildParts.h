@@ -130,8 +130,8 @@ struct BuildPart {
     // Written to the job as "bevel_width" only when set.
     std::optional<double> bevelWidth;
     PartUv uv = PartUv::World;
-    // Its collision (Collision.h): pieces raised from bottom to top, and convex hulls. Empty for none (glass,
-    // light housings). Named <object>_Collision_<NN> in the build.
+    // Its collision (Collision.h): pieces raised from bottom to top, and convex hulls. Empty when the maker
+    // gives none; the native build then cuts pieces from the part's own shape (native/steps/CollisionRules.h).
     std::vector<CollisionPiece> collision;
     std::vector<std::vector<Vec3>> hulls;
 

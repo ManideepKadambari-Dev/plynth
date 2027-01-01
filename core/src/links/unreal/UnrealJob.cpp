@@ -107,47 +107,37 @@ std::string folderText(const fs::path& folder)
     return text;
 }
 
-// The kit's piece mesh names from its layout file. Empty when the file cannot be read.
-std::vector<std::string> kitPieces(const fs::path& layoutFile)
+// The asset names of the meshes a link bundle holds. Empty when the file cannot be read.
+std::set<std::string> bundledMeshes(const fs::path& bundleFile)
+{
+    std::set<std::string> out;
+    std::ifstream in(bundleFile, std::ios::binary);
+    if (!in) return out;
+    const Json bundle = Json::parse(in, nullptr, false);
+    if (bundle.is_discarded() || !bundle.is_object() || !bundle.contains("meshes") || !bundle["meshes"].is_array()) return out;
+    for (const Json& mesh : bundle["meshes"]) {
+        if (mesh.is_object() && mesh.contains("asset") && mesh["asset"].is_string()) out.insert(mesh["asset"].get<std::string>());
+    }
+    return out;
+}
+
+// The mesh names of the kit pieces the send places, from the kit's layout file. The layout also lists the pieces whose
+// copies joined the building's own meshes; those are no meshes of the bundle and the engine must not ask for them.
+std::vector<std::string> kitPieces(const fs::path& layoutFile, const fs::path& bundleFile)
 {
     std::vector<std::string> out;
+    const std::set<std::string> bundled = bundledMeshes(bundleFile);
     std::ifstream in(layoutFile, std::ios::binary);
     if (!in) return out;
     const Json layout = Json::parse(in, nullptr, false);
     if (layout.is_discarded() || !layout.is_object() || !layout.contains("pieces") || !layout["pieces"].is_array()) return out;
     for (const Json& piece : layout["pieces"]) {
-        if (piece.is_object() && piece.contains("mesh") && piece["mesh"].is_string() && isAssetName(piece["mesh"].get<std::string>())) {
+        if (piece.is_object() && piece.contains("mesh") && piece["mesh"].is_string() && isAssetName(piece["mesh"].get<std::string>()) &&
+            bundled.count(piece["mesh"].get<std::string>()) != 0) {
             out.push_back(piece["mesh"].get<std::string>());
         }
     }
     return out;
-}
-
-// The job's mesh entry of the outside only version (issue 256), from the data file the worker wrote beside its file; null
-// when the export wrote none or its data cannot be read. Its group is "exterior".
-Json exteriorEntry(const ExportReport& exported, std::set<std::string>& takenAssets, std::set<std::string>& takenActors)
-{
-    if (exported.exteriorFile.empty() || exported.exteriorData.empty()) return Json(nullptr);
-    const std::string file = pathToUtf8(exported.exteriorFile.filename());
-    const std::string stem = pathToUtf8(exported.exteriorFile.stem());
-    if (lowered(pathToUtf8(exported.exteriorFile.extension())) != ".fbx" || !isAssetName(stem)) return Json(nullptr);
-    std::ifstream in(exported.exteriorData, std::ios::binary);
-    if (!in) return Json(nullptr);
-    const Json data = Json::parse(in, nullptr, false);
-    if (data.is_discarded() || !data.is_object() || !data.contains("meshes") || !data["meshes"].is_array()) return Json(nullptr);
-    if (!takenActors.insert(lowered(stem)).second) return Json(nullptr);
-    Json assets = Json::array();
-    for (const Json& mesh : data["meshes"]) {
-        if (!mesh.is_object() || !mesh.contains("name") || !mesh["name"].is_string()) continue;
-        const std::string name = mesh["name"].get<std::string>();
-        if (!isAssetName(name)) continue;
-        const std::string asset = assetName(name);
-        if (!takenAssets.insert(lowered(asset)).second) continue;
-        const bool translucent = mesh.contains("translucent") && mesh["translucent"].is_boolean() && mesh["translucent"].get<bool>();
-        assets.push_back(Json{{"asset", asset}, {"translucent", translucent}});
-    }
-    if (assets.empty()) return Json(nullptr);
-    return Json{{"group", "exterior"}, {"file", file}, {"actor", assetName(stem)}, {"assets", std::move(assets)}};
 }
 
 // The file name of an output inside the source folder, when it is there and has a plain name. Empty otherwise.
@@ -157,6 +147,14 @@ std::string fileInside(const fs::path& file, const fs::path& folder)
     if (lowered(folderText(file.parent_path())) != lowered(folderText(folder))) return {};
     const std::string name = pathToUtf8(file.filename());
     return isPlainFileName(name) ? name : std::string();
+}
+
+// The asset name of the far version's mesh, from the name of its picture: House_Far_BaseColor.png gives SM_House_Far.
+std::string farMeshName(const ExportFarOutput& farOut)
+{
+    constexpr std::string_view tail = "_BaseColor.png";
+    const std::string& name = farOut.texture;
+    return name.size() > tail.size() && name.ends_with(tail) ? "SM_" + name.substr(0, name.size() - tail.size()) : std::string();
 }
 
 // Three numbers as a JSON list.
@@ -232,25 +230,37 @@ Json libraryJob(const EngineDelivery& delivery)
 Json meshList(const ExportReport& exported, const fs::path&, bool parts, std::set<std::string>& takenAssets, std::set<std::string>& takenActors)
 {
     Json meshes = Json::array();
-    for (const ExportFileOutput& file : exported.fileOutputs) {
-        if ((file.role == "parts") != parts) continue;
-        const fs::path name = pathFromUtf8(file.file);
-        const std::string stem = pathToUtf8(name.stem());
-        if (lowered(pathToUtf8(name.extension())) != ".fbx" || !isAssetName(stem)) continue;
-        if (!takenActors.insert(lowered(stem)).second) continue;
+    // A native export has no group files. Its building meshes are in the link bundle, which the Plynth Link plugin
+    // builds, so they form one entry whose file is the bundle.
+    if (!exported.linkBundleFile.empty()) {
+        if (parts) return meshes;
+        std::ifstream in(exported.linkBundleFile, std::ios::binary);
+        const Json bundle = in ? Json::parse(in, nullptr, false) : Json(nullptr);
+        const std::string file = pathToUtf8(exported.linkBundleFile.filename());
+        const std::string stem = pathToUtf8(exported.linkBundleFile.stem());
+        if (bundle.is_discarded() || !bundle.is_object() || !bundle.contains("meshes") || !bundle["meshes"].is_array()) return meshes;
+        // The kit pieces are meshes of the bundle too, but the kit step makes them in the shared kit folder, so they
+        // are not the building's own meshes.
+        std::set<std::string> apart;
+        if (exported.kit.written && exported.kit.bundle) {
+            for (const std::string& piece : kitPieces(exported.kit.layoutFile, exported.linkBundleFile)) apart.insert(lowered(piece));
+        }
+        // The far version is no part of the building either: the far step takes it from the bundle by its own entry of the job.
+        if (exported.budget.farOutput) apart.insert(lowered(farMeshName(*exported.budget.farOutput)));
         Json assets = Json::array();
-        for (const ExportMeshOutput& mesh : file.meshes) {
-            if (!isAssetName(mesh.name)) continue;
-            const std::string asset = assetName(mesh.name);
-            if (!takenAssets.insert(lowered(asset)).second) continue;
-            assets.push_back(Json{{"asset", asset}, {"translucent", mesh.translucent}});
+        for (const Json& mesh : bundle["meshes"]) {
+            if (!mesh.is_object() || mesh.contains("library") || !mesh.contains("asset") || !mesh["asset"].is_string()) continue;
+            const std::string name = mesh["asset"].get<std::string>();
+            if (!isAssetName(name) || apart.count(lowered(name)) != 0 || !takenAssets.insert(lowered(name)).second) continue;
+            const bool translucent = mesh.contains("translucent") && mesh["translucent"].is_boolean() && mesh["translucent"].get<bool>();
+            assets.push_back(Json{{"asset", name}, {"translucent", translucent}});
         }
-        if (assets.empty()) {
-            const std::string asset = assetName("SM_" + sanitized(stem));
-            if (!takenAssets.insert(lowered(asset)).second) continue;
-            assets.push_back(Json{{"asset", asset}, {"translucent", false}});
+        const std::string building = bundle.contains("building") && bundle["building"].is_string() ? bundle["building"].get<std::string>() : stem;
+        const std::string actor = assetName(building);
+        if (!assets.empty() && takenActors.insert(lowered(actor)).second) {
+            meshes.push_back(Json{{"group", "shell"}, {"file", file}, {"actor", actor}, {"assets", std::move(assets)}});
         }
-        meshes.push_back(Json{{"group", jobGroupId(file.group)}, {"file", file.file}, {"actor", assetName(stem)}, {"assets", std::move(assets)}});
+        return meshes;
     }
     return meshes;
 }
@@ -330,26 +340,16 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
     std::set<std::string> takenAssets;
     std::set<std::string> takenActors;
     job["meshes"] = meshList(exported, source, false, takenAssets, takenActors);
-    if (Json exterior = exteriorEntry(exported, takenAssets, takenActors); !exterior.is_null()) job["meshes"].push_back(std::move(exterior));
 
-    Json instances = nullptr;
-    {
-        const std::string file = fileInside(exported.instancesFile, source);
-        const std::string placements = fileInside(exported.instancesData, source);
-        if (!file.empty() && !placements.empty()) instances = Json{{"file", file}, {"placements_file", placements}};
-    }
-    job["instances"] = std::move(instances);
     job["library"] = libraryJob(delivery);
     job["parts"] = partsJob(delivery, source, takenAssets, takenActors);
 
     Json kit = nullptr;
     if (exported.kit.written) {
         kit = Json{{"content_path", std::string(kUnrealKitContentPath)}};
-        const std::string file = fileInside(exported.kit.file, source);
-        if (!file.empty()) {
-            kit["file"] = file;
-            kit["pieces"] = kitPieces(exported.kit.layoutFile);
-        }
+        // The pieces are meshes of the link bundle.
+        kit["pieces"] = kitPieces(exported.kit.layoutFile, exported.linkBundleFile);
+        kit["bundle"] = true;
     }
     job["kit"] = std::move(kit);
 

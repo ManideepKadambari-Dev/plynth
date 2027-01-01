@@ -890,6 +890,11 @@ Status AssetCatalog::editAsset(std::string_view id, const AssetEdit& edit)
         }
 
         if (Status s = writeAssetInfo(file, info); !s.ok()) return s;
+        if (edit.clearLight || edit.lights || edit.glows) {
+            // The glow of a material is part of asset.glb, so the file is out of date; with no manifest it is converted again.
+            std::error_code ignored;
+            fs::remove(file.parent_path() / "asset-glb.json", ignored);
+        }
         impl_->index(info);
         tx.commit();
         return Status{};

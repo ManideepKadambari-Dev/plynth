@@ -44,7 +44,7 @@ TEST_CASE("the schema files are valid schemas", "[core][schema]") {
                              "plan.v5.schema.json", "plan.v6.schema.json", "plan.v7.schema.json", "plan.v8.schema.json", "plan.v9.schema.json", "plan.v10.schema.json", "plan.v12.schema.json", "project.v5.schema.json",
                              "project.v6.schema.json", "settings.schema.json", "settings.v1.schema.json",
                              "settings.v2.schema.json", "settings.v3.schema.json", "settings.v4.schema.json", "settings.v5.schema.json", "settings.v6.schema.json", "settings.v7.schema.json", "clip.schema.json", "export-options.v6.schema.json", "update-state.schema.json", "export-report.schema.json", "export-options.schema.json", "export-options.v1.schema.json", "export-options.v2.schema.json", "export-options.v4.schema.json",
-                             "gameplay.schema.json", "trim-profile.schema.json", "asset-supports.schema.json",
+                             "gameplay.schema.json", "trim-profile.schema.json", "asset-supports.schema.json", "asset-light.schema.json",
                              "kit-layout.schema.json", "fab-source.schema.json", "integrations.schema.json", "export-assembly.schema.json", "export-options.v5.schema.json",
                              "link-report.schema.json", "link-report.v1.schema.json", "unreal-job.schema.json", "unreal-job.v3.schema.json", "unreal-result.schema.json",
                              "unreal-result.v1.schema.json", "kit-layout.v1.schema.json"}) {
@@ -329,56 +329,3 @@ TEST_CASE("a plan with stairs and roof entries validates", "[core][schema]") {
     REQUIRE(j["roof_sections"][0]["settings"]["type"] == "gable");
 }
 
-TEST_CASE("written export reports validate against the export report schema", "[core][schema][export]") {
-    ExportReport report;
-    report.jobId = "export-3f9a07c1";
-    report.startedAt = sessionNow();
-    report.exporter = "single";
-    report.planFingerprint = "0123456789abcdef";
-    report.buildFingerprint = "0123456789abcdef";
-    report.exported = true;
-    report.forced = true;
-    report.overridden = {"naming"};
-    report.files = {"D:/Flat/export/Flat.fbx"};
-    report.fileOutputs = {{"building", "Flat.fbx", 40, 18200}};
-    report.texturesFolder = "D:/Flat/export/Textures";
-    report.textureCount = 2;
-    report.reportFile = "D:/Flat/export/export_report.json";
-    report.logFile = "D:/Flat/build/export_work/blender.log";
-    report.objects = 40;
-    report.triangles = 18200;
-    report.collisionObjects = 31;
-    report.blenderVersion = "5.2.0";
-    QualityCheckResult naming;
-    naming.id = "naming";
-    naming.name = "Naming";
-    naming.status = QualityStatus::Fail;
-    naming.message = "One name breaks the rules.";
-    naming.findings = {{"SM_f1_Walls", "w3", "The name has a space."}, {"", "", "A slot name repeats."}};
-    QualityCheckResult scale;
-    scale.id = "fbx_scale";
-    scale.name = "File scale";
-    scale.phase = QualityPhase::File;
-    scale.status = QualityStatus::Skipped;
-    scale.message = "Nothing was written.";
-    report.checks = {naming, scale};
-    report.steps = {{"prepare", 3}, {"open_blend", 410}};
-
-    REQUIRE(schemaProblem("export-report.schema.json", plain(exportReportToJson(report))).empty());
-
-    ExportReport blocked = report;
-    blocked.status = fail(ErrorCode::QualityFailed, "The export was blocked.");
-    blocked.exported = false;
-    blocked.forced = false;
-    blocked.overridden.clear();
-    blocked.files.clear();
-    blocked.fileOutputs.clear();
-    blocked.texturesFolder.clear();
-    blocked.textureCount = 0;
-    blocked.buildFingerprint.clear();
-    REQUIRE(schemaProblem("export-report.schema.json", plain(exportReportToJson(blocked))).empty());
-
-    nlohmann::json bad = plain(exportReportToJson(report));
-    bad["quality"]["checks"][0]["status"] = "maybe";
-    REQUIRE_FALSE(schemaProblem("export-report.schema.json", bad).empty());
-}

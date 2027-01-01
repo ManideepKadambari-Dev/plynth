@@ -74,7 +74,6 @@ TEST_CASE("the column declaration parses to the expected info", "[generators]")
     REQUIRE(info.id == "column");
     REQUIRE(info.name == "Column");
     REQUIRE(info.description == "A round or square column from the floor up.");
-    REQUIRE(info.addons.empty());
     REQUIRE(info.params.size() == 6);
 
     const GeneratorParam& diameter = info.params[0];
@@ -150,7 +149,6 @@ TEST_CASE("each refusal of parseGeneratorSource is a bad file", "[generators]")
     requireRefused(columnWith("\"width\": {\"param\": \"diameter\"}", "\"width\": 0"), "/size/width");
     requireRefused(columnWith("\"default\": \"round\"", "\"default\": \"hex\""), "/params/2/default");
     requireRefused(columnWith("\"min\": 3, \"max\": 64", "\"min\": 70, \"max\": 64"));
-    requireRefused(columnWith("\"addons\": [],", "\"addons\": [\"Bad Name\"],"), "/addons/0");
     requireRefused(columnWith("\"name\": \"Column\"", "\"name\": \"\""), "/name");
     requireRefused(columnWith("\"default\": \"white_paint\"", "\"default\": \"Bad Id\""), "/params/5/default");
     requireRefused(columnWith("\"width\": {\"param\": \"diameter\"}", "\"width\": {\"param\": \"nope\"}"), "/size/width/param");
@@ -393,43 +391,12 @@ TEST_CASE("makeGeneratorUse gives the use and the size", "[generators]")
     REQUIRE_FALSE(isGeneratorId(""));
 }
 
-TEST_CASE("generatorState follows the add-on cache", "[generators]")
+TEST_CASE("an older generator file with an add-on list still reads and the list is ignored", "[generators]")
 {
-    const GeneratorInfo column = columnInfo();
-    const GeneratorFile archimeshFile = readGeneratorFile(dataFolder() / "archimesh_column.py");
-    plynth::test::requireOk(archimeshFile.status);
-    const GeneratorInfo& archimesh = archimeshFile.info;
-    REQUIRE(archimesh.addons == std::vector<std::string>{"archimesh"});
-
-    AddonCache off;
-    AddonCache on;
-    on.enabled.push_back({"bl_ext.blender_org.Archimesh", "Archimesh", "1.2.5"});
-
-    REQUIRE(generatorState(column, std::nullopt).availability == GeneratorAvailability::Available);
-    REQUIRE(generatorState(column, off).availability == GeneratorAvailability::Available);
-    REQUIRE(generatorState(column, std::nullopt).message.empty());
-    REQUIRE(generatorState(archimesh, on).availability == GeneratorAvailability::Available);
-
-    const GeneratorState missing = generatorState(archimesh, off);
-    REQUIRE(missing.availability == GeneratorAvailability::NeedsAddon);
-    REQUIRE(missing.missingAddons == std::vector<std::string>{"archimesh"});
-    REQUIRE_THAT(missing.message, Catch::Matchers::ContainsSubstring("Archimesh"));
-    REQUIRE_THAT(missing.message, Catch::Matchers::ContainsSubstring("not enabled"));
-
-    const GeneratorState unknown = generatorState(archimesh, std::nullopt);
-    REQUIRE(unknown.availability == GeneratorAvailability::Unknown);
-    REQUIRE(unknown.missingAddons.empty());
-    REQUIRE_THAT(unknown.message, Catch::Matchers::ContainsSubstring("Archimesh"));
-
-    REQUIRE(generatorAvailabilityName(GeneratorAvailability::Available) == "available");
-    REQUIRE(generatorAvailabilityName(GeneratorAvailability::NeedsAddon) == "needs_addon");
-    REQUIRE(generatorAvailabilityName(GeneratorAvailability::Unknown) == "unknown");
-
-    GeneratorInfo two = archimesh;
-    two.addons = {"archimesh", "home_builder_5"};
-    const GeneratorState both = generatorState(two, off);
-    REQUIRE(both.missingAddons.size() == 2);
-    REQUIRE_THAT(both.message, Catch::Matchers::ContainsSubstring("Archimesh and Home Builder add-ons"));
+    const GeneratorFile file = parseGeneratorSource(
+        columnWith("\"addons\": [],", "\"addons\": [\"archimesh\", \"Bad Name\"],"), "column");
+    plynth::test::requireOk(file.status);
+    REQUIRE(file.info == columnInfo());
 }
 
 TEST_CASE("generatorItemLookupFor answers for placed generators", "[generators]")
@@ -438,10 +405,7 @@ TEST_CASE("generatorItemLookupFor answers for placed generators", "[generators]"
     REQUIRE(library.generators.size() == 2);
     REQUIRE(library.refused.empty());
     const GeneratorInfo& column = *library.find("column");
-    const GeneratorInfo& archimesh = *library.find("archimesh_column");
-
-    const AddonCache off;
-    const GeneratorItemLookup lookup = generatorItemLookupFor(library, off);
+    const GeneratorItemLookup lookup = generatorItemLookupFor(library);
 
     GeneratorUse missing;
     missing.name = "nothing";
@@ -452,7 +416,6 @@ TEST_CASE("generatorItemLookupFor answers for placed generators", "[generators]"
     use.params = defaultGeneratorParams(column, 2.7);
     const auto state = lookup(use);
     REQUIRE(state.has_value());
-    REQUIRE(state->available);
     REQUIRE(state->valuesFit);
     REQUIRE(state->size.has_value());
     REQUIRE(state->size->height == 2.7);
@@ -461,16 +424,6 @@ TEST_CASE("generatorItemLookupFor answers for placed generators", "[generators]"
     const auto broken = lookup(use);
     REQUIRE_FALSE(broken->valuesFit);
     REQUIRE_FALSE(broken->size.has_value());
-
-    GeneratorUse arch;
-    arch.name = "archimesh_column";
-    arch.params = defaultGeneratorParams(archimesh, 2.7);
-    const auto unavailable = lookup(arch);
-    REQUIRE_FALSE(unavailable->available);
-    REQUIRE_THAT(unavailable->unavailableReason, Catch::Matchers::ContainsSubstring("Archimesh"));
-
-    const auto unchecked = generatorItemLookupFor(library, std::nullopt)(arch);
-    REQUIRE(unchecked->available);
 }
 
 TEST_CASE("addSampleGenerators copies once and never overwrites", "[generators]")

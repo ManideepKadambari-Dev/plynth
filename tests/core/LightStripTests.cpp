@@ -1,4 +1,5 @@
 #include "BuildFixtures.h"
+#include "NativeSceneSupport.h"
 #include "SchemaSupport.h"
 #include "TestSupport.h"
 
@@ -331,65 +332,6 @@ TEST_CASE("scale, image offset and ceiling height carry the strips", "[lightstri
     applyUndoRedo(p, keep);
 }
 
-TEST_CASE("a cove strip gives an upward light per piece and one housing", "[lightstrips][parts][schema]")
-{
-    test::TempDir tmp("strips-cove");
-    Project project = test::buildProject();
-    LightStrip cove = stripAlong(LightStripKind::Cove, {{0.5, 0.5}, {3.5, 0.5}, {3.5, 3.5}}, 2.9);
-    cove.id = "ls1";
-    project.plan.floors[0].lightStrips = {cove};
-    test::requirePlanValid(project.plan);
-    const BuildPlan plan = makeBuildPlan(project, test::sampleAssetSource(), test::sampleMaterialSource());
-
-    REQUIRE(plan.stripLights.size() == 1);
-    REQUIRE(plan.stripLights[0].size() == 2);
-    const StripLight& first = plan.stripLights[0][0];
-    CHECK(first.id == "ls1");
-    CHECK(first.facing == Vec3{0.0, 0.0, 1.0});
-    CHECK(first.width == kStripWidth);
-    CHECK_THAT(first.start.x, WithinAbs(0.5, 1e-9));
-    CHECK_THAT(first.start.y, WithinAbs(-0.5, 1e-9));
-    CHECK_THAT(first.start.z, WithinAbs(2.9 + kStripGap, 1e-9));
-    CHECK_THAT(first.end.x, WithinAbs(3.5, 1e-9));
-    // 10 W a metre would be 1000 lm a metre; a cove gives at most 300, so 3 m give 900 lm, 67.5 Blender watts.
-    CHECK_THAT(first.power, WithinAbs(67.5, 1e-9));
-    CHECK_THAT(first.power, WithinAbs(blenderWatts(stripLumensPerMetre(LightStripKind::Cove, 10.0) * 3.0), 1e-9));
-    CHECK_THAT(plan.stripLights[0][1].end.y, WithinAbs(-3.5, 1e-9));
-
-    const auto part = std::find_if(plan.floorParts[0].begin(), plan.floorParts[0].end(),
-                                   [](const BuildPart& b) { return b.object == "f1_ls1_Strip"; });
-    REQUIRE(part != plan.floorParts[0].end());
-    CHECK(part->kind == "light");
-    CHECK(part->id == "ls1");
-    CHECK_FALSE(part->bevel);
-    CHECK(part->collision.empty());
-    CHECK(part->hulls.empty());
-    REQUIRE(part->prisms.size() == 2);
-    for (const PartPrism& prism : part->prisms) {
-        CHECK(prism.slot == "Light_Strip");
-        CHECK_THAT(prism.bottom, WithinAbs(2.9 - kStripDepth, 1e-9));
-        CHECK_THAT(prism.top, WithinAbs(2.9, 1e-9));
-        CHECK(signedArea(prism.outline) > 0.0);
-    }
-    // The first housing runs past the corner by half its width so the two meet.
-    double reach = -std::numeric_limits<double>::infinity();
-    for (const Vec2& q : part->prisms[0].outline) reach = std::max(reach, q.x);
-    CHECK_THAT(reach, WithinAbs(3.5 + kStripWidth / 2.0, 1e-9));
-    CHECK(std::none_of(plan.problems.begin(), plan.problems.end(), [](const BuildProblem& b) {
-        return b.code == "part_invalid" || b.code == "light_strip_stair_missing";
-    }));
-
-    const Json job = makeBuildJob(project, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    const Json& floor = job["params"]["floors"][0];
-    REQUIRE(floor["strip_lights"].size() == 2);
-    REQUIRE(floor.contains("parts"));
-    Json parts = Json::object();
-    parts["parts"] = floor["parts"];
-    parts["strip_lights"] = floor["strip_lights"];
-    const std::string problem = test::schemaProblem("blender-job-parts.schema.json", nlohmann::json::parse(parts.dump()));
-    INFO(problem);
-    CHECK(problem.empty());
-}
 
 TEST_CASE("soffit strips shine down and edge strips shine to the right of their line", "[lightstrips][parts]")
 {
@@ -606,4 +548,36 @@ TEST_CASE("stepNose finds the edge the walk line enters a step by", "[lightstrip
         CHECK_THAT(nose->to.y, WithinAbs(nose->from.y, 1e-9));
         CHECK_THAT(nose->out.y, WithinAbs(-1.0, 1e-12));
     }
+}
+
+TEST_CASE("a cove strip reaches the native build as one housing", "[lightstrips][parts][native]")
+{
+    Project project = test::buildProject();
+    LightStrip cove = stripAlong(LightStripKind::Cove, {{0.5, 0.5}, {3.5, 0.5}, {3.5, 3.5}}, 2.9);
+    cove.id = "ls1";
+    project.plan.floors[0].lightStrips = {cove};
+    test::requirePlanValid(project.plan);
+    const auto built = test::buildNatively(project, "strip-native");
+    const NativeInstance* housing = built->named("f1_ls1_Strip");
+    REQUIRE(housing != nullptr);
+    CHECK(housing->kind == "light");
+    CHECK(housing->id == "ls1");
+    CHECK(built->problems("part_invalid") == 0);
+    CHECK(built->problems("part_failed") == 0);
+
+    // The strip glows with its own colour, one step for every 2 W per metre.
+    const auto material = std::find_if(built->scene.materials.begin(), built->scene.materials.end(),
+                                       [](const NativeMaterial& m) { return m.slot == "Light_Strip"; });
+    REQUIRE(material != built->scene.materials.end());
+    const BuildPlan plan = makeBuildPlan(project, BuildAssetSource{});
+    REQUIRE_FALSE(plan.stripLights.empty());
+    REQUIRE_FALSE(plan.stripLights[0].empty());
+    const StripLight& light = plan.stripLights[0][0];
+    const double length = std::hypot(light.end.x - light.start.x, light.end.y - light.start.y, light.end.z - light.start.z);
+    REQUIRE(length > 0.0);
+    CHECK_THAT(material->emissionStrength, WithinAbs(light.power / length / 2.0, 1e-3));
+    CHECK_THAT(material->emission[0], WithinAbs(light.colour.x, 1e-5));
+    CHECK_THAT(material->emission[1], WithinAbs(light.colour.y, 1e-5));
+    CHECK_THAT(material->emission[2], WithinAbs(light.colour.z, 1e-5));
+    CHECK_THAT(material->roughness, WithinAbs(0.4, 1e-5));
 }

@@ -102,64 +102,7 @@ TEST_CASE("project set refuses an unknown quality target and changes nothing", "
     CHECK(readFile(sample.folder / "project.json") == project);
 }
 
-TEST_CASE("export removes hidden faces unless --keep-hidden-faces is given", "[cli][export][hidden]") {
-    QualitySettingsReset reset;
-    Sample sample("hidden-faces");
-    sample.drawRoomSquare();
-    const fs::path fake = installFakeBlender(sample.temp.path() / "fb", "5.2.0");
-    REQUIRE(sample.run({"build", "--blender", utf8(fake)}).exitCode == kExitOk);
-    const fs::path reportFile = sample.folder / "export" / "export_report.json";
 
-    REQUIRE(sample.run({"export", "--blender", utf8(fake)}).exitCode == kExitOk);
-    auto budget = nlohmann::json::parse(readFile(reportFile)).at("budget");
-    CHECK(budget.at("hidden_faces_removed") == 5);
-    CHECK(budget.at("hidden_triangles_removed") == 8);
-
-    REQUIRE(sample.run({"export", "--keep-hidden-faces", "--blender", utf8(fake)}).exitCode == kExitOk);
-    budget = nlohmann::json::parse(readFile(reportFile)).at("budget");
-    CHECK(budget.at("hidden_faces_removed") == 0);
-    CHECK(budget.at("hidden_triangles_removed") == 0);
-
-    const auto stray = sample.run({"export", "report", "--keep-hidden-faces"});
-    CHECK(stray.exitCode == kExitBadArguments);
-    CHECK(errorCode(stray) == "bad_arguments");
-}
-
-TEST_CASE("export writes the outside only version and tells the faces apart only when asked", "[cli][export][zones]") {
-    QualitySettingsReset reset;
-    Sample sample("zones");
-    sample.drawRoomSquare();
-    const fs::path fake = installFakeBlender(sample.temp.path() / "fb", "5.2.0");
-    REQUIRE(sample.run({"build", "--blender", utf8(fake)}).exitCode == kExitOk);
-    const fs::path reportFile = sample.folder / "export" / "export_report.json";
-
-    REQUIRE(sample.run({"export", "--blender", utf8(fake)}).exitCode == kExitOk);
-    auto report = nlohmann::json::parse(readFile(reportFile));
-    CHECK_FALSE(report.contains("exterior"));
-    CHECK_FALSE(report.contains("interior_split"));
-
-    const auto asked = sample.run({"export", "--split-interior", "--exterior-only", "--blender", utf8(fake)});
-    REQUIRE(asked.exitCode == kExitOk);
-    report = nlohmann::json::parse(readFile(reportFile));
-    CHECK(report.at("exterior").at("back_planes") == 3);
-    CHECK(report.at("exterior").at("triangles") == 90);
-    CHECK(report.at("interior_split").at("split_objects") == 2);
-    CHECK(report.at("interior_split").at("inside_openings") == nlohmann::json::array({"o2"}));
-    const fs::path exteriorFile = plynth::pathFromUtf8(report.at("exterior").at("file").get<std::string>());
-    CHECK(exteriorFile.filename().string().find("_Exterior.fbx") != std::string::npos);
-    CHECK(fs::is_regular_file(exteriorFile));
-
-    const auto again = sample.run({"export", "--blender", utf8(fake)});
-    REQUIRE(again.exitCode == kExitOk);
-    CHECK_FALSE(nlohmann::json::parse(readFile(reportFile)).contains("exterior"));
-    CHECK_FALSE(fs::exists(exteriorFile));
-
-    const auto stray = sample.run({"export", "report", "--exterior-only"});
-    CHECK(stray.exitCode == kExitBadArguments);
-    CHECK(errorCode(stray) == "bad_arguments");
-    const auto strayZones = sample.run({"export", "report", "--split-interior"});
-    CHECK(strayZones.exitCode == kExitBadArguments);
-}
 
 TEST_CASE("export --pack-orm belongs to the export itself", "[cli][quality][orm]") {
     QualitySettingsReset reset;
@@ -167,7 +110,7 @@ TEST_CASE("export --pack-orm belongs to the export itself", "[cli][quality][orm]
     sample.drawRoomSquare();
     const fs::path fake = installFakeBlender(sample.temp.path() / "fb", "5.2.0");
     REQUIRE(sample.run({"build", "--blender", utf8(fake)}).exitCode == kExitOk);
-    const auto packed = sample.run({"export", "--pack-orm", "--blender", utf8(fake)});
+    const auto packed = sample.run({"export", "--pack-orm"});
     CHECK(packed.exitCode == kExitOk);
 
     const auto stray = sample.run({"export", "report", "--pack-orm"});
@@ -175,36 +118,6 @@ TEST_CASE("export --pack-orm belongs to the export itself", "[cli][quality][orm]
     CHECK(errorCode(stray) == "bad_arguments");
 }
 
-TEST_CASE("export --atlas, --trim-sheets and --bake-wear reach the worker and show in the budget", "[cli][quality][sheets]") {
-    QualitySettingsReset reset;
-    Sample sample("quality-sheets");
-    sample.drawRoomSquare();
-    const fs::path fake = installFakeBlender(sample.temp.path() / "fb", "5.2.0");
-    REQUIRE(sample.run({"build", "--blender", utf8(fake)}).exitCode == kExitOk);
-
-    const auto plain = sample.run({"export", "--blender", utf8(fake)});
-    REQUIRE(plain.exitCode == kExitOk);
-    CHECK_FALSE(plain.answer.at("result").at("budget").contains("sheets"));
-
-    const auto all = sample.run({"export", "--atlas", "--trim-sheets", "--bake-wear", "--no-reuse", "--blender", utf8(fake)});
-    REQUIRE(all.exitCode == kExitOk);
-    const auto& sheets = all.answer.at("result").at("budget").at("sheets");
-    CHECK(sheets.contains("atlas"));
-    CHECK(sheets.contains("trim_sheet"));
-    CHECK(sheets.at("bake_wear").at("layer") == "Plynth_Shape");
-
-    const auto one = sample.run({"export", "--bake-wear", "--no-reuse", "--blender", utf8(fake)});
-    REQUIRE(one.exitCode == kExitOk);
-    const auto& only = one.answer.at("result").at("budget").at("sheets");
-    CHECK(only.contains("bake_wear"));
-    CHECK_FALSE(only.contains("atlas"));
-
-    for (const char* flag : {"--atlas", "--trim-sheets", "--bake-wear"}) {
-        const auto stray = sample.run({"export", "report", flag});
-        CHECK(stray.exitCode == kExitBadArguments);
-        CHECK(errorCode(stray) == "bad_arguments");
-    }
-}
 
 TEST_CASE("check says to export first and refuses an unknown target", "[cli][aaacheck]") {
     QualitySettingsReset reset;
@@ -227,7 +140,7 @@ TEST_CASE("check scores the last export against the project's target or the one 
     sample.drawRoomSquare();
     const fs::path fake = installFakeBlender(sample.temp.path() / "fb", "5.2.0");
     REQUIRE(sample.run({"build", "--blender", utf8(fake)}).exitCode == kExitOk);
-    REQUIRE(sample.run({"export", "--blender", utf8(fake)}).exitCode == kExitOk);
+    REQUIRE(sample.run({"export"}).exitCode == kExitOk);
 
     // An 8K and a 4K picture in the last export, as a full size export of large maps writes them.
     const fs::path file = sample.folder / "export" / "export_report.json";
@@ -284,7 +197,7 @@ TEST_CASE("check warns about material values no real material has", "[cli][aaach
     sample.drawRoomSquare();
     const fs::path fake = installFakeBlender(sample.temp.path() / "fb", "5.2.0");
     REQUIRE(sample.run({"build", "--blender", utf8(fake)}).exitCode == kExitOk);
-    REQUIRE(sample.run({"export", "--blender", utf8(fake)}).exitCode == kExitOk);
+    REQUIRE(sample.run({"export"}).exitCode == kExitOk);
 
     // A materials file with one material of plain values: a mirror that is half metal.
     plynth::ExportMaterial odd;

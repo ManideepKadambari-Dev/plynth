@@ -19,7 +19,7 @@ import test_draw_cost as draw  # noqa: E402
 import test_interior_layers as layers  # noqa: E402
 from plynth_unreal import assembly, class_graphs, looks  # noqa: E402
 from plynth_unreal.result import Result  # noqa: E402
-from plynth_unreal import components, jobfile, ue  # noqa: E402
+from plynth_unreal import components, jobfile, link_bundle, ue  # noqa: E402
 from plynth_unreal import blueprint_plan as bp  # noqa: E402
 from plynth_unreal import game_classes as gc  # noqa: E402
 from plynth_unreal import openings_near as near  # noqa: E402
@@ -352,17 +352,22 @@ class NearStepTests(unittest.TestCase):
         glass = [item for item in always.components if item["name"] == "Shell_Glass"][0]["values"]
         self.assertNotIn("custom_data", glass)
 
-    # The meshes step tags a building glass mesh with whether the export that made it writes the leaf marks.
-    def test_glass_mesh_marked_by_its_export_version(self):
+    # The meshes step tags a building glass mesh with whether the bundle of the send marks the panes in it, whatever the
+    # Plynth version says: a mesh with one UV map read as marked would fade by its own texture coordinates.
+    def test_glass_mesh_marked_by_its_streams(self):
         tags = {}
-        with mock.patch.object(ue, "set_tag", lambda asset, tag, value: tags.__setitem__(tag, value)):
-            for version, wanted in (("0.5.5", "0"), ("0.5.9", "0"), ("0.6.0", "1"), ("0.6.1", "1"), ("0.6.0-alpha", "1")):
-                ctx = type("Ctx", (), {"job": {"plynth_version": version}})()
-                meshes.mark_leaf_glass(ctx, object(), CONTENT + "/Meshes/SM_Square_Glass")
-                self.assertEqual(tags[near.LEAF_MARKS_TAG], wanted, version)
+        run = link_bundle.Run()
+        ctx = type("Ctx", (), {"job": {"plynth_version": "0.7.0"}, "link_run": run,
+                               "touched": lambda self, asset, path: None})()
+        with mock.patch.object(ue, "set_tag", lambda asset, tag, value: tags.__setitem__(tag, value)), \
+                mock.patch.object(ue, "get_tag", lambda asset, tag: tags.get(tag, "")):
+            meshes.mark_leaf_glass(ctx, object(), CONTENT + "/Meshes/SM_Square_Glass")
+            self.assertEqual(tags[near.LEAF_MARKS_TAG], "0")
+            run.pane_marks.add("SM_Square_Glass")
+            meshes.mark_leaf_glass(ctx, object(), CONTENT + "/Meshes/SM_Square_Glass")
+            self.assertEqual(tags[near.LEAF_MARKS_TAG], "1")
             tags.clear()
-            meshes.mark_leaf_glass(type("Ctx", (), {"job": {"plynth_version": "0.6.0"}})(), object(),
-                                   CONTENT + "/Meshes/SM_Square_f1")
+            meshes.mark_leaf_glass(ctx, object(), CONTENT + "/Meshes/SM_Square_f1")
             self.assertEqual(tags, {})
 
     def parts(self, path=CONTENT + "/BP_Square"):

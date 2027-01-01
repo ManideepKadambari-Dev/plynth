@@ -4,10 +4,12 @@
 #include "plynth/core/Roofs.h"
 #include "plynth/core/Storeys.h"
 #include "plynth/core/WallGeometry.h"
+#include "plynth/core/Columns.h"
+
+#include "parts/RoofsBelow.h"
 
 #include <algorithm>
 #include <memory>
-#include "plynth/core/Columns.h"
 
 namespace plynth {
 
@@ -38,13 +40,7 @@ bool roofUnder(const Floor& floor, const Wall& wall, const CladdingZone& zone, c
         const double at = from + (to - from) * f;
         const Vec2 centre = pointAlong(curve, at);
         const Vec2 right = rightOf(tangentAlong(curve, at));
-        const Vec2 p{centre.x + right.x * side * out, centre.y + right.y * side * out};
-        for (const PlanArea& area : roofs) {
-            if (area.outline.size() < 3 || !insidePolygon(p, area.outline)) continue;
-            const bool inHole = std::any_of(area.holes.begin(), area.holes.end(),
-                                            [&](const std::vector<Vec2>& h) { return h.size() >= 3 && insidePolygon(p, h); });
-            if (!inHole) return true;
-        }
+        if (parts::inAnyArea({centre.x + right.x * side * out, centre.y + right.y * side * out}, roofs)) return true;
     }
     return false;
 }
@@ -66,8 +62,7 @@ public:
         const double elevation = (*input.levels)[input.floorIndex];
         // The roof of the floor below sits on the slab this floor stands on. Cladding over it starts on top of the
         // roof, so its bottom is not buried in the roof with its face in the roof's underside.
-        const std::vector<PlanArea> roofsBelow =
-            input.floorIndex > 0 ? roofSectionAreas(input.project->plan, input.floorIndex - 1) : std::vector<PlanArea>{};
+        const std::vector<PlanArea> roofsBelow = parts::roofsBelow(input.project->plan, input.floorIndex);
         for (const Wall& wall : floor.walls) {
             if (!isSolidWall(wall)) continue;
             for (const CladdingZone& given : wall.cladding) {

@@ -337,31 +337,6 @@ TEST_CASE("downlights hang from the ceiling and give a spot light each", "[core]
     CHECK(plan.spotLights[0][0].position.z == Approx(2.67));
 }
 
-TEST_CASE("an office with a grid of vents and sprinklers has no lights and fits the job schema", "[core][fixtures][build]")
-{
-    Project p = office();
-    p.plan.floors[0].rooms[0].falseCeiling = FalseCeiling{};
-    FixtureSet vents = setOf("cf1", "supply_vent", "grid");
-    vents.spacing = 2.0;
-    FixtureSet sprinklers = setOf("cf2", "sprinkler", "grid");
-    sprinklers.spacing = 2.4;
-    sprinklers.edgeOffset = 0.9;
-    p.plan.floors[0].fixtures = {vents, sprinklers};
-    test::requireOk(checkPlan(p.plan));
-    const BuildPlan plan = makeBuildPlan(p, {});
-    REQUIRE(partOf(plan, "cf1"));
-    REQUIRE(partOf(plan, "cf2"));
-    CHECK(plan.spotLights[0].empty());
-    CHECK(partOf(plan, "cf1")->prisms.size() == fixturePositions(p.plan.floors[0], vents).size());
-    CHECK(partOf(plan, "cf2")->prisms[0].top == Approx(2.7));
-
-    test::TempDir tmp("fixtures-office");
-    const Json job = makeBuildJob(p, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    CHECK_FALSE(job["params"]["floors"][0].contains("spot_lights"));
-    const std::string problem = test::schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump()));
-    INFO(problem);
-    CHECK(problem.empty());
-}
 
 TEST_CASE("a fixture set of an unknown kind or a missing room is reported and left out", "[core][fixtures][build]")
 {
@@ -377,31 +352,6 @@ TEST_CASE("a fixture set of an unknown kind or a missing room is reported and le
     CHECK_FALSE(partOf(plan, "cf2"));
 }
 
-TEST_CASE("a fixture set swaps for a library asset at every fixture and keeps its lights", "[core][fixtures][partasset][build]")
-{
-    Project p = office();
-    p.plan.floors[0].fixtures.push_back(setOf("cf1", "downlight", "grid"));
-    const std::vector<PartAssetRoleOf> roles = partAssetRolesFor(p.plan, "cf1");
-    REQUIRE(std::any_of(roles.begin(), roles.end(), [](const PartAssetRoleOf& r) { return r.role.role == "fixture"; }));
-    test::requireOk(SetPartAssetCommand("cf1", "fixture", kit("downlight_kit")).apply(p));
-
-    const BuildPlan swapped = makeBuildPlan(p, fixtureLibrary());
-    CHECK_FALSE(partOf(swapped, "cf1"));
-    const std::vector<PartAssetPlacement> placed = placementsOf(swapped, "cf1");
-    REQUIRE(placed.size() == 9);
-    CHECK(placed[0].kind == "ceiling_fixture");
-    CHECK(placed[0].role == "fixture");
-    CHECK(placed[0].object == "f1_cf1_Fixture_01");
-    CHECK(placed[0].build.location.z == Approx(2.98));
-    CHECK(swapped.spotLights[0].size() == 9);
-
-    test::TempDir tmp("fixtures-swap");
-    const Json job = makeBuildJob(p, swapped, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    CHECK(job["params"]["floors"][0].contains("part_assets"));
-    const std::string problem = test::schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump()));
-    INFO(problem);
-    CHECK(problem.empty());
-}
 
 TEST_CASE("a fixture set falls back to Plynth's fixtures when its asset is missing or cannot fit", "[core][fixtures][partasset][build]")
 {

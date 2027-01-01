@@ -294,45 +294,7 @@ TEST_CASE("stepped, cove and coffered ceilings raise their middle by the step", 
     CHECK(highestOf(parts[0]) == Approx(2.82));
 }
 
-TEST_CASE("a living room with a cove ceiling and downlights builds and fits the job schema", "[core][falseceiling][fixtures][build]")
-{
-    Project p = livingRoom();
-    p.plan.floors[0].rooms[0].falseCeiling = ceilingOf("cove");
-    p.plan.floors[0].fixtures.push_back(downlights());
-    test::requireOk(checkPlan(p.plan));
-    const BuildPlan plan = makeBuildPlan(p, {});
-    CHECK_FALSE(partsOf(plan, "false_ceiling").empty());
-    CHECK_FALSE(partsOf(plan, "ceiling_fixture").empty());
-    REQUIRE(plan.spotLights.size() == 1);
-    REQUIRE(plan.spotLights[0].size() == 9);
-    // Every downlight is in the raised middle, inside the band.
-    for (const SpotLight& spot : plan.spotLights[0]) CHECK(spot.position.z == Approx(2.8 - 0.03));
 
-    test::TempDir tmp("false-ceiling-job");
-    const Json job = makeBuildJob(p, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    const Json& floor = job["params"]["floors"][0];
-    REQUIRE(floor.contains("spot_lights"));
-    CHECK(floor["spot_lights"].size() == 9);
-    CHECK(floor["strip_lights"].size() == 4);
-    const std::string problem = test::schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump()));
-    INFO(problem);
-    CHECK(problem.empty());
-}
-
-TEST_CASE("a plan without false ceilings or fixtures builds the same job as before", "[core][falseceiling][fixtures][build]")
-{
-    Project p = livingRoom();
-    const BuildPlan plan = makeBuildPlan(p, {});
-    CHECK(partsOf(plan, "false_ceiling").empty());
-    CHECK(partsOf(plan, "ceiling_fixture").empty());
-    for (const std::vector<SpotLight>& spots : plan.spotLights) CHECK(spots.empty());
-    test::TempDir tmp("false-ceiling-none");
-    const Json job = makeBuildJob(p, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    CHECK_FALSE(job["params"]["floors"][0].contains("spot_lights"));
-    for (const PartMaker* maker : allPartMakers()) {
-        if (maker->id() == "false_ceilings" || maker->id() == "ceiling_fixtures") CHECK_FALSE(maker->listedFor(p));
-    }
-}
 
 TEST_CASE("a false ceiling with an unknown style or an open room is reported", "[core][falseceiling][build]")
 {
@@ -349,32 +311,6 @@ TEST_CASE("a false ceiling with an unknown style or an open room is reported", "
     CHECK(partsOf(plan, "false_ceiling").empty());
 }
 
-TEST_CASE("a false ceiling swaps for a library asset over the room", "[core][falseceiling][partasset][build]")
-{
-    Project p = livingRoom();
-    p.plan.floors[0].rooms[0].falseCeiling = ceilingOf("cove");
-    const std::vector<PartAssetRoleOf> roles = partAssetRolesFor(p.plan, "r1");
-    REQUIRE(std::any_of(roles.begin(), roles.end(), [](const PartAssetRoleOf& r) { return r.role.role == "false_ceiling"; }));
-    test::requireOk(SetPartAssetCommand("r1", "false_ceiling", kit("ceiling_kit")).apply(p));
-
-    const BuildPlan swapped = makeBuildPlan(p, ceilingLibrary());
-    CHECK(partsOf(swapped, "false_ceiling").empty());
-    CHECK(swapped.stripLights[0].empty());
-    REQUIRE(swapped.partAssets[0].size() == 1);
-    const PartAssetPlacement& placed = swapped.partAssets[0][0];
-    CHECK(placed.part == "r1");
-    CHECK(placed.kind == "false_ceiling");
-    CHECK(placed.object == "f1_r1_FalseCeiling_01");
-    CHECK(placed.build.location.z == Approx(2.7));
-    CHECK(placed.build.scale.z == Approx(1.0));
-
-    test::TempDir tmp("false-ceiling-swap");
-    const Json job = makeBuildJob(p, swapped, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    CHECK(job["params"]["floors"][0].contains("part_assets"));
-    const std::string problem = test::schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump()));
-    INFO(problem);
-    CHECK(problem.empty());
-}
 
 TEST_CASE("a false ceiling falls back to Plynth's when its asset is missing or cannot fit", "[core][falseceiling][partasset][build]")
 {

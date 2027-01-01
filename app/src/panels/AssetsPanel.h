@@ -1,9 +1,11 @@
 #pragma once
 
 #include <plynth/core/catalog/AssetCatalog.h>
+#include <plynth/core/native/AssetOptimize.h>
 
 #include <QHash>
 #include <QPixmap>
+#include <QPointer>
 #include <QWidget>
 
 #include <array>
@@ -30,6 +32,7 @@ class AssetStage;
 class EmptyState;
 class InspectorSection;
 class LibraryHost;
+class LighterCompare;
 class ProgressLine;
 
 // The Assets window: the title with Rescan and Import, search with room and category filters, the thumbnail
@@ -48,6 +51,10 @@ public:
     QString selectedId() const;
     // Asks for the three quarter turns of the selected asset and sends them on. Also used by checks.
     void askTurnUpright();
+    // Opens the Lighter copy window for the selected asset, or brings forward the one that is still making a copy.
+    // Also used by checks. Gives the open window, null when no asset is selected.
+    LighterCompare* showLighter();
+    LighterCompare* lighterWindow() const;
     // Scrolls the details to the category list and puts the focus on it.
     void showCategories();
     // Puts a widget (the import queue) between the grid and the details.
@@ -66,6 +73,8 @@ signals:
     void retryRequested(const QString& id);
     // Turn the asset upright with these quarter turns in degrees, then render it again.
     void turnUprightRequested(const QString& id, int turnX, int turnY, int turnZ);
+    // Builds, exports and the 3D view read another model of this asset from now on: its lighter copy or the original.
+    void assetModelChanged(const QString& id, bool lighter);
     void filesDropped(const QStringList& paths);
     // Take the material of this asset into the materials catalog.
     void addMaterialRequested(const QString& assetId, const QString& materialName);
@@ -89,6 +98,7 @@ private:
     void saveLight();
     void showLight(const plynth::AssetInfo* info);
     void placeAtBulbs();
+    const plynth::LighterInfo* lighterOf(const plynth::AssetRecord& record);
     void applyEdit(const plynth::AssetEdit& edit);
     void removeSelected();
     QPixmap tilePixmap(const plynth::AssetRecord& record);
@@ -100,6 +110,9 @@ private:
     std::optional<plynth::AssetRecord> current_;
     QStringList busy_;
     QHash<QString, QPixmap> tileCache_;
+    // What is known about the lighter copies of heavy assets, by id, kept until the next refresh.
+    QHash<QString, plynth::LighterInfo> lighterCache_;
+    QPointer<LighterCompare> lighter_;
 
     QLineEdit* search_ = nullptr;
     QTimer* searchTimer_ = nullptr;
@@ -167,6 +180,7 @@ private:
     QPushButton* turnUpright_ = nullptr;
     QPushButton* openFolder_ = nullptr;
     QPushButton* compare_ = nullptr;
+    QPushButton* optimize_ = nullptr;
     QPushButton* remove_ = nullptr;
 };
 

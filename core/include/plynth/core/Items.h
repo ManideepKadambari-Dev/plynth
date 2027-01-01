@@ -184,7 +184,6 @@ enum class ItemProblemKind {
     MissingAsset,    // "missing_asset": the asset is not in the library
     SizeChanged,     // "size_changed": the library's size for the asset differs from the stored one
     MissingGenerator,     // "missing_generator": a generator item's generator is not in the library
-    GeneratorUnavailable, // "generator_unavailable": its generator needs an add-on that is not enabled
     GeneratorChanged,     // "generator_changed": its values no longer fit the generator's declaration, or the
                           // size worked out from them differs from the stored one
     OffCeiling,           // "off_ceiling": a ceiling item's top is further than kItemOffCeilingTolerance from the
@@ -210,8 +209,6 @@ using AssetLookup = std::function<std::optional<ItemSize>(std::string_view asset
 
 // What the library says about the generator of a generator item.
 struct GeneratorItemState {
-    bool available = true;            // false when an add-on it needs is known to be off
-    std::string unavailableReason;    // one plain sentence when not available, naming the add-ons
     bool valuesFit = true;            // the stored values pass checkGeneratorParams
     std::optional<ItemSize> size;     // generatorSize of the stored values; empty when they do not fit
 };
@@ -227,7 +224,7 @@ using AssetMountLookup = std::function<std::optional<AssetMount>(std::string_vie
 // The problems of one item as it would be on the floor: an item with the id of one already there stands in
 // for it, so a command or a drag preview can check the result before it runs. Overlaps are checked against the
 // floor's other items. MissingAsset and SizeChanged are checked only when lookup is given, and only for asset
-// items. MissingGenerator, GeneratorUnavailable and GeneratorChanged are checked only when generators is given,
+// items. MissingGenerator and GeneratorChanged are checked only when generators is given,
 // and only for generator items. WrongMount is checked only when mounts is given, for asset items that hang on a wall
 // or from the ceiling. Each overlapping item, wall or opening gives its own entry. Order: as ItemProblemKind, then by
 // the other id.

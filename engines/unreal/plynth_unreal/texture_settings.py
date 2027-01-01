@@ -11,6 +11,7 @@ COMPRESSION = {
     "opacity": "TC_MASKS",
     "occlusion": "TC_MASKS",
     "orm": "TC_MASKS",
+    "metallic_roughness": "TC_MASKS",
     "emission": "TC_DEFAULT",
     "height": "TC_GRAYSCALE",
     "specular": "TC_MASKS",

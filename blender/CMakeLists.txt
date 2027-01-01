@@ -22,17 +22,10 @@ endif()
 if(PLYNTH_BLENDER AND EXISTS "${PLYNTH_BLENDER}")
     message(STATUS "Blender worker tests use ${PLYNTH_BLENDER}")
     enable_testing()
-    # The add-on suite runs only the add-on tests, with the add-ons copied from the folder PLYNTH_TEST_ADDONS
-    # names. It fails when that folder is missing or lacks one of the known add-ons, and when any test skips.
     add_test(
         NAME blender_python
         COMMAND "${PLYNTH_BLENDER}" --background --factory-startup -noaudio -t 4 --offline-mode
                 --python-exit-code 3 --python "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_tests.py"
-        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
-    add_test(
-        NAME blender_addons
-        COMMAND "${PLYNTH_BLENDER}" --background --factory-startup -noaudio -t 4 --offline-mode
-                --python-exit-code 3 --python "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_tests.py" -- --addons
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     # Factory startup does not protect the user's folders, so each variable that names one points inside the
     # build folder. Blender ignores a variable whose folder is missing and falls back to the user's own folder.
@@ -66,15 +59,13 @@ if(PLYNTH_BLENDER AND EXISTS "${PLYNTH_BLENDER}")
     endif()
     set_tests_properties(blender_python PROPERTIES LABELS blender TIMEOUT 1800 FIXTURES_REQUIRED blender_private
         ENVIRONMENT "${_plynth_python_env}")
-    set_tests_properties(blender_addons PROPERTIES LABELS "blender;addons" TIMEOUT 1800
-        FIXTURES_REQUIRED blender_private ENVIRONMENT "${_plynth_private_env}")
 else()
     message(STATUS "Blender not found, the worker Python tests are not added")
 endif()
 
 # Tests that need no Blender run in plain Python on every machine and on GitHub: the fetch tests, with
 # stand-ins for Blender and fresh scratch folders for temp files and the user folders, and the tests of the
-# sweep mesh helper and the support finder.
+# support finder.
 if(PLYNTH_BUILD_TESTS)
     find_package(Python3 3.10 COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
@@ -90,10 +81,6 @@ if(PLYNTH_BUILD_TESTS)
             WORKING_DIRECTORY "${_plynth_plain}")
         set_tests_properties(python_plain_fetch PROPERTIES TIMEOUT 600 FIXTURES_REQUIRED python_plain
             ENVIRONMENT "PLYNTH_FAKE_STORE_HELPER=$<TARGET_FILE:plynth_fake_store_helper>;TEMP=${_plynth_plain}/temp;TMP=${_plynth_plain}/temp;APPDATA=${_plynth_plain}/appdata;LOCALAPPDATA=${_plynth_plain}/local;USERPROFILE=${_plynth_plain}/home;HOME=${_plynth_plain}/home;PLYNTH_CONFIG_DIR=${_plynth_plain}/plynth-config;PLYNTH_BLENDER_PRIVATE=${_plynth_plain}/plynth-private")
-        add_test(NAME python_plain_sweep
-            COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/plain/test_sweep_mesh.py"
-            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/tests/plain")
-        set_tests_properties(python_plain_sweep PROPERTIES TIMEOUT 120)
         add_test(NAME python_plain_supports
             COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/plain/test_support_finder.py"
             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/tests/plain")

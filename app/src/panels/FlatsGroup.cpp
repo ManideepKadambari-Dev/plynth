@@ -97,7 +97,7 @@ void FlatsGroup::buildFloorSection(QGridLayout* grid)
     const Theme& t = Theme::instance();
     InspectorSection* section = nullptr;
     grid = openSection(grid, tr("Flats"), true, &section);
-    section->setToolTip(tr("Groups of rooms on this floor, each with one front door. A flat is exported as its own FBX "
+    section->setToolTip(tr("Groups of rooms on this floor, each with one front door. A flat is exported as its own file "
                            "when the export is grouped. Put a room in a flat from the room's own properties."));
     flatCombo_ = addCombo(grid, tr("Flat"), tr("The flats of this floor"));
     connect(flatCombo_, &QComboBox::activated, this, [this](int index) {

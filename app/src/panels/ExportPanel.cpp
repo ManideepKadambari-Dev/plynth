@@ -39,6 +39,7 @@
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QShowEvent>
 #include <QStackedWidget>
 #include <QStringList>
@@ -384,6 +385,9 @@ ExportPanel::ExportPanel(QWidget* parent) : QWidget(parent)
     // While an export or a build runs, Blender writes into the project folder many times. Those events wait until
     // the work ends, when the window refreshes the panel anyway (issue 180).
     connect(watcher_, &QFileSystemWatcher::directoryChanged, this, [this]() {
+        // A hidden panel is reviewed as a whole when it shows.
+        if (waiting_)
+            return;
         if (running_) {
             missedFolderEvent_ = true;
             return;
@@ -491,10 +495,29 @@ void ExportPanel::addLockLine(InspectorSection* section)
     lockLine_->hide();
 }
 
-// Asks for a fresh review each time the page is shown, and starts looking for the Unreal editor.
+// Keeps the project and the state of the work for later.
+void ExportPanel::waitForShow(const std::filesystem::path& projectFolder, bool running)
+{
+    running_ = running;
+    missedFolderEvent_ = false;
+    waiting_ = true;
+    lockTimer_->stop();
+    watchTimer_->stop();
+    if (projectFolder == projectFolder_)
+        return;
+    guard_.show({}, plynth::Project(), plynth::ExportGroupReview(), plynth::sessionNow());
+    projectFolder_.clear();
+    watchFolder({});
+    updateLock();
+}
+
+// Asks for a fresh review each time the page is shown, and starts looking for the Unreal editor. A body from before a
+// change made while the panel was hidden stays out of sight until the review is in, one event later.
 void ExportPanel::showEvent(QShowEvent* event)
 {
     QWidget::showEvent(event);
+    if (waiting_)
+        body_->hide();
     unreal_->setWatching(true);
     askForReview();
 }
@@ -552,6 +575,17 @@ void ExportPanel::cancelLink()
 }
 
 // Says whether the Unreal Engine section has its first answer, for screenshots.
+void ExportPanel::scrollToUnrealForCheck()
+{
+    QWidget* card = unreal_->parentWidget() != nullptr ? unreal_->parentWidget() : unreal_;
+    scroll_->verticalScrollBar()->setValue(card->mapTo(body_, QPoint(0, 0)).y());
+}
+
+void ExportPanel::sendToUnrealForCheck()
+{
+    unreal_->sendForCheck();
+}
+
 bool ExportPanel::linkPictureReady() const
 {
     return unreal_->pictureReady();
@@ -948,7 +982,7 @@ void ExportPanel::addGroups(InspectorSection* section, const ExportPanelState& s
         auto* line = new QLabel(tr("Single: one file for the whole building. Switch to grouped under Export mode in Export options."), section);
         line->setWordWrap(true);
         t.setText(line, TextRole::Small);
-        line->setToolTip(tr("This project exports one FBX. Choose Grouped FBX under Export mode in the Export options "
+        line->setToolTip(tr("This project exports one file. Choose Grouped files under Export mode in the Export options "
                             "block on this page"));
         section->addWide(line);
         addLockLine(section);
@@ -1030,6 +1064,8 @@ void ExportPanel::clearBody()
 // Rebuilds the page from a report and the state around it.
 void ExportPanel::setReport(const plynth::ExportReport* report, const ExportPanelState& state)
 {
+    waiting_ = false;
+    body_->show();
     running_ = state.running;
     if (!running_ && missedFolderEvent_) {
         missedFolderEvent_ = false;
@@ -1247,12 +1283,12 @@ Card* ExportPanel::makeOptionsCard(const ExportPanelState& state)
             tr("What this block is for"));
 
     auto* mode = new QComboBox(card);
-    const QString modeTip = tr("Single FBX writes one file. Grouped FBX writes one file for each group, which you "
+    const QString modeTip = tr("Single file writes one file. Grouped files writes one file for each group, which you "
                                "review under Groups in the plain export card. Changing it does not make the build "
                                "out of date.");
     mode->setToolTip(modeTip);
-    mode->addItem(tr("Single FBX"), static_cast<int>(plynth::ExportMode::Single));
-    mode->addItem(tr("Grouped FBX"), static_cast<int>(plynth::ExportMode::Grouped));
+    mode->addItem(tr("Single file"), static_cast<int>(plynth::ExportMode::Single));
+    mode->addItem(tr("Grouped files"), static_cast<int>(plynth::ExportMode::Grouped));
     mode->setCurrentIndex(mode->findData(static_cast<int>(state.exportMode)));
     mode->setEnabled(state.project != nullptr && !state.readOnly && !state.running);
     connect(mode, &QComboBox::activated, this, [this, mode](int index) {
@@ -1303,8 +1339,10 @@ Card* ExportPanel::makePlainCard(const plynth::ExportReport* report, const Expor
     const Theme& t = Theme::instance();
     auto* card = new Card(cardsHost_);
     QStringList formats;
-    for (const plynth::ExportFormat* format : plynth::allExportFormats())
-        formats.append(fromCore(std::string(format->name())));
+    for (const plynth::ExportFormat* format : plynth::allExportFormats()) {
+        if (format->id() != "fbx")
+            formats.append(fromCore(std::string(format->name())));
+    }
     card->setTitle(tr("Plain %1").arg(formats.join(tr(" or "))), "export");
     card->setToolTip(tr("Export writes a plain file in the chosen format that any 3D tool or game engine can open"));
     QVBoxLayout* body = card->body();
@@ -1492,8 +1530,6 @@ void ExportPanel::addDetails(const plynth::ExportReport* report, const ExportPan
             ids.append(fromCore(id));
         addRow(summary, tr("Went past"), ids.join(QStringLiteral(", ")), true);
     }
-    if (!report->blenderVersion.empty())
-        addRow(summary, tr("Blender"), fromCore(report->blenderVersion), true);
     if (report->objects > 0) {
         addRow(summary, tr("Objects"), locale.toString(report->objects), true);
         addRow(summary, tr("Triangles"), locale.toString(report->triangles), true);
@@ -1638,7 +1674,11 @@ void ExportPanel::addFormatRow(QVBoxLayout* layout, QWidget* parent, const Expor
     auto* formats = new QComboBox(parent);
     formats->setToolTip(tip);
     const plynth::ExportFormat* chosen = plynth::findExportFormat(state.plain.format);
+    if (chosen != nullptr && chosen->id() == "fbx")
+        chosen = plynth::findExportFormat("glb");
     for (const plynth::ExportFormat* format : plynth::allExportFormats()) {
+        if (format->id() == "fbx")
+            continue;
         formats->addItem(fromCore(std::string(format->name())), fromCore(std::string(format->id())));
         formats->setItemData(formats->count() - 1, plainToolTip(fromCore(std::string(format->description()))),
                              Qt::ToolTipRole);

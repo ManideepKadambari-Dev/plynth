@@ -1,3 +1,4 @@
+#include "NativeSceneSupport.h"
 #include "SchemaSupport.h"
 #include "SquareFixtures.h"
 #include "TestSupport.h"
@@ -421,29 +422,6 @@ TEST_CASE("an awning whose wall is gone or range is outside is reported", "[core
     CHECK(has("awning_style_unknown"));
 }
 
-TEST_CASE("an awning goes into the build job and fits the job schema", "[core][awning][schema]")
-{
-    Id id;
-    Awning a = awningOnW1();
-    a.material = "oak_planks";
-    Project p = projectWithAwning(a, id);
-    const BuildPlan plan = makeBuildPlan(p, {});
-    test::TempDir tmp("awning-job");
-    const Json job = makeBuildJob(p, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    const Json& parts = job["params"]["floors"][0]["parts"];
-    bool found = false;
-    for (const Json& part : parts) {
-        if (part["plynth_kind"] == "awning") {
-            found = true;
-            CHECK(part["plynth_id"] == id);
-            CHECK_FALSE(part["faces"].empty());
-        }
-    }
-    CHECK(found);
-    const std::string problem = test::schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump()));
-    INFO(problem);
-    CHECK(problem.empty());
-}
 
 TEST_CASE("a plan with no awning builds no awning part", "[core][awning][parts]")
 {
@@ -486,4 +464,19 @@ TEST_CASE("an awning on a curved wall has its runs meet on the bisector with no 
             CHECK(shared >= 2);
         }
     }
+}
+
+TEST_CASE("an awning reaches the native build", "[core][awning][native]")
+{
+    Id id;
+    Awning a = awningOnW1();
+    a.material = "oak_planks";
+    Project p = projectWithAwning(a, id);
+    const auto built = test::buildNatively(p, "awning-native");
+    const auto awnings = built->ofKind("awning");
+    REQUIRE(awnings.size() == 1);
+    CHECK(awnings[0]->id == id);
+    CHECK(awnings[0]->floor == "f1");
+    CHECK_FALSE(built->scene.meshes[awnings[0]->mesh].indices.empty());
+    CHECK(built->problems("part_failed") == 0);
 }

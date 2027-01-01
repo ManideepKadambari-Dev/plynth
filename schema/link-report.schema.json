@@ -113,7 +113,7 @@
     "assets": { "type": "array", "items": { "type": "object", "required": ["path", "kind", "action"], "properties": { "path": { "type": "string" }, "kind": { "type": "string" }, "action": { "type": "string" } } } },
     "actors": { "type": "array", "items": { "type": "object", "required": ["label", "asset", "action"], "properties": { "label": { "type": "string" }, "asset": { "type": "string" }, "action": { "type": "string" } } } },
     "user_slots": { "description": "Slots that hold the user's own material in the editor, kept or gone. May be missing in older reports.", "type": "array", "items": { "type": "object", "required": ["mesh", "slot", "material", "state"], "properties": { "mesh": { "type": "string" }, "slot": { "type": "string" }, "material": { "type": "string" }, "state": { "enum": ["kept", "gone"] } } } },
-    "checks": { "description": "Only after a self check.", "type": "array", "items": { "type": "object", "required": ["id", "status", "message"], "properties": { "id": { "type": "string" }, "status": { "enum": ["pass", "warning", "fail"] }, "message": { "type": "string" } } } },
+    "checks": { "description": "Only after a self check, or when Unreal cannot compile some of the materials (materials_compile).", "type": "array", "items": { "type": "object", "required": ["id", "status", "message"], "properties": { "id": { "type": "string" }, "status": { "enum": ["pass", "warning", "fail"] }, "message": { "type": "string" } } } },
     "screenshot": { "oneOf": [ { "type": "string" }, { "type": "null" } ] },
     "report_file": { "type": "string" },
     "log_file": { "oneOf": [ { "type": "string" }, { "type": "null" } ] }

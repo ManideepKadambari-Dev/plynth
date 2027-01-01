@@ -17,7 +17,7 @@ namespace plynth::app {
 class ImportQueue;
 class LibraryHost;
 
-// Runs "Turn upright" for an asset and, when the job is done, asks whether to give the placed items of that
+// Runs "Front and top" for an asset and, when the job is done, asks whether to give the placed items of that
 // asset the new size. The question and the size update are the only places a turn touches the project, and the
 // update is one command, so it is one undo step.
 class TurnUpright : public QObject {

@@ -1,0 +1,329 @@
+import gc
+import json
+import os
+
+from . import library_manifest, ue
+from .parameters import ROOM_UV
+
+BUNDLE_FORMAT = "plynth-link-bundle"
+RESULT_FORMAT = "plynth-link-result"
+PROTOCOL_VERSION = 1
+MESH_FOLDER = "Meshes"
+
+
+class Run:
+    # Holds what one call of the plugin did: the state of each mesh asset and the texture asset names by file.
+    def __init__(self):
+        self.meshes = {}
+        self.library = {}
+        self.textures = {}
+        self.steps = []
+        self.hashes = {}
+        self.pane_marks = set()
+
+
+# Returns True when the Plynth Link plugin is loaded in this editor and reads the version of the bundle this file reads.
+def plugin_ready():
+    return loaded_protocol() == PROTOCOL_VERSION
+
+
+NOT_INSTALLED = ("Plynth Link is not installed in this Unreal project. Install it from the export window or with "
+                 "plynth link unreal plugin install, then restart Unreal.")
+NOT_LOADED = "Plynth Link is installed but not loaded yet. Restart Unreal, then send again."
+OLD_LOADED = "Unreal has an older Plynth Link loaded. Restart Unreal to load the new one, then send again."
+
+
+# Returns the protocol version of the Plynth Link plugin loaded in this editor, or None when it is not loaded.
+def loaded_protocol():
+    try:
+        import unreal
+        library = getattr(unreal, "PlynthLinkLibrary", None)
+        return None if library is None else int(library.get_protocol_version())
+    except Exception:
+        return None
+
+
+# Returns True when the project holds a copy of the plugin, loaded or not.
+def plugin_on_disk():
+    try:
+        return os.path.isfile(os.path.join(ue.project_folder_on_disk(), "Plugins", "PlynthLink", "PlynthLink.uplugin"))
+    except Exception:
+        return False
+
+
+# Stops a send before anything is imported when the plugin is not loaded with this protocol. Every mesh of a send
+# comes from the plugin, so without it the send could only import nothing. The message says what to do.
+def require_plugin():
+    from .errors import LinkError
+    version = loaded_protocol()
+    if version == PROTOCOL_VERSION:
+        return
+    if version is not None:
+        raise LinkError("plugin_not_loaded", OLD_LOADED)
+    raise LinkError("plugin_not_loaded", NOT_LOADED if plugin_on_disk() else NOT_INSTALLED)
+
+
+# Returns the plugin's function library when it is loaded and reads this protocol, else None. The memory helpers of the
+# texture imports come from it.
+def plugin_library():
+    if not plugin_ready():
+        return None
+    import unreal
+    library = unreal.PlynthLinkLibrary
+    return library if hasattr(library, "wait_for_memory") and hasattr(library, "finish_texture_batch") else None
+
+
+# Puts materials on slots of a mesh, given as (slot index, material) pairs, without building it again. Returns False when
+# the plugin is not there or too old, for the caller to use the engine's own call.
+def set_materials(mesh, changed):
+    library = plugin_library()
+    if library is None or not hasattr(library, "set_mesh_materials"):
+        return False
+    return bool(library.set_mesh_materials(mesh, [index for index, _ in changed], [material for _, material in changed]))
+
+
+# Frees the meshes, textures, Blueprints and material instances under a folder that nothing uses, and returns what the
+# plugin says about it, or an empty text without the plugin. Python lets go of what it still holds first.
+def release_memory(folder):
+    library = plugin_library()
+    if library is None or not hasattr(library, "release_memory"):
+        return ""
+    gc.collect()
+    return str(library.release_memory(folder))
+
+
+# So many meshes are held loaded at once by a step that goes through all of them.
+MESHES_AT_ONCE = 24
+
+
+# Saves some assets and frees the ones nothing uses. Does nothing without the plugin.
+def save_and_free(paths):
+    library = plugin_library()
+    if paths and library is not None and hasattr(library, "save_and_free") and not library.save_and_free(list(paths)):
+        ue.warn("could not save %d assets to free their memory" % len(paths))
+
+
+# Holds a Blueprint while many parts are added or removed, so Unreal prepares it once at the end and not after every
+# part, and lets it go again. Does nothing without the plugin.
+def hold_blueprint(blueprint, hold, changed=False):
+    library = plugin_library()
+    if library is not None and hasattr(library, "hold_blueprint"):
+        library.hold_blueprint(blueprint, hold, changed)
+
+
+# Returns True when a job mesh entry's file is the link bundle itself: a native export has no mesh files, and the
+# plugin builds every mesh of the entry from the bundle.
+def is_bundle_file(name):
+    return str(name).endswith("_link.json")
+
+
+# Returns True when the job's meshes come from the link bundle, so a moving piece's mesh sits in Meshes with the rest.
+def bundle_job(job):
+    return any(is_bundle_file(mesh.get("file", "")) for mesh in job.get("meshes") or [])
+
+
+# Returns the path of the job's link bundle, or None when the export wrote none. The bundle sits beside the assembly
+# file and shares its stem.
+def bundle_path(ctx):
+    name = ctx.job.get("assembly_file")
+    if not name or not name.endswith("_assembly.json"):
+        return None
+    path = ctx.source(name[:-len("_assembly.json")] + "_link.json")
+    return path if os.path.isfile(path) else None
+
+
+# Reads a JSON file, or returns None when it is missing or broken.
+def read_json(path):
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            found = json.load(handle)
+        return found if isinstance(found, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+# Returns the bundle's mesh entries for the wanted asset names that the plugin builds into this building's Meshes
+# folder, where every later step looks for them.
+def wanted_entries(bundle, names):
+    found = []
+    for mesh in bundle.get("meshes", []):
+        folder = str(mesh.get("folder", "")).strip("/")
+        if mesh.get("asset") in names and folder == MESH_FOLDER and "library" not in mesh:
+            found.append(mesh)
+    return found
+
+
+# Returns the bundle's mesh entries of the library assets that the plugin builds into the shared library folder, where
+# the library steps look for them, with the package path each is built at. items are the library manifest assets.
+def library_entries(bundle, items):
+    found = []
+    by_mesh = {}
+    for mesh in bundle.get("meshes", []):
+        library = mesh.get("library")
+        if library is not None:
+            by_mesh[(library.get("asset"), library.get("variant"), mesh.get("asset"))] = mesh
+    for item in items:
+        for entry in item["meshes"]:
+            mesh = by_mesh.get((item["id"], item["variant"], entry["name"]))
+            if mesh is not None:
+                found.append((item, entry, mesh))
+    return found
+
+
+# Returns the package path the plugin builds a library mesh at: the folder under the library folder the bundle names.
+def library_path(ctx, mesh):
+    return ctx.library_path + "/" + str(mesh.get("folder", "")).strip("/") + "/" + mesh["asset"]
+
+
+# Runs the plugin for the job when it is loaded and the export wrote a bundle, and keeps what it did on the context.
+# names are the building mesh assets the steps want from it, items the library assets. May be called again for more
+# meshes. Does nothing when there is no bundle or no plugin; the send checked the plugin before its first step. A bundle
+# of another version, a plugin call that fails or writes no result stops the send with import_failed, since a native
+# export has no other mesh files.
+def prepare(ctx, names, items=()):
+    from .errors import LinkError
+    path = bundle_path(ctx)
+    if path is None or not plugin_ready():
+        return getattr(ctx, "link_run", None)
+    bundle = read_json(path)
+    if bundle is None or bundle.get("format") != BUNDLE_FORMAT or bundle.get("version") != PROTOCOL_VERSION:
+        raise LinkError("import_failed", "The link bundle %s is not a version %d bundle. Export the building again."
+                        % (os.path.basename(path), PROTOCOL_VERSION))
+    entries = wanted_entries(bundle, set(names))
+    library = [(item, entry, mesh) for item, entry, mesh in library_entries(bundle, items)
+               if library_path(ctx, mesh) == ctx.library_assets_folder + "/" + library_manifest.pascal(item["id"]) + "/" + entry["name"]]
+    run = getattr(ctx, "link_run", None) or Run()
+    with_textures = (bool(ctx.pack) and ctx.job["library"] is None and bool(bundle.get("textures"))
+                     and not getattr(ctx, "link_textures_done", False))
+    if not entries and not library and not with_textures:
+        return getattr(ctx, "link_run", None)
+    ids = [entry["id"] for entry in entries] + [mesh["id"] for _, _, mesh in library]
+    try:
+        import unreal
+        from . import user_slots
+        for entry in entries:
+            user_slots.remember(ctx, ctx.mesh_path(entry["asset"]))
+        result = run_plugin(path, ids, with_textures)
+    except Exception as error:
+        raise LinkError("import_failed", "The Plynth Link plugin failed: %s" % error)
+    if result is None or result.get("format") != RESULT_FORMAT:
+        raise LinkError("import_failed", "The Plynth Link plugin wrote no result.")
+    steps = [(step["step"], int(step["ms"])) for step in result.get("steps", [])]
+    run.steps += steps
+    for entry in entries:
+        run.hashes[entry["asset"]] = entry["hash"]
+        if has_pane_marks(entry):
+            run.pane_marks.add(entry["asset"])
+    by_id = dict((entry["id"], ("building", entry)) for entry in entries)
+    by_id.update((mesh["id"], ("library", mesh)) for _, _, mesh in library)
+    for mesh in result.get("meshes", []):
+        kind, entry = by_id.get(mesh.get("id"), (None, None))
+        if kind is None:
+            continue
+        if mesh.get("state") == "failed":
+            ue.warn("the Plynth Link plugin could not build %s (%s)" % (entry["asset"], mesh.get("message", "no reason given")))
+            continue
+        if kind == "building":
+            run.meshes[entry["asset"]] = mesh["state"]
+        else:
+            run.library[library_path(ctx, entry)] = mesh["state"]
+    if with_textures:
+        ctx.link_textures_done = True
+        for texture in bundle.get("textures", []):
+            run.textures[texture["file"]] = "T_" + texture["hash"]
+    for step, ms in steps:
+        ctx.result.step("link_" + step, ms)
+    ctx.link_run = run
+    return run
+
+
+# Returns the note for the send report on what the plugin built and skipped, or an empty text.
+def summary(ctx):
+    run = getattr(ctx, "link_run", None)
+    if run is None:
+        return ""
+    states = list(run.meshes.values()) + list(run.library.values())
+    return "The Plynth Link plugin built %d meshes and skipped %d unchanged ones." % (
+        sum(1 for state in states if state == "built"), sum(1 for state in states if state == "cached"))
+
+
+# Returns what the plugin did with a library mesh at a package path, "built" or "cached", or None.
+def library_state(ctx, path):
+    run = getattr(ctx, "link_run", None)
+    return run.library.get(path) if run is not None else None
+
+
+# Returns what the plugin did with the mesh at a package path, "built" or "cached", or None when it did nothing with it.
+# Works for the building's meshes and for library meshes.
+def state_of_path(ctx, path):
+    run = getattr(ctx, "link_run", None)
+    if run is None:
+        return None
+    if path in run.library:
+        return run.library[path]
+    folder, _, name = path.rpartition("/")
+    return run.meshes.get(name) if folder == ctx.meshes_folder else None
+
+
+# Returns what the plugin did with a mesh asset, "built" or "cached", or None when it did not build it.
+def mesh_state(ctx, name):
+    run = getattr(ctx, "link_run", None)
+    return run.meshes.get(name) if run is not None else None
+
+
+# Returns the content hash the bundle gives a mesh asset.
+def mesh_hash(ctx, name):
+    run = getattr(ctx, "link_run", None)
+    return run.hashes.get(name) if run is not None else None
+
+
+# True when a mesh entry of a bundle carries the marks of its window panes: only the building's glass mesh has a third UV
+# set (core BuildingGlass.h).
+def has_pane_marks(entry):
+    return any(stream.get("name") == "uv%d" % ROOM_UV for stream in entry.get("streams") or [])
+
+
+# True when the bundle of this send gave a building mesh the marks of its window panes.
+def pane_marks(ctx, name):
+    run = getattr(ctx, "link_run", None)
+    return run is not None and name in run.pane_marks
+
+
+# Returns the asset name of the texture the plugin imported from a texture file, or None.
+def texture_asset(ctx, file):
+    run = getattr(ctx, "link_run", None)
+    return run.textures.get(file) if run is not None else None
+
+
+# Returns the result file the plugin writes beside a bundle: <Stem>_link_result.json. The plugin gives its path only when
+# nothing failed, so a run with a failed mesh is read from here.
+def result_path_of(bundle):
+    return bundle[:-len("_link.json")] + "_link_result.json" if bundle.endswith("_link.json") else ""
+
+
+# Unreal's Python returns a C++ function with a bool result and one out parameter as the out value alone when the
+# bool is true and None when it is false; older versions return both as a tuple. Gives the result file path or "".
+def bundle_result_path(answer):
+    if isinstance(answer, tuple):
+        return answer[-1] if answer and answer[-1] else ""
+    return answer or ""
+
+
+# Returns the result file the plugin writes beside a bundle.
+def result_file(path):
+    stem = path[:-len("_link.json")] if path.endswith("_link.json") else os.path.splitext(path)[0]
+    return stem + "_link_result.json"
+
+
+# Has the plugin build these mesh ids of the bundle and returns its result, or None when it wrote none. The plugin
+# writes the result even when a mesh fails, but then Unreal's Python drops the path, so the file is read from its
+# known place beside the bundle, and an older result there is removed first so it is never taken for this one.
+def run_plugin(path, ids, textures):
+    import unreal
+    expected = result_file(path)
+    try:
+        os.remove(expected)
+    except OSError:
+        pass
+    answer = unreal.PlynthLinkLibrary.run_bundle(path, ids, textures)
+    return read_json(bundle_result_path(answer) or expected)

@@ -12,7 +12,7 @@
     "name": { "description": "Shown in the app, for example Column.", "type": "string", "minLength": 1, "maxLength": 80 },
     "description": { "description": "One or two plain sentences.", "type": "string", "maxLength": 400, "default": "" },
     "addons": {
-      "description": "Short module names of the Blender add-ons it needs: the last dotted part of the module, lower case, for example archimesh, home_builder_5, bool_tool, bagapie or asset_optimizer. Without one of them enabled the generator is unavailable.",
+      "description": "Ignored. Older generator files list Blender add-ons here; no add-on is used any more, so the list has no effect.",
       "type": "array",
       "uniqueItems": true,
       "items": { "$ref": "#/definitions/id" },

@@ -1,4 +1,5 @@
 #include "BuildFixtures.h"
+#include "NativeSceneSupport.h"
 #include "SchemaSupport.h"
 #include "TestSupport.h"
 
@@ -17,6 +18,7 @@
 #include <numbers>
 #include <string>
 #include <vector>
+#include <set>
 
 using namespace plynth;
 using namespace plynth::test;
@@ -257,46 +259,6 @@ TEST_CASE("shellRadius and shellCentre read a square", "[shells]")
     CHECK(shellOutlineIsRound(square, c));
 }
 
-TEST_CASE("a shell goes through the build into the job with its floor", "[shells][parts][schema]")
-{
-    plynth::test::TempDir tmp("shell-job");
-    const Project project = shellProject(shellOf("dome", 3.0, 3.0,
-                                                 {openingOf("so1", OpeningType::Door, 90.0, 1.0, 2.1), openingOf("so2", OpeningType::Window, 200.0, 0.8, 1.0, 1.0)}));
-    const BuildPlan plan = makeBuildPlan(project, sampleAssetSource(), sampleMaterialSource());
-    const BuildPart* shell = partOfKind(plan, "shell");
-    const BuildPart* floor = partOfKind(plan, "shell_floor");
-    REQUIRE(shell != nullptr);
-    REQUIRE(floor != nullptr);
-    CHECK(shell->object == "f1_sh1_Shell");
-    CHECK(floor->object == "f1_sh1_ShellFloor");
-    REQUIRE(shell->shell);
-    CHECK_FALSE(shell->shell->slotSet.outer.empty());
-    CHECK_FALSE(shell->shell->slotSet.inner.empty());
-    CHECK_FALSE(shell->shell->slotSet.edge.empty());
-    CHECK_FALSE(shell->shell->slotSet.frame.empty());
-    CHECK_FALSE(shell->shell->slotSet.glass.empty());
-    CHECK(shell->shell->slotSet.outer != shell->shell->slotSet.inner);
-    REQUIRE(floor->prisms.size() == 1);
-    CHECK(floor->prisms[0].top - floor->prisms[0].bottom == Approx(kShellFloorThickness));
-    CHECK_FALSE(floor->collision.empty());
-    for (const BuildProblem& p : plan.problems) CHECK(p.code.rfind("shell_", 0) != 0);
-
-    const Json job = makeBuildJob(project, plan, BuildSettings{}, tmp.path(), "build-1a2b3c4d", tmp.path() / "result.json");
-    const Json& parts = job["params"]["floors"][0]["parts"];
-    bool found = false;
-    for (const Json& part : parts) {
-        if (part["plynth_kind"] != "shell") continue;
-        found = true;
-        CHECK(part["shell"]["type"] == "dome");
-        CHECK(part["shell"]["openings"].size() == 2);
-        CHECK(part["shell"]["slots"].contains("glass"));
-        CHECK(part["prisms"].empty());
-    }
-    CHECK(found);
-    const std::string problem = schemaProblem("blender-job.schema.json", nlohmann::json::parse(job.dump()));
-    INFO(problem);
-    CHECK(problem.empty());
-}
 
 TEST_CASE("a shell with a door only has no glass slot", "[shells][parts]")
 {
@@ -377,4 +339,19 @@ TEST_CASE("a problem about a shell or one of its openings is placed at the shell
         CHECK(at->x == Approx(10.0));
         CHECK(at->y == Approx(10.0));
     }
+}
+
+TEST_CASE("a shell and its floor reach the native build with their object names", "[shells][parts][native]")
+{
+    const Project project = shellProject(shellOf("dome", 3.0, 3.0,
+                                                 {openingOf("so1", OpeningType::Door, 90.0, 1.0, 2.1), openingOf("so2", OpeningType::Window, 200.0, 0.8, 1.0, 1.0)}));
+    const auto built = plynth::test::buildNatively(project, "shell-native");
+    const NativeInstance* shell = built->named("f1_sh1_Shell");
+    const NativeInstance* floor = built->named("f1_sh1_ShellFloor");
+    REQUIRE(shell != nullptr);
+    REQUIRE(floor != nullptr);
+    CHECK(shell->kind == "shell");
+    CHECK(floor->kind == "shell_floor");
+    CHECK_FALSE(built->scene.meshes[shell->mesh].indices.empty());
+    for (const BuildProblem& p : built->report.problems) CHECK(p.code.rfind("shell_", 0) != 0);
 }

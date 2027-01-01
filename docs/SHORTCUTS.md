@@ -116,10 +116,10 @@ E and F work when the canvas or the wall view has focus. F does something only w
 
 | Shortcut | Action |
 |---|---|
-| Ctrl+B | Build the building in Blender |
-| Ctrl+Alt+B | Check build: list the problems a build would have, without running Blender (Build > Check build) |
-| Ctrl+E | Export the last build as a plain FBX: the FBX, the textures and the report (Build > Export) |
-| Ctrl+Shift+E | Check the export: run the quality checks and write no FBX (Build > Check export) |
+| Ctrl+B | Build the building |
+| Ctrl+Alt+B | Check build: list the problems a build would have, without building (Build > Check build) |
+| Ctrl+E | Export the last build as a plain GLB and its report (Build > Export) |
+| Ctrl+Shift+E | Check the export: run the quality checks and write no file (Build > Check export) |
 | 1 | Show the plan (View > Plan) |
 | 2 | Show the 3D view (View > 3D view) |
 | 3 | Show the Export page (View > Export page) |
@@ -156,7 +156,7 @@ The shortcuts with Ctrl, Alt or a function key work in the app's windows as well
 |---|---|
 | Ctrl+I | Import model files into the library |
 
-Rescan library, Import materials, Add the sample materials, Add the sample shapes, Rescan materials, Room types and categories, Open library folder, the generator entries (Check add-ons, Open the generators folder, Reload generators and Add the sample generators) and Help, Setup check have no shortcut. They are in the Catalog menu and the Help menu.
+Rescan library, Import materials, Add the sample materials, Add the sample shapes, Rescan materials, Room types and categories, Open library folder, the generator entries (Open the generators folder, Reload generators and Add the sample generators) and Help, Setup check have no shortcut. They are in the Catalog menu and the Help menu.
 
 While you type in the search box or edit a name or the tags of an asset, letters go into the box and do not switch tools. Press Enter to save a name or the tags.
 

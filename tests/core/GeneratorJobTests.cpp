@@ -43,7 +43,7 @@ struct JobScratch {
         set("XDG_DATA_HOME", root / "xdg");
         set("PLYNTH_CONFIG_DIR", root / "settings");
         set("PLYNTH_BLENDER", root / "no-blender.exe");
-        for (const char* name : {"column.py", "archimesh_column.py"}) {
+        for (const char* name : {"column.py", "plain_column.py"}) {
             fs::copy_file(fs::path(PLYNTH_TEST_DATA_DIR) / "generators" / name, folder / name);
         }
     }
@@ -54,13 +54,13 @@ struct JobScratch {
         envs.push_back(std::make_unique<ScopedEnv>(name, pathToUtf8(value)));
     }
 
-    // Writes a generator with the given parameters that needs no add-on.
+    // Writes a generator with the given parameters.
     void add(const std::string& id, const std::string& params) const
     {
         std::ofstream(folder / (id + ".py"), std::ios::binary)
             << "\"\"\"plynth-generator\n"
             << R"({"format": "plynth-generator", "version": 1, "name": "Test part", "description": "A part for tests.", )"
-            << R"("addons": [], "size": {"width": 0.4, "depth": 0.4, "height": 1.0}, "params": [)" << params << "]}\n"
+            << R"("size": {"width": 0.4, "depth": 0.4, "height": 1.0}, "params": [)" << params << "]}\n"
             << "\"\"\"\n\ndef generate(gen):\n    return []\n";
     }
 
@@ -148,19 +148,11 @@ BuildAssetSource emptyAssets()
 }
 
 // The build plan with a library of generators and the sample materials.
-BuildPlan planWith(const Project& project, const GeneratorLibrary& library,
-                   const std::optional<AddonCache>& cache = std::nullopt)
+BuildPlan planWith(const Project& project, const GeneratorLibrary& library)
 {
-    return makeBuildPlan(project, emptyAssets(), sampleMaterialSource(), &library, cache);
+    return makeBuildPlan(project, emptyAssets(), sampleMaterialSource(), &library);
 }
 
-// The job of a build plan, in a form the schema check reads.
-nlohmann::json jobOf(const Project& project, const BuildPlan& plan)
-{
-    const Json job = makeBuildJob(project, plan, BuildSettings{}, "C:/plynth-test/Project", "build-1a2b3c4d",
-                                  "C:/plynth-test/Project/build/result.json");
-    return nlohmann::json::parse(job.dump());
-}
 
 // How many problems have this code.
 std::size_t countCode(const std::vector<BuildProblem>& problems, const std::string& code)
@@ -234,47 +226,6 @@ std::string withPlaceholder(std::string text, const std::string& folder, const s
     return text;
 }
 
-// The job the Blender tests build: two floors with three columns and a railing, with folders as placeholders.
-std::string generatorFixtureText()
-{
-    GeneratorLibrary library = loadGeneratorFolder(fs::path(PLYNTH_SAMPLES_DIR) / "generators");
-    std::erase_if(library.generators,
-                  [](const GeneratorInfo& info) { return info.id != "column" && info.id != "railing"; });
-    for (GeneratorInfo& info : library.generators) info.file = fs::path("C:/plynth-fixture/generators") / (info.id + ".py");
-
-    const Item round = placedItem(library, "g1", "column");
-    Item square = placedItem(library, "g2", "column",
-                             {{"material", std::string("oak_planks")}, {"shape", std::string("square")}}, 3.0, 2.5);
-    square.rotation = 30.0;
-    Item railing = placedItem(library, "g3", "railing", {}, 2.0, 0.125);
-    railing.wall = Id("w1");
-
-    Project project = roomProject({round, square, railing});
-    project.settings.name = "Fixture";
-    project.plan.floors[0].rooms[0].type = "living";
-    project.plan.floors.push_back(upperFloor({placedItem(library, "g4", "column", {}, 3.0, 3.0)}));
-
-    const BuildMaterialSource materials = [](std::string_view id) -> std::optional<BuildMaterialState> {
-        const std::string name(id);
-        if (name != "white_paint" && name != "oak_planks" && name != "brushed_steel") return std::nullopt;
-        BuildMaterialState state;
-        const std::string maps = "C:/plynth-fixture/library/" + name + "/";
-        state.material.id = name;
-        state.material.tileSize = {2.0, 1.0};
-        state.material.baseColor = maps + "base_color.png";
-        state.material.normal = maps + "normal.png";
-        state.material.roughness = maps + "roughness.png";
-        state.material.metallic = maps + "metallic.png";
-        return state;
-    };
-    const BuildPlan plan = makeBuildPlan(project, emptyAssets(), materials, &library, std::nullopt);
-    REQUIRE(plan.problems.empty());
-    REQUIRE(builtCount(plan) == 4);
-    const Json job =
-        makeBuildJob(project, plan, BuildSettings{}, "@PROJECT@", "build-fixture", "@PROJECT@/build/result.json");
-    std::string text = withPlaceholder(job.dump(2) + "\n", "C:/plynth-fixture/generators", "@GENERATORS@");
-    return withPlaceholder(std::move(text), "C:/plynth-fixture/library", "@LIBRARY@");
-}
 
 // Where the generator job for the Blender tests is kept.
 fs::path generatorFixtureFile()
@@ -296,7 +247,7 @@ TEST_CASE("a generator item is never looked up or built as an asset", "[core][bu
         asked.emplace_back(id);
         return BuildAssetState{"D:/Library/assets/items/any/asset.blend", false, ""};
     };
-    const BuildPlan plan = makeBuildPlan(project, anyAsset, sampleMaterialSource(), &library, std::nullopt);
+    const BuildPlan plan = makeBuildPlan(project, anyAsset, sampleMaterialSource(), &library);
 
     REQUIRE(asked == std::vector<std::string>{"sofa"});
     REQUIRE(countCode(plan.problems, "missing_asset") == 0);
@@ -341,7 +292,6 @@ TEST_CASE("generator problems stand where their items stand", "[core][build][gen
                                     buildItem("a1", "gone", 9.0, 9.0, {0.5, 0.5, 0.5}),
                                     changed,
                                     buildItem("a2", "gone", 9.0, 9.0, {0.5, 0.5, 0.5}),
-                                    placedItem(library, "g3", "archimesh_column", {}, 9.0, 9.0),
                                     renamedItem(column, "g4", "broken")};
     Floor upstairs = upperFloor({renamedItem(column, "g5", "nothing")});
     Stair stair;
@@ -351,13 +301,13 @@ TEST_CASE("generator problems stand where their items stand", "[core][build][gen
     upstairs.stairs = {stair};
     project.plan.floors.push_back(upstairs);
 
-    const BuildPlan plan = planWith(project, library, AddonCache{});
+    const BuildPlan plan = planWith(project, library);
 
     std::vector<std::string> order;
     for (const BuildProblem& problem : plan.problems) {
         if (order.empty() || order.back() != problem.object) order.push_back(problem.object);
     }
-    const std::vector<std::string> wanted{"o2", "r2", "g1", "a1", "g2", "a2", "g3", "g4", "g5", "s1"};
+    const std::vector<std::string> wanted{"o2", "r2", "g1", "a1", "g2", "a2", "g4", "g5", "s1"};
     REQUIRE(order == wanted);
 
     const auto of = [&](const std::string& id) {
@@ -376,9 +326,6 @@ TEST_CASE("generator problems stand where their items stand", "[core][build][gen
     REQUIRE(of("g2").size() >= 2);
     REQUIRE(of("g2")[0].code == "generator_changed");
     REQUIRE(of("g2")[0].severity == BuildSeverity::Warning);
-    REQUIRE(of("g3").size() == 1);
-    REQUIRE(of("g3")[0].code == "generator_unavailable");
-    REQUIRE(of("g3")[0].severity == BuildSeverity::Warning);
     REQUIRE(of("g4").size() == 1);
     REQUIRE(of("g4")[0].code == "generator_broken");
     REQUIRE(of("g4")[0].severity == BuildSeverity::Error);
@@ -387,7 +334,7 @@ TEST_CASE("generator problems stand where their items stand", "[core][build][gen
 
     REQUIRE(builtCount(plan) == 1);
     REQUIRE(plan.generators.generators.size() == 1);
-    REQUIRE(plan.generators.problems.size() == 5);
+    REQUIRE(plan.generators.problems.size() == 4);
     for (const BuildProblem& problem : plan.generators.problems) {
         REQUIRE(std::count(plan.problems.begin(), plan.problems.end(), problem) == 1);
     }
@@ -398,9 +345,9 @@ TEST_CASE("without generators the library counts as empty and no item is dropped
     JobScratch scratch("genjob-null");
     const GeneratorLibrary library = scratch.load();
     const Project project =
-        roomProject({placedItem(library, "g1", "column"), placedItem(library, "g2", "archimesh_column")});
+        roomProject({placedItem(library, "g1", "column"), placedItem(library, "g2", "plain_column")});
 
-    const BuildPlan none = makeBuildPlan(project, emptyAssets(), sampleMaterialSource(), nullptr, std::nullopt);
+    const BuildPlan none = makeBuildPlan(project, emptyAssets(), sampleMaterialSource(), nullptr);
     REQUIRE(countCode(none.problems, "missing_generator") == 2);
     REQUIRE(none.problems.size() == 2);
     REQUIRE(builtCount(none) == 0);
@@ -410,100 +357,13 @@ TEST_CASE("without generators the library counts as empty and no item is dropped
         REQUIRE(problem.step == kCheckStep);
     }
 
-    // The form without generators is the same as a null library and no cache.
+    // The form without generators is the same as a null library.
     REQUIRE(makeBuildPlan(project, emptyAssets(), sampleMaterialSource()) == none);
     REQUIRE(planWith(project, GeneratorLibrary{}) == none);
 }
 
-TEST_CASE("without an assets source there is no library and no items of either kind", "[core][build][generatorjob]")
-{
-    JobScratch scratch("genjob-nolibrary");
-    const GeneratorLibrary library = scratch.load();
-    for (const bool withAsset : {false, true}) {
-        INFO("with an asset item: " << withAsset);
-        std::vector<Item> items{placedItem(library, "g1", "column")};
-        if (withAsset) items.push_back(buildItem("i1", "sofa", 2.0, 2.5, {1.8, 0.9, 0.8}));
-        const Project project = roomProject(items);
-        const BuildPlan plan = makeBuildPlan(project, {}, {}, &library, std::nullopt);
 
-        REQUIRE(plan.problems.size() == 1);
-        REQUIRE(plan.problems[0].code == "no_library");
-        REQUIRE(plan.problems[0].severity == BuildSeverity::Error);
-        REQUIRE(plan.floors[0].items.empty());
-        REQUIRE(builtCount(plan) == 0);
-        REQUIRE(plan.generators.generators.empty());
-        REQUIRE_FALSE(hasSlot(plan, "Column_Material"));
-        const nlohmann::json job = jobOf(project, plan);
-        REQUIRE(job.at("params").contains("generators"));
-        REQUIRE(job.at("params").at("generators").empty());
-    }
-}
 
-TEST_CASE("the build job always writes both generator lists", "[core][build][generatorjob]")
-{
-    JobScratch scratch("genjob-lists");
-    const GeneratorLibrary library = scratch.load();
-    Project project = roomProject({});
-    project.plan.floors.push_back(upperFloor({}));
-
-    for (const BuildPlan& plan : {makeBuildPlan(project, {}), planWith(project, library)}) {
-        const nlohmann::json job = jobOf(project, plan);
-        REQUIRE(job.at("params").contains("generators"));
-        REQUIRE(job.at("params").at("generators") == nlohmann::json::array());
-        for (const auto& floor : job.at("params").at("floors")) {
-            REQUIRE(floor.contains("generator_items"));
-            REQUIRE(floor.at("generator_items") == nlohmann::json::array());
-        }
-        REQUIRE(schemaProblem("blender-job.schema.json", job).empty());
-    }
-}
-
-TEST_CASE("the job carries the values, place and slots of a generator item", "[core][build][generatorjob]")
-{
-    JobScratch scratch("genjob-values");
-    scratch.add("plain", numberParam());
-    const GeneratorLibrary library = scratch.load();
-    Item turned = placedItem(library, "g1", "column", {{"material", std::string("oak_planks")}});
-    turned.rotation = 90.0;
-    turned.wall = Id("w1");
-    const Project project = roomProject({turned, placedItem(library, "g2", "plain", {}, 3.0, 3.0)});
-    const nlohmann::json job = jobOf(project, planWith(project, library));
-
-    REQUIRE(schemaProblem("blender-job.schema.json", job).empty());
-    const auto& params = job.at("params");
-    REQUIRE(params.contains("generators"));
-    REQUIRE(params.at("generators").size() == 2);
-    REQUIRE(params.at("generators").at(0).at("id") == "column");
-    REQUIRE(params.at("generators").at(0).at("file") == pathToUtf8(library.find("column")->file));
-    REQUIRE(params.at("generators").at(0).at("addons").empty());
-    const auto& items = params.at("floors").at(0).at("generator_items");
-    REQUIRE(items.size() == 2);
-    REQUIRE(items.at(0).at("id") == "g1");
-    REQUIRE(items.at(0).at("generator") == "column");
-    REQUIRE(items.at(0).at("params").at("material") == "oak_planks");
-    REQUIRE(items.at(0).at("params").at("shape") == "round");
-    REQUIRE(items.at(0).at("slots").at("material") == "Column_Material");
-    REQUIRE(items.at(0).at("room") == "r1");
-    REQUIRE(items.at(0).at("wall") == "w1");
-    const ItemPlacement placed = itemPlacement(turned, 0.0);
-    REQUIRE(items.at(0).at("location").at(0).get<double>() == placed.location.x);
-    REQUIRE(items.at(0).at("location").at(1).get<double>() == placed.location.y);
-    REQUIRE(items.at(0).at("rotation_z").get<double>() == placed.rotationZ);
-    REQUIRE(items.at(1).at("slots") == nlohmann::json::object());
-
-    bool listed = false;
-    for (const auto& material : params.at("materials")) listed = listed || material.at("id") == "oak_planks";
-    REQUIRE(listed);
-    bool inTable = false;
-    for (const auto& slot : params.at("slots")) {
-        inTable = inTable || (slot.at("name") == "Column_Material" && slot.at("material") == "oak_planks" &&
-                              slot.at("surface") == "Generated");
-    }
-    REQUIRE(inTable);
-    for (const auto& shape : params.at("floors").at(0).at("collision")) {
-        REQUIRE(shape.at("target").at("kind") != "generator");
-    }
-}
 
 TEST_CASE("generatorJobItems writes the slots and an empty object without them", "[core][build][generatorjob]")
 {
@@ -532,46 +392,6 @@ TEST_CASE("generatorJobItems writes the slots and an empty object without them",
     REQUIRE(list[1].at("slots").empty());
 }
 
-TEST_CASE("missing and broken generator materials name the item and get the neutral look", "[core][build][generatorjob]")
-{
-    JobScratch scratch("genjob-materials");
-    scratch.add("trim", materialParam("body") + "," + materialParam("edge"));
-    const GeneratorLibrary library = scratch.load();
-    Project project = roomProject({});
-    project.plan.floors.push_back(
-        upperFloor({placedItem(library, "g1", "column", {{"material", std::string("red_brick")}}),
-                    placedItem(library, "g2", "trim",
-                               {{"body", std::string("plaster")}, {"edge", std::string("plaster")}}, 3.0, 3.0)}));
-    const BuildPlan plan = planWith(project, library);
-
-    REQUIRE(plan.problems.size() == 2);
-    // The material problems are sorted by material id, then object.
-    const BuildProblem& broken = plan.problems[0];
-    REQUIRE(broken.code == "material_broken");
-    REQUIRE(broken.object == "g2");
-    REQUIRE(broken.floor == "f2");
-    REQUIRE(broken.step == kCheckStep);
-    REQUIRE(broken.severity == BuildSeverity::Warning);
-    REQUIRE(broken.message.find("Item g2") != std::string::npos);
-    const BuildProblem& missing = plan.problems[1];
-    REQUIRE(missing.code == "missing_material");
-    REQUIRE(missing.object == "g1");
-    REQUIRE(missing.floor == "f2");
-    REQUIRE(missing.severity == BuildSeverity::Warning);
-    REQUIRE(missing.message.find("Item g1 uses the material red_brick") != std::string::npos);
-
-    REQUIRE(plan.materials.empty());
-    REQUIRE(onlySlot(plan, "g1") == "Column_Material");
-    REQUIRE(builtItem(plan, "g1").materialSlots.at(0).material.empty());
-    requireSlot(plan, "Column_Material", "");
-    const nlohmann::json job = jobOf(project, plan);
-    const auto& items = job.at("params").at("floors").at(1).at("generator_items");
-    REQUIRE(items.size() == 2);
-    REQUIRE(items.at(0).at("params").at("material").is_null());
-    REQUIRE(items.at(1).at("params").at("body").is_null());
-    REQUIRE(items.at(1).at("params").at("edge").is_null());
-    REQUIRE(schemaProblem("blender-job.schema.json", job).empty());
-}
 
 TEST_CASE("a bad material on a wall and a generator is reported for both", "[core][build][generatorjob]")
 {
@@ -587,18 +407,6 @@ TEST_CASE("a bad material on a wall and a generator is reported for both", "[cor
     REQUIRE(plan.problems[1].object == "w1");
 }
 
-TEST_CASE("without a materials source the material of a generator is the neutral look", "[core][build][generatorjob]")
-{
-    JobScratch scratch("genjob-nomaterials");
-    const GeneratorLibrary library = scratch.load();
-    const Project project = roomProject({placedItem(library, "g1", "column")});
-    const BuildPlan plan = makeBuildPlan(project, emptyAssets(), {}, &library, std::nullopt);
-
-    requireSlot(plan, "Column_Material", "");
-    REQUIRE(plan.materials.empty());
-    const nlohmann::json job = jobOf(project, plan);
-    REQUIRE(job.at("params").at("floors").at(0).at("generator_items").at(0).at("params").at("material").is_null());
-}
 
 TEST_CASE("items of one generator share a slot across floors while the material is the same", "[core][build][generatorjob][slots]")
 {
@@ -619,44 +427,19 @@ TEST_CASE("a generator that is left out names no slot and no material", "[core][
 {
     JobScratch scratch("genjob-left-out");
     const GeneratorLibrary library = scratch.load();
-    const Item off = placedItem(library, "g2", "archimesh_column", {{"material", std::string("red_brick")}}, 3.0);
+    const Item off = renamedItem(placedItem(library, "g2", "column", {{"material", std::string("red_brick")}}, 3.0), "g2", "nothing");
     const Item oak = placedItem(library, "g3", "column", {{"material", std::string("oak_planks")}});
     const Project project = roomProject({placedItem(library, "g1", "column"), off, renamedItem(oak, "g3", "nothing")});
-    const BuildPlan plan = planWith(project, library, AddonCache{});
+    const BuildPlan plan = planWith(project, library);
 
     REQUIRE(builtCount(plan) == 1);
     REQUIRE(onlySlot(plan, "g1") == "Column_Material");
-    REQUIRE_FALSE(hasSlot(plan, "ArchimeshColumn_Material"));
+    REQUIRE_FALSE(hasSlot(plan, "Nothing_Material"));
     REQUIRE_FALSE(hasSlot(plan, "Generated"));
     REQUIRE(countCode(plan.problems, "missing_material") == 0);
     REQUIRE(plan.materials.size() == 1);
 }
 
-TEST_CASE("a generator slot that would show several materials gets the material added", "[core][build][generatorjob][slots]")
-{
-    JobScratch scratch("genjob-clash");
-    const GeneratorLibrary library = scratch.load();
-    Project project = roomProject({placedItem(library, "g1", "column"),
-                                   placedItem(library, "g2", "column", {{"material", std::string("oak_planks")}}, 2.0),
-                                   placedItem(library, "g3", "column", {{"material", std::string()}}, 3.0)});
-    project.plan.floors.push_back(upperFloor({placedItem(library, "g4", "column", {{"material", std::string("plaster")}})}));
-    const BuildPlan plan = planWith(project, library);
-
-    REQUIRE(onlySlot(plan, "g1") == "Column_Material_WhitePaint");
-    REQUIRE(onlySlot(plan, "g2") == "Column_Material_OakPlanks");
-    REQUIRE(onlySlot(plan, "g3") == "Column_Material_Neutral");
-    // A broken material counts as the neutral look when the names are compared.
-    REQUIRE(onlySlot(plan, "g4") == "Column_Material_Neutral");
-    requireSlot(plan, "Column_Material_WhitePaint", "white_paint");
-    requireSlot(plan, "Column_Material_OakPlanks", "oak_planks");
-    requireSlot(plan, "Column_Material_Neutral", "");
-    REQUIRE_FALSE(hasSlot(plan, "Column_Material"));
-
-    const nlohmann::json job = jobOf(project, plan);
-    const auto& items = job.at("params").at("floors").at(0).at("generator_items");
-    REQUIRE(items.at(1).at("params").at("material") == "oak_planks");
-    REQUIRE(items.at(1).at("slots").at("material") == "Column_Material_OakPlanks");
-}
 
 TEST_CASE("the slot of a generator never takes the name of a surface", "[core][build][generatorjob][slots]")
 {
@@ -710,25 +493,6 @@ TEST_CASE("the slot of a generator never takes the name of a surface", "[core][b
     }
 }
 
-TEST_CASE("long ids are cut to 24 characters in a slot name", "[core][build][generatorjob][slots]")
-{
-    JobScratch scratch("genjob-long");
-    const std::string generator(64, 'g');
-    const std::string param(64, 'p');
-    const std::string worded = "extra_long_column_of_many_marble_drums_and_rings";
-    scratch.add(generator, materialParam(param));
-    scratch.add(worded, materialParam("finish"));
-    const GeneratorLibrary library = scratch.load();
-    const Project project = roomProject({placedItem(library, "g1", generator), placedItem(library, "g2", worded, {}, 3.0)});
-    const BuildPlan plan = planWith(project, library);
-
-    const std::string slot = onlySlot(plan, "g1");
-    REQUIRE(slot == "G" + std::string(23, 'g') + "_P" + std::string(23, 'p'));
-    REQUIRE(slot.size() <= 63);
-    // The id is put in PascalCase first and cut after that.
-    REQUIRE(onlySlot(plan, "g2") == "ExtraLongColumnOfManyMar_Finish");
-    REQUIRE(schemaProblem("blender-job.schema.json", jobOf(project, plan)).empty());
-}
 
 TEST_CASE("a generator without a material parameter uses Generated", "[core][build][generatorjob][slots]")
 {
@@ -759,31 +523,6 @@ TEST_CASE("material slots follow the order of the declaration", "[core][build][g
     REQUIRE(builtItem(plan, "g1").materialSlots == wanted);
 }
 
-TEST_CASE("a generator item on floor 2 stands on the level of that floor", "[core][build][generatorjob]")
-{
-    JobScratch scratch("genjob-floor2");
-    const GeneratorLibrary library = scratch.load();
-    Item raised = placedItem(library, "g2", "column");
-    raised.z = 0.1;
-    std::erase_if(raised.generator->params, [](const GeneratorParamValue& value) { return value.id == "height"; });
-    Project project = roomProject({});
-    Floor upstairs = upperFloor({raised});
-    upstairs.ceilingHeight = 2.5;
-    project.plan.floors.push_back(upstairs);
-    const BuildPlan plan = planWith(project, library);
-
-    REQUIRE(plan.generators.floors.size() == 2);
-    REQUIRE(plan.generators.floors[1].floor == "f2");
-    const GeneratorItemBuild built = builtItem(plan, "g2");
-    REQUIRE(built.location.z == Approx(3.3));
-    REQUIRE(built.room == std::optional<Id>("r21"));
-    // A height the plan leaves out is the ceiling of the floor the item is on.
-    REQUIRE(built.size.height == Approx(2.5));
-    const nlohmann::json job = jobOf(project, plan);
-    REQUIRE(job.at("params").at("floors").at(0).at("generator_items").empty());
-    REQUIRE(job.at("params").at("floors").at(1).at("generator_items").at(0).at("location").at(2).get<double>() ==
-            Approx(3.3));
-}
 
 TEST_CASE("materialsUsed lists the materials of generators and never a choice", "[core][materials][generatorjob]")
 {
@@ -859,66 +598,9 @@ TEST_CASE("a stair without a type reads as straight and fits the plan schemas", 
     }
 }
 
-TEST_CASE("the build job is refused without each generator field", "[core][schema][generatorjob]")
-{
-    JobScratch scratch("genjob-schema");
-    const GeneratorLibrary library = scratch.load();
-    const Project project = roomProject({placedItem(library, "g1", "column")});
-    const nlohmann::json job = jobOf(project, planWith(project, library));
-    REQUIRE(schemaProblem("blender-job.schema.json", job).empty());
-    REQUIRE(job.at("params").contains("generators"));
-    REQUIRE(job.at("params").at("floors").at(0).at("generator_items").size() == 1);
 
-    nlohmann::json noList = job;
-    noList["params"].erase("generators");
-    CHECK_FALSE(schemaProblem("blender-job.schema.json", noList).empty());
-    nlohmann::json noItems = job;
-    noItems["params"]["floors"][0].erase("generator_items");
-    CHECK_FALSE(schemaProblem("blender-job.schema.json", noItems).empty());
-    nlohmann::json noSlots = job;
-    noSlots["params"]["floors"][0]["generator_items"][0].erase("slots");
-    CHECK_FALSE(schemaProblem("blender-job.schema.json", noSlots).empty());
-}
 
-TEST_CASE("readBuildResult reads the generators count and 0 without one", "[core][build][generatorjob]")
-{
-    JobScratch scratch("genjob-count");
-    Json result = Json::parse(readTextFile(fs::path(PLYNTH_TEST_DATA_DIR) / "buildjob" / "result-valid.json"));
-    const BuildWorkerOutput old = readBuildResult(result, "build-00000001");
-    requireOk(old.header.status);
-    REQUIRE(old.counts.generators == 0);
 
-    result["output"]["counts"]["generators"] = 2;
-    REQUIRE(schemaProblem("blender-result.schema.json", nlohmann::json::parse(result.dump())).empty());
-    const BuildWorkerOutput counted = readBuildResult(result, "build-00000001");
-    requireOk(counted.header.status);
-    REQUIRE(counted.counts.generators == 2);
-
-    for (const Json& bad : {Json(-1), Json(1.5), Json("2"), Json(nullptr), Json(true)}) {
-        INFO(bad.dump());
-        result["output"]["counts"]["generators"] = bad;
-        const BuildWorkerOutput out = readBuildResult(result, "build-00000001");
-        CHECK(out.header.status.code == ErrorCode::BadFile);
-        CHECK(out.header.status.where == "/output/counts/generators");
-    }
-}
-
-TEST_CASE("the generator job for the Blender tests matches the saved copy", "[core][build][fixture][generatorjob]")
-{
-    JobScratch scratch("genjob-fixture");
-    const std::string text = generatorFixtureText();
-    REQUIRE(schemaProblemForText("blender-job.schema.json", text).empty());
-    INFO("Regenerate with: plynth_core_tests \"[.write-fixture]\"");
-    REQUIRE(readTextFile(generatorFixtureFile()) == text);
-}
-
-TEST_CASE("write the generator job for the Blender tests", "[.write-fixture]")
-{
-    JobScratch scratch("genjob-fixture-write");
-    const std::string text = generatorFixtureText();
-    std::ofstream(generatorFixtureFile(), std::ios::binary | std::ios::trunc) << text;
-    REQUIRE(fs::exists(generatorFixtureFile()));
-}
 
 namespace {
 
@@ -961,37 +643,6 @@ std::string roomWallSlot(const BuildPlan& plan)
 
 }
 
-TEST_CASE("a generator slot moves for a room and the room keeps its name", "[core][build][generatorjob][slots]")
-{
-    struct Meeting {
-        const char* room;
-        const char* generatorMaterial;
-        const char* roomSlot;
-    };
-    for (const Meeting& meeting : {Meeting{"living_generator", "oak_planks", "LivingGenerator_Wall"},
-                                   Meeting{"living_generator", "tile", "LivingGenerator_Wall"},
-                                   Meeting{"living_generator", "", "LivingGenerator_Wall"},
-                                   Meeting{"livinggenerator", "tile", "Livinggenerator_Wall"}}) {
-        DYNAMIC_SECTION(meeting.room << " [" << meeting.generatorMaterial << "]")
-        {
-            JobScratch scratch("genjob-meet-room");
-            scratch.add("living", materialParam("wall"));
-            const GeneratorLibrary library = scratch.load();
-            Project project = roomProject({placedItem(library, "g1", "living", {{"wall", std::string(meeting.generatorMaterial)}})});
-            project.plan.floors[0].rooms[0].type = meeting.room;
-            project.plan.floors[0].rooms[0].wallMaterial = std::string("tile");
-            const BuildPlan plan = planWith(project, library);
-
-            REQUIRE(onlySlot(plan, "g1") == "LivingGenerator2_Wall");
-            requireSlot(plan, "LivingGenerator2_Wall", meeting.generatorMaterial);
-            REQUIRE(roomWallSlot(plan) == meeting.roomSlot);
-            requireSlot(plan, meeting.roomSlot, "tile", "Wall_Inside");
-            requireSurfacesKept(project, plan);
-            requireUniqueNames(plan);
-            REQUIRE(schemaProblem("blender-job.schema.json", jobOf(project, plan)).empty());
-        }
-    }
-}
 
 TEST_CASE("a generator slot skips a numbered name that is taken", "[core][build][generatorjob][slots]")
 {
@@ -1028,32 +679,6 @@ TEST_CASE("generators that would share a name are numbered in id order", "[core]
     requireUniqueNames(plan);
 }
 
-TEST_CASE("two and three ids alike in 24 characters get names of their own", "[core][build][generatorjob][slots]")
-{
-    const std::string head(24, 'g');
-    const std::string label = "G" + std::string(23, 'g');
-    for (const int count : {2, 3}) {
-        DYNAMIC_SECTION(count << " generators")
-        {
-            JobScratch scratch("genjob-meet-cut");
-            const std::vector<std::string> endings{"_first", "_second", "_third"};
-            for (int i = 0; i < count; ++i) scratch.add(head + endings[i], materialParam("material"));
-            const GeneratorLibrary library = scratch.load();
-            std::vector<Item> items;
-            for (int i = count - 1; i >= 0; --i) {
-                items.push_back(placedItem(library, "g" + std::to_string(i + 1), head + endings[i], {}, 1.0 + i));
-            }
-            const Project project = roomProject(items);
-            const BuildPlan plan = planWith(project, library);
-
-            REQUIRE(onlySlot(plan, "g1") == label + "_Material");
-            REQUIRE(onlySlot(plan, "g2") == label + "2_Material");
-            if (count == 3) REQUIRE(onlySlot(plan, "g3") == label + "3_Material");
-            requireUniqueNames(plan);
-            REQUIRE(schemaProblem("blender-job.schema.json", jobOf(project, plan)).empty());
-        }
-    }
-}
 
 TEST_CASE("two parameters alike in 24 characters get slots of their own", "[core][build][generatorjob][slots]")
 {

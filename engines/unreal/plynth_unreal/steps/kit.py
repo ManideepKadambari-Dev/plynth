@@ -1,6 +1,4 @@
-import os
-
-from .. import assembly, components, importing, kit_shared, mesh_settings, ue
+from .. import assembly, components, kit_shared, link_bundle, mesh_settings, ue
 from ..errors import LinkError
 from ..registry import step
 
@@ -13,13 +11,13 @@ from ..registry import step
 # piece another building uses stays whatever this building holds, and "link unreal clean" removes the older pieces
 # once no building uses them. Every piece then gets Nanite, unless the
 # link or the quality target turns it off or a component of this building shows a translucent material on a slot the
-# piece has.
-@step("kit", 40, "import_failed", applies=lambda ctx: ctx.job["kit"] is not None and "file" in ctx.job["kit"])
+# piece has. Each piece is a mesh of the link bundle, which the
+# Plynth Link plugin builds, and only the pieces that are missing are built.
+@step("kit", 40, "import_failed", applies=lambda ctx: ctx.job["kit"] is not None)
 def run(ctx):
     layout = ctx.read_kit_layout()
-    filename = ctx.source(ctx.job["kit"]["file"])
-    if not os.path.isfile(filename):
-        raise LinkError("import_failed", "The kit file %s is missing." % filename)
+    if ctx.job["kit"].get("bundle") is not True:
+        raise LinkError("import_failed", "The kit is not made of link bundle meshes. Plynth no longer sends FBX files.")
     if not layout["pieces"]:
         return
     existing = {}
@@ -36,7 +34,7 @@ def run(ctx):
             raise LinkError("import_failed", kit_shared.conflict_message(piece, path, existing[path]))
     missing = [(piece, path) for piece, path, action in planned if action == kit_shared.ACTION_IMPORT]
     if missing:
-        import_missing(ctx, filename, kit_shared.mesh_names(layout), missing)
+        build_missing(ctx, missing)
     created = set(path for _, path in missing)
     for piece, path, _ in planned:
         asset = ue.load(path)
@@ -55,29 +53,45 @@ def run(ctx):
         mesh_settings.apply_nanite(ctx, asset, path, wanted)
 
 
-# Imports the whole kit file into a staging folder inside the kit folder, moves the pieces that were missing to their
-# own place, and clears the staging folder, so a piece that was already there is never touched.
-def import_missing(ctx, filename, names, missing):
-    staging = kit_shared.staging_folder(ctx.kit_folder)
-    clear_folder(staging)
-    try:
-        importing.import_fbx(filename, staging, None, names)
-        for piece, path in missing:
-            folder = path.rsplit("/", 1)[0]
-            ue.make_folder(folder)
-            if not ue.rename(staging + "/" + piece["mesh"], path):
-                raise LinkError("import_failed", "Unreal Engine could not move the kit piece %s to %s." % (
-                    piece["mesh"], path))
-    finally:
-        clear_folder(staging)
-
-
-# Deletes what is left in a staging folder, and the folder.
-def clear_folder(folder):
-    for path in ue.list_folder(folder):
-        if not ue.delete(path):
-            ue.warn("could not delete %s, which an earlier kit import left" % path)
-    ue.delete_folder_if_empty(folder)
+# Has the plugin build the missing pieces from the link bundle and moves each from where the plugin made it, in this
+# building's folder, to its place in the shared kit folder.
+def build_missing(ctx, missing):
+    path = link_bundle.bundle_path(ctx)
+    if path is None or not link_bundle.plugin_ready():
+        raise LinkError("import_failed", "The kit pieces are meshes of the link bundle, so the Plynth Link plugin must be loaded in the editor to make them.")
+    bundle = link_bundle.read_json(path)
+    if bundle is None or bundle.get("format") != link_bundle.BUNDLE_FORMAT or bundle.get("version") != link_bundle.PROTOCOL_VERSION:
+        raise LinkError("import_failed", "The link bundle %s is not a version %d bundle." % (path, link_bundle.PROTOCOL_VERSION))
+    entries = {}
+    for mesh in bundle.get("meshes", []):
+        if "library" not in mesh:
+            entries[mesh.get("asset")] = mesh
+    for piece, _ in missing:
+        if piece["mesh"] not in entries:
+            raise LinkError("import_failed", "The link bundle has no mesh for the kit piece %s." % piece["mesh"])
+    result = link_bundle.run_plugin(path, [entries[piece["mesh"]]["id"] for piece, _ in missing], False)
+    if result is None or result.get("format") != link_bundle.RESULT_FORMAT:
+        raise LinkError("import_failed", "The Plynth Link plugin wrote no result for the kit pieces.")
+    for item in result.get("meshes", []):
+        if item.get("state") == "failed":
+            raise LinkError("import_failed", "The Plynth Link plugin could not build the kit piece %s: %s" % (
+                item.get("id"), item.get("message", "no reason given")))
+    for step_result in result.get("steps", []):
+        ctx.result.step("link_" + step_result["step"], int(step_result["ms"]))
+    roots = [ctx.content_path, str((bundle.get("settings") or {}).get("content_root", "")).rstrip("/")]
+    for piece, target in missing:
+        entry = entries[piece["mesh"]]
+        folder = str(entry.get("folder", "")).strip("/")
+        built = next((root + "/" + folder + "/" + entry["asset"] for root in roots
+                      if root and ue.load(root + "/" + folder + "/" + entry["asset"]) is not None), None)
+        if built is None:
+            raise LinkError("import_failed", "The kit piece %s was not built from the link bundle." % piece["mesh"])
+        # The move saves the piece, so its tags go on before it. A send that is stopped later would otherwise leave a shared
+        # piece with the plugin's own fingerprint, which every later send refuses.
+        tag_piece(ctx, ue.load(built), piece["hash"])
+        ue.make_folder(target.rsplit("/", 1)[0])
+        if not ue.rename(built, target):
+            raise LinkError("import_failed", "Unreal Engine could not move the kit piece %s to %s." % (piece["mesh"], target))
 
 
 # Records a shared kit piece. A piece this send made gets the fingerprint, the kit tag, the job and the content version;
@@ -85,8 +99,13 @@ def clear_folder(folder):
 def claim(ctx, asset, path, action, full_hash):
     ctx.expected.add(path)
     if action == "created":
-        ue.set_tag(asset, ue.TAG_SOURCE, full_hash)
-        ue.set_tag(asset, kit_shared.TAG_KIT, "1")
-        ue.set_tag(asset, ue.TAG_JOB, ctx.job["job_id"])
-        ue.set_tag(asset, kit_shared.TAG_CONTENT, kit_shared.CONTENT_VERSION)
+        tag_piece(ctx, asset, full_hash)
     ctx.result.asset(path, ue.kind_of(asset), action)
+
+
+# Writes the tags of a shared kit piece: its fingerprint, the kit tag, the job and the content version.
+def tag_piece(ctx, asset, full_hash):
+    ue.set_tag(asset, ue.TAG_SOURCE, full_hash)
+    ue.set_tag(asset, kit_shared.TAG_KIT, "1")
+    ue.set_tag(asset, ue.TAG_JOB, ctx.job["job_id"])
+    ue.set_tag(asset, kit_shared.TAG_CONTENT, kit_shared.CONTENT_VERSION)

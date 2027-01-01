@@ -347,10 +347,26 @@ class LevelSubsystem:
         self.world.actors = []
         return True
 
+    # Opens a level that is there.
+    def load_level(self, path):
+        self.world.level = path
+        return True
+
     # Records a save of the open level.
     def save_current_level(self):
         self.world.levels_saved.append(self.world.level)
         return True
+
+
+class UnrealEditorSubsystem:
+    # The part of the editor that says which level is open.
+    def __init__(self, world):
+        self.world = world
+
+    # Returns the open level.
+    def get_editor_world(self):
+        level = self.world.level
+        return types.SimpleNamespace(get_path_name=lambda: level + "." + level.rsplit("/", 1)[-1])
 
 
 class MeshTools:
@@ -447,7 +463,13 @@ class LoadingUtils:
     # Returns the maps with changes not saved.
     @staticmethod
     def get_dirty_map_packages():
-        return list(CURRENT["world"].dirty_maps)
+        return [types.SimpleNamespace(get_name=lambda name=name: name) for name in CURRENT["world"].dirty_maps]
+
+    # Opens an empty level that is not saved.
+    @staticmethod
+    def new_blank_map(save_existing):
+        CURRENT["world"].level = "/Temp/Untitled_1"
+        CURRENT["world"].actors = []
 
 
 class ScopedEditorTransaction:
@@ -495,7 +517,8 @@ def fill(module):
         setattr(module, name, type(name, (), {}))
     LOOKUP.update({module.EditorAssetSubsystem: AssetSubsystem, module.EditorActorSubsystem: ActorSubsystem,
                    module.StaticMeshEditorSubsystem: MeshTools, module.LevelEditorSubsystem: LevelSubsystem,
-                   module.SubobjectDataSubsystem: SubobjectSubsystem})
+                   module.SubobjectDataSubsystem: SubobjectSubsystem,
+                   module.UnrealEditorSubsystem: UnrealEditorSubsystem})
     module.get_editor_subsystem = get_editor_subsystem
     module.get_engine_subsystem = get_editor_subsystem
     module.log = lambda message: None

@@ -24,10 +24,10 @@ add_executable(plynth_core_tests
     core/TestSetup.cpp
     core/VersionTests.cpp
     core/SettingsTests.cpp
-    core/OpenInBlenderTests.cpp
     core/RecentProjectsTests.cpp
     core/ProcessTests.cpp
     core/BlenderTests.cpp
+    core/BlenderRunTests.cpp
     core/BlenderDownloadTests.cpp
     core/BlenderJobTests.cpp
     core/SetupCheckTests.cpp
@@ -46,8 +46,6 @@ add_executable(plynth_core_tests
     core/ItemAssetsTests.cpp
     core/ItemsTests.cpp
     core/GeneratorsTests.cpp
-    core/AddonsTests.cpp
-    core/AddonFolderTests.cpp
     core/GeneratorBuildTests.cpp
     core/GeneratorJobTests.cpp
     core/GeneratorCommandsTests.cpp
@@ -84,9 +82,6 @@ add_executable(plynth_core_tests
     core/LowWallJoinTests.cpp
     core/BuildJobTests.cpp
     core/BuildTests.cpp
-    core/BuildPartialTests.cpp
-    core/ReuseTests.cpp
-    core/BuildPreviewTests.cpp
     core/BuildPartsTests.cpp
     core/StairAssetBuildTests.cpp
     core/StairAssetTests.cpp
@@ -119,7 +114,6 @@ add_executable(plynth_core_tests
     core/DormerCommandTests.cpp
     core/CollisionTests.cpp
     core/MaterialSlotsTests.cpp
-    core/ExportTests.cpp
     core/RenderTests.cpp
     core/RenderCameraTests.cpp
     core/PlanPictureTests.cpp
@@ -131,7 +125,6 @@ add_executable(plynth_core_tests
     core/UnpackTests.cpp
     core/GapTests.cpp
     core/JobProgressTests.cpp
-    core/ExportJobTests.cpp
     core/PartSlotsTests.cpp
     core/ExportMaterialsTests.cpp
     core/ExportGroupsTests.cpp
@@ -211,8 +204,6 @@ add_executable(plynth_core_tests
     core/BelowGroundTests.cpp
     core/LightStripTests.cpp
     core/LightOutputTests.cpp
-    core/GameplayExportTests.cpp
-    core/LicenseExportTests.cpp
     core/SampleItemsTests.cpp
     core/StairRailingsTests.cpp
     core/BuildResolveTests.cpp
@@ -245,10 +236,11 @@ add_executable(plynth_core_tests
     core/IdTests.cpp
     core/IdGroupTests.cpp
     core/IdTestListener.cpp
-    core/UnrealRemoteTests.cpp
+    core/UnrealConnectionTests.cpp
     core/EngineLinkTests.cpp
     core/EngineSyncTests.cpp
     core/UnrealJobTests.cpp
+    core/UnrealPluginTests.cpp
     core/UnrealLumenTests.cpp
     core/ExportAssemblyTests.cpp
     core/Sha1Tests.cpp
@@ -259,6 +251,7 @@ add_executable(plynth_core_tests
     core/MaterialRescanTests.cpp
     core/SampleItemRequestsTests.cpp
     core/ExportReadyTests.cpp
+    core/ExportBasicsTests.cpp
     core/StyleTests.cpp
     core/FurnishTests.cpp
     core/LightPlanTests.cpp
@@ -296,7 +289,6 @@ add_executable(plynth_core_tests
     core/MapExtrasTests.cpp
     core/Contract050Tests.cpp
     core/ExportFormatTests.cpp
-    core/ExportWeightTests.cpp
     core/ImportSearchFoldersTests.cpp
     core/ImportNormalTests.cpp
     core/SourceNotesTests.cpp
@@ -346,6 +338,18 @@ find_package(httplib CONFIG REQUIRED)
 file(GLOB PLYNTH_UPDATE_TEST_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/core/update/*.cpp)
 target_sources(plynth_core_tests PRIVATE ${PLYNTH_UPDATE_TEST_SOURCES})
 target_link_libraries(plynth_core_tests PRIVATE unofficial-sodium::sodium httplib::httplib ws2_32)
+
+# Tests of the native build engine live in core/native. They may include the engine's libraries directly, so the
+# test program links them too.
+find_package(manifold CONFIG REQUIRED)
+find_package(fastgltf CONFIG REQUIRED)
+find_package(meshoptimizer CONFIG REQUIRED)
+find_package(tinyobjloader CONFIG REQUIRED)
+file(GLOB PLYNTH_NATIVE_TEST_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/core/native/*.cpp)
+target_sources(plynth_core_tests PRIVATE ${PLYNTH_NATIVE_TEST_SOURCES})
+find_package(OpenCV CONFIG REQUIRED COMPONENTS opencv_core opencv_imgproc opencv_imgcodecs)
+target_link_libraries(plynth_core_tests PRIVATE manifold::manifold fastgltf::fastgltf meshoptimizer::meshoptimizer
+    tinyobjloader::tinyobjloader plynth::xatlas plynth::ufbx opencv_core opencv_imgproc opencv_imgcodecs)
 
 # A fake PlynthSetup.exe with a version resource of 0.2.0, and a program that starts it from inside a job.
 add_executable(plynth_fake_installer tools/fake_installer/main.cpp tools/fake_installer/version.rc)

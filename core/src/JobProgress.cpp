@@ -67,7 +67,7 @@ struct JobProgressFile::State {
 int jobPercent(std::string_view stage, const BlenderProgress& blender)
 {
     if (stage == "preparing") return kPreparingPercent;
-    if (stage == "blender") {
+    if (stage == "building") {
         if (blender.count < 1) return kBlenderStartPercent;
         return kBlenderStartPercent + kBlenderSpanPercent * std::clamp(blender.index - 1, 0, blender.count) / blender.count;
     }

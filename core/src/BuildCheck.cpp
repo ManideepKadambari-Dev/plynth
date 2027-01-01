@@ -58,7 +58,7 @@ BuildCheck checkBuild(const Project& project, const std::optional<LibraryPaths>&
     const BuildChoices choices = buildChoicesFrom(opened.assets.get(), opened.materials.get());
     const ResolvedBuild resolved = resolveBuild(project, choices);
     const BuildPlan plan = makeBuildPlan(resolved.project, assets, materials, opened.assets ? &generators : nullptr,
-                                         std::nullopt, &choices);
+                                         &choices);
     check.problems = plan.problems;
     for (const BuildProblem& problem : check.problems) {
         (problem.severity == BuildSeverity::Error ? check.errors : check.warnings) += 1;
