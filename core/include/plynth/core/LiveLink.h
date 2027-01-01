@@ -82,7 +82,7 @@ struct LiveLook {
 
 // What live paint needs to know of a full send.
 struct LivePaintFacts {
-    std::vector<LiveSlot> slots;
+    std::vector<LiveSlot> slotList;
     std::map<std::string, std::string> shown; // the library material of each key of the materials file
     std::map<std::string, LiveLook> looks;    // by library material id
 };

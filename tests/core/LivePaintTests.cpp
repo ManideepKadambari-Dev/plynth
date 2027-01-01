@@ -50,7 +50,7 @@ LiveBase sentBase(const Project& project)
     base.contentPath = "/Game/Plynth/House";
     base.plan = project.plan;
     base.settings = settingsToJson(project.settings).dump();
-    base.paint.slots = liveSlots(project);
+    base.paint.slotList = liveSlots(project);
     base.paint.shown = {{"Living_Wall", "white"}, {"Bedroom_Wall", "white"}};
     base.paint.looks = {{"white", look("white", 1.0)}, {"brick", look("brick", 2.0)}, {"glass", look("glass", 1.0, "translucent")}};
     return base;
@@ -215,7 +215,7 @@ TEST_CASE("The facts of a send name the library materials the materials file lis
     REQUIRE(facts.looks.count("brick") == 1);
     CHECK(facts.looks.at("white").tile == TileSize{1.0, 0.5});
     CHECK(facts.looks.at("white").files.size() == 4);
-    CHECK_FALSE(facts.slots.empty());
+    CHECK_FALSE(facts.slotList.empty());
     CHECK(livePaintFacts(twoRooms(), file, std::nullopt).shown.empty());
 }
 

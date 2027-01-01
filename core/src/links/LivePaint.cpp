@@ -274,7 +274,7 @@ LivePaintFacts livePaintFacts(const Project& project, const fs::path& materialsF
     Status opened;
     const std::unique_ptr<MaterialCatalog> catalog = MaterialCatalog::open(*library, opened);
     if (!catalog) return out;
-    out.slots = liveSlots(project);
+    out.slotList = liveSlots(project);
     const BuildMaterialSource source = buildMaterialSourceFor(*catalog);
     const ExportBudget& budget = project.settings.budget;
     const bool partLimits = budget.smallItemTextureSize || !budget.partTextures.sizes.empty();
@@ -290,7 +290,7 @@ LivePaintFacts livePaintFacts(const Project& project, const fs::path& materialsF
         if (id.empty() || !text("asset").empty() || entry.contains("library")) continue;
         out.shown[key] = id;
         // The pictures of a material only parts show may be smaller than those of a wall.
-        const bool surface = isSurfaceKey(key, out.slots);
+        const bool surface = isSurfaceKey(key, out.slotList);
         if ((partLimits && !surface) || fromSurface.count(id)) continue;
         const std::optional<BuildMaterialState> state = source(id);
         if (!state || state->broken) continue;
@@ -316,7 +316,7 @@ Json livePaintToJson(const LivePaintFacts& facts)
 {
     Json json = Json::object();
     json["slots"] = Json::array();
-    for (const LiveSlot& slot : facts.slots) json["slots"].push_back({{"key", slot.key}, {"sources", slot.sources}, {"mixed", slot.mixed}});
+    for (const LiveSlot& slot : facts.slotList) json["slots"].push_back({{"key", slot.key}, {"sources", slot.sources}, {"mixed", slot.mixed}});
     json["shown"] = facts.shown;
     json["looks"] = Json::object();
     for (const auto& [id, look] : facts.looks) {
@@ -332,7 +332,7 @@ LivePaintFacts livePaintFromJson(const Json& json)
     LivePaintFacts out;
     try {
         for (const Json& slot : json.at("slots")) {
-            out.slots.push_back({slot.at("key").get<std::string>(), slot.at("sources").get<std::vector<std::string>>(), slot.at("mixed").get<bool>()});
+            out.slotList.push_back({slot.at("key").get<std::string>(), slot.at("sources").get<std::vector<std::string>>(), slot.at("mixed").get<bool>()});
         }
         out.shown = json.at("shown").get<std::map<std::string, std::string>>();
         for (const auto& [id, look] : json.at("looks").items()) {
@@ -369,7 +369,7 @@ void livePaint(const LiveBase& base, const Project& project, LiveChange& out)
     const Painted after(project);
     const std::set<std::string> unsure = unsureSlots(base.plan, project.plan);
     bool all = unsure.empty();
-    for (const LiveSlot& slot : base.paint.slots) {
+    for (const LiveSlot& slot : base.paint.slotList) {
         const bool changed = std::any_of(slot.sources.begin(), slot.sources.end(),
                                          [&](const std::string& source) { return before.at(source) != after.at(source); });
         if (!changed) continue;
