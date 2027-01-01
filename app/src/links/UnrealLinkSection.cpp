@@ -30,7 +30,9 @@
 #include <QTimer>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <functional>
+#include <initializer_list>
 #include <optional>
 #include <system_error>
 #include <utility>
@@ -38,6 +40,14 @@
 namespace plynth::app {
 
 namespace {
+
+// Says in a folded section's header how many of its choices are not at their default, so it can stay folded.
+void showChanged(InspectorSection* section, std::initializer_list<bool> changed)
+{
+    const auto count = std::count(changed.begin(), changed.end(), true);
+    if (count > 0)
+        section->setTitle(UnrealLinkSection::tr("%1 (%2 changed)").arg(section->title()).arg(count));
+}
 
 constexpr int kPollMs = 4000;
 // How long quick edits are gathered before they go to Unreal.
@@ -506,7 +516,7 @@ void UnrealLinkSection::addTargetLine()
 }
 
 // Adds the choices of the link, then what to send, the gameplay data and the starter level switches in a folded
-// section that opens by itself when one of them is not at its default.
+// section whose header counts the ones that are not at their default.
 void UnrealLinkSection::addSwitches()
 {
     const Theme& t = Theme::instance();
@@ -530,6 +540,8 @@ void UnrealLinkSection::addSwitches()
                               tr("On: after every good build Plynth syncs the building into the linked Unreal project, "
                                  "sending only what changed. It does nothing until the building has been sent once"),
                               [this](bool on) { setAutoSyncEnabled(on); }));
+    liveBox_ = addBox(this, tr("Live sync"), options_.liveSync, {}, [this](bool on) { setLiveSyncEnabled(on); });
+    column_->addWidget(liveBox_);
     column_->addWidget(addBox(this, tr("Send as modular kit"), options_.kit,
                               tr("On: every unique wall, corner and opening piece is sent once, with collision, and a "
                                  "layout file saying where each goes, as well as the building. Off: the building only. "
@@ -569,8 +581,9 @@ void UnrealLinkSection::addSwitches()
                             "kit pieces one by one. On by default"),
                          [this](bool on) { saveLink([on](plynth::EngineLinkOptions& link) { link.mergeParts = on; }); }));
     more->setAdvanced(true);
-    if (options_.gameplay || options_.starterLevel || options_.send != plynth::EngineSendSet{} || !options_.mergeParts)
-        more->setFolded(false);
+    const plynth::EngineLinkOptions plain;
+    showChanged(more, {options_.send != plain.send, options_.gameplay != plain.gameplay,
+                       options_.starterLevel != plain.starterLevel, options_.mergeParts != plain.mergeParts});
     column_->addWidget(more);
     addGameSettings(addBox);
 }
@@ -742,19 +755,18 @@ void UnrealLinkSection::addGameSettings(
                          [this](bool on) { saveLink([on](plynth::EngineLinkOptions& link) { link.packedLevel = on; }); }));
     game->setAdvanced(true);
     const plynth::EngineLinkOptions plain;
-    if (options_.doorClass != plain.doorClass || options_.windowClass != plain.windowClass ||
-        options_.lightClass != plain.lightClass || options_.buildingType != plain.buildingType ||
-        options_.spatiallyLoaded != plain.spatiallyLoaded || options_.hlodLayer != plain.hlodLayer ||
-        options_.nanite != plain.nanite || options_.lods != plain.lods ||
-        options_.cheapSmallProps != plain.cheapSmallProps || options_.lightDistance != plain.lightDistance ||
-        options_.openingsNear != plain.openingsNear || options_.openingsRadius != plain.openingsRadius ||
-        options_.packedLevel != plain.packedLevel || options_.lightScale != plain.lightScale ||
-        options_.shadowsPerRoom != plain.shadowsPerRoom || options_.allShadows != plain.allShadows)
-        game->setFolded(false);
+    showChanged(game, {options_.doorClass != plain.doorClass, options_.windowClass != plain.windowClass,
+                       options_.lightClass != plain.lightClass, options_.buildingType != plain.buildingType,
+                       options_.spatiallyLoaded != plain.spatiallyLoaded, options_.hlodLayer != plain.hlodLayer,
+                       options_.nanite != plain.nanite, options_.lods != plain.lods,
+                       options_.cheapSmallProps != plain.cheapSmallProps, options_.lightDistance != plain.lightDistance,
+                       options_.openingsNear != plain.openingsNear, options_.openingsRadius != plain.openingsRadius,
+                       options_.packedLevel != plain.packedLevel, options_.lightScale != plain.lightScale,
+                       options_.shadowsPerRoom != plain.shadowsPerRoom, options_.allShadows != plain.allShadows});
     column_->addWidget(game);
 }
 
-// Adds the looks of the building in a folded section that opens by itself when one is set (issues 245, 253 and
+// Adds the looks of the building in a folded section whose header counts the ones that are set (issues 245, 253 and
 // 257): the variation of the whole Blueprint or of one placed copy, the cheap glass far away and the fake interiors.
 void UnrealLinkSection::addLooks()
 {
@@ -937,9 +949,9 @@ void UnrealLinkSection::addLooks()
     looks->addRow(tr("Pictures"), source);
 
     looks->setAdvanced(true);
-    if (options_.variation != plynth::EngineVariation{} || !options_.copyVariations.empty() ||
-        options_.farGlassDistance != plynth::kDefaultFarGlassDistance || options_.fakeInteriors)
-        looks->setFolded(false);
+    showChanged(looks, {options_.variation != plynth::EngineVariation{}, !options_.copyVariations.empty(),
+                        options_.farGlassDistance != plynth::kDefaultFarGlassDistance, options_.fakeInteriors,
+                        !options_.interiorsFolder.empty()});
     column_->addWidget(looks);
 }
 
@@ -1036,7 +1048,9 @@ void UnrealLinkSection::addLastSend()
     if (!report_)
         return;
     const plynth::EngineLinkReport& r = *report_;
-    QWidget* grid = addGrid(tr("Last send"));
+    // When, how long and the result always show, with anything that needs a look. The rest is folded.
+    QWidget* top = addGrid(tr("Last send"));
+    QWidget* grid = top;
     const QDateTime when = QDateTime::fromSecsSinceEpoch(r.startedAt.time_since_epoch().count()).toLocalTime();
     addRow(grid, tr("At"), when.toString(QStringLiteral("yyyy-MM-dd HH:mm")), true);
     addRow(grid, tr("Took"), tr("%1 s").arg(r.elapsedMs / 1000.0, 0, 'f', 1), true);
@@ -1049,6 +1063,12 @@ void UnrealLinkSection::addLastSend()
            : blocked      ? tr("Blocked, nothing sent")
                           : fromCore(r.status.message),
            false);
+    auto* details = new InspectorSection(tr("Send details"), this);
+    details->setToolTip(tr("What the last send to Unreal did"));
+    details->setAdvanced(true);
+    grid = makeGrid(details);
+    details->addWide(grid);
+    reportColumn_->addWidget(details);
     if (r.target)
         addRow(grid, tr("Project"),
                tr("%1, version %2").arg(projectOf(*r.target), fromCore(r.target->engineVersion)), false);
@@ -1180,7 +1200,7 @@ void UnrealLinkSection::addLastSend()
         if (!kept.isEmpty())
             addRow(grid, tr("Your materials kept"), kept.join(QStringLiteral(", ")), false);
         if (!gone.isEmpty())
-            addRow(grid, tr("Your materials gone"),
+            addRow(top, tr("Your materials gone"),
                    tr("%1. The wall or part is no longer in the building, so these slots are not used.")
                        .arg(gone.join(QStringLiteral(", "))),
                    false);
@@ -1213,13 +1233,13 @@ void UnrealLinkSection::addLastSend()
         addRow(grid, tr("Unreal checks"), tr("%1 of %2 passed").arg(pass).arg(r.checks.size()), false);
         for (const plynth::EngineCheckResult& check : r.checks)
             if (check.status != "pass" && check.status != "skipped" && !check.message.empty())
-                addRow(grid, tr("Unreal warns"), fromCore(check.message), false);
+                addRow(top, tr("Unreal warns"), fromCore(check.message), false);
     }
     if (!r.notes.empty()) {
         QStringList notes;
         for (const std::string& note : r.notes)
             notes.append(fromCore(note));
-        addRow(grid, tr("Notes"), notes.join(QStringLiteral(" ")), false);
+        addRow(top, tr("Notes"), notes.join(QStringLiteral(" ")), false);
     }
     if (!r.reportFile.empty())
         addRow(grid, tr("Report"), nativePath(r.reportFile), true);
@@ -1247,14 +1267,22 @@ QWidget* UnrealLinkSection::addGrid(const QString& title)
     heading->setContentsMargins(0, t.gapTight(), 0, 0);
     heading->setToolTip(tr("What the last send to Unreal did"));
     reportColumn_->addWidget(heading);
-    auto* host = new QWidget(this);
+    QWidget* host = makeGrid(this);
+    reportColumn_->addWidget(host);
+    return host;
+}
+
+// Makes an empty grid of names and values.
+QWidget* UnrealLinkSection::makeGrid(QWidget* parent)
+{
+    const Theme& t = Theme::instance();
+    auto* host = new QWidget(parent);
     auto* grid = new QGridLayout(host);
     grid->setContentsMargins(0, 0, 0, 0);
     grid->setHorizontalSpacing(t.gap());
     grid->setVerticalSpacing(t.unit());
     grid->setColumnMinimumWidth(0, t.labelColumn());
     grid->setColumnStretch(1, 1);
-    reportColumn_->addWidget(host);
     return host;
 }
 
@@ -1286,6 +1314,15 @@ void UnrealLinkSection::updateEnabled()
     for (const QPointer<QWidget>& widget : switches_)
         if (widget)
             widget->setEnabled(usable && !running);
+    if (liveBox_) {
+        const QString blocked = liveSyncBlocked();
+        liveBox_->setEnabled(usable && !running && blocked.isEmpty());
+        liveBox_->setToolTip(!blocked.isEmpty()
+                                 ? blocked
+                                 : tr("On: furniture and lights you move, turn or remove in Plynth, and copies of furniture "
+                                      "already sent, show in Unreal at once, without a build. Other changes need a build. "
+                                      "Off: nothing changes in Unreal while you edit"));
+    }
     const bool canSend = usable && !running && !state_.running && state_.notice.isEmpty() && chosenEditor().has_value() &&
                          pluginLine_->ready();
     if (sendButton_) {
@@ -1370,6 +1407,26 @@ void UnrealLinkSection::setStarterLevelEnabled(bool enabled)
 void UnrealLinkSection::setAutoSyncEnabled(bool enabled)
 {
     saveLink([enabled](plynth::EngineLinkOptions& link) { link.syncAfterBuild = enabled; });
+}
+
+// Switches Live sync. Turning it on brings the edits made while it was off.
+void UnrealLinkSection::setLiveSyncEnabled(bool enabled)
+{
+    saveLink([enabled](plynth::EngineLinkOptions& link) { link.liveSync = enabled; });
+    if (enabled)
+        planChanged();
+}
+
+// Live sync needs the linked project open in Unreal and a first send of the whole building.
+QString UnrealLinkSection::liveSyncBlocked() const
+{
+    if (!options_.target || !plynth::hasLiveBase(state_.projectFolder, plynth::kUnrealLinkId))
+        return tr("Send the whole building to Unreal first. Live sync works from that send on");
+    for (const plynth::EngineEditor& editor : openEditors()) {
+        if (sameProject(*options_.target, editor.target))
+            return {};
+    }
+    return tr("Open %1 in Unreal Engine to use Live sync").arg(projectOf(*options_.target));
 }
 
 // Stores what a send delivers. At least one part must stay on.
@@ -1702,7 +1759,7 @@ void UnrealLinkSection::planChanged()
         liveTimer_->start();
 }
 
-// Hands the plan as it is now to the linked editor on a thread of its own. Without Auto sync nothing is sent.
+// Hands the plan as it is now to the linked editor on a thread of its own. Without Live sync nothing is sent.
 void UnrealLinkSection::sendLive()
 {
     if (!livePending_ || liveRunning_ || runner_->running() || !context_)
@@ -1718,7 +1775,7 @@ void UnrealLinkSection::sendLive()
         const plynth::ExportOptionsRead read = plynth::readExportOptions(context.projectFolder);
         if (read.status.ok()) {
             const plynth::EngineLinkOptions options = plynth::engineLinkOptions(read.options, plynth::kUnrealLinkId);
-            if (options.syncAfterBuild && options.target)
+            if (options.liveSync && options.target)
                 report = plynth::runLiveLink(context.projectFolder, plynth::kUnrealLinkId, context.project, stop);
         }
         QMetaObject::invokeMethod(this, [this, report]() { liveDone(report); }, Qt::QueuedConnection);

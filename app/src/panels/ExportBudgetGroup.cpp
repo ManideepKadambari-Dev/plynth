@@ -78,6 +78,7 @@ ExportBudgetGroup::ExportBudgetGroup(QWidget* parent) : QWidget(parent)
     auto* section = new InspectorSection(tr("Game budget"), this);
     section->setToolTip(tr("How much one export may hold. Every export is measured against these numbers and "
                            "only warns; the two texture sizes are also applied to the files"));
+    section->setAdvanced(true);
     column->addWidget(section);
 
     auto* hint = new QLabel(tr("Every export is measured against these limits. They only warn, except the "

@@ -298,6 +298,9 @@ struct EngineLinkOptions {
     bool gameplay = false;
     bool starterLevel = true; // also make a starter level with sky, sun, fog and exposure, once, and never over a level that exists
     bool syncAfterBuild = true;
+    // 0.7.0, on by default. liveSync: the app shows furniture and light changes in the linked editor while the plan is
+    // edited, without a build, once the building has been sent ("live_sync", written only when off).
+    bool liveSync = true;
     // The atlas, trim sheet, wear bake, rooms as own meshes and outside only version choices are the project's shared
     // export choices (SharedExportOptions) since version 7, no longer part of a link.
     std::optional<EngineTarget> target;

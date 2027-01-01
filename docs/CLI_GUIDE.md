@@ -6438,7 +6438,7 @@ plynth link list --project D:\Plans\MyApartment
 ```
 
 ```json
-{"ok":true,"command":"link list","result":{"links":[{"id":"unreal","name":"Unreal Engine","description":"Puts the building into the project open in Unreal Engine and updates it after every build.","profile":"unreal","settings":{"pack_materials":true,"grouped":null,"grouped_now":false,"kit":true,"gameplay":false,"sync_after_build":true,"auto_sync":true,"send":["shell","openings","props"],"split_interior":false,"exterior_version":false,"target":null}}]}}
+{"ok":true,"command":"link list","result":{"links":[{"id":"unreal","name":"Unreal Engine","description":"Puts the building into the project open in Unreal Engine and updates it after every build.","profile":"unreal","settings":{"pack_materials":true,"grouped":null,"grouped_now":false,"kit":true,"gameplay":false,"sync_after_build":true,"auto_sync":true,"live_sync":true,"send":["shell","openings","props"],"split_interior":false,"exterior_version":false,"target":null}}]}}
 ```
 
 The commands of each link are `link <id> status`, `send`, `sync`, `set`, `unlink`, `remove` and `report`. Below they are shown for `unreal`, which also has `link unreal plugin`.
@@ -6482,7 +6482,7 @@ plynth link unreal status
 ```
 
 ```json
-{"ok":true,"command":"link unreal status","result":{"link":"unreal","name":"Unreal Engine","settings":{"pack_materials":true,"grouped":null,"grouped_now":false,"kit":true,"gameplay":false,"sync_after_build":true,"auto_sync":true,"send":["shell","openings","props"],"split_interior":false,"exterior_version":false,"target":{"project_name":"MyGame","project_root":"D:/Unreal/MyGame/","engine_version":"5.8.0"}},"editors":[{"id":"18244","project_name":"MyGame","project_root":"D:/Unreal/MyGame/","engine_version":"5.9.0","user":"","machine":"","is_target":true}],"search_problem":null,"target_open":true,"last_report":null,"report_problem":null}}
+{"ok":true,"command":"link unreal status","result":{"link":"unreal","name":"Unreal Engine","settings":{"pack_materials":true,"grouped":null,"grouped_now":false,"kit":true,"gameplay":false,"sync_after_build":true,"auto_sync":true,"live_sync":true,"send":["shell","openings","props"],"split_interior":false,"exterior_version":false,"target":{"project_name":"MyGame","project_root":"D:/Unreal/MyGame/","engine_version":"5.8.0"}},"editors":[{"id":"18244","project_name":"MyGame","project_root":"D:/Unreal/MyGame/","engine_version":"5.9.0","user":"","machine":"","is_target":true}],"search_problem":null,"target_open":true,"last_report":null,"report_problem":null}}
 ```
 
 The example is written by hand from the code and the tests. It was not run.
@@ -6574,6 +6574,23 @@ It takes `--project`, `--editor`, `--force`, `--no-reuse`, `--library` and `--qu
 
 The same errors as `send` apply. `engine_not_found` is also given when the linked project is not open; unlike the sync after a build, a sync by hand never skips quietly.
 
+### link unreal live
+
+Shows the saved plan's furniture and light changes in the linked editor at once, without a build. It needs one good `link unreal send` of the whole building first, and the editor open with that project.
+
+```
+plynth link unreal live
+```
+
+```json
+{"ok":true,"command":"link unreal live","result":{"link":"unreal","changed":1,"needs_build":false,"skipped":false,"message":"","ms":92.4}}
+```
+
+- What goes live: items moved, turned or removed, another copy of an item that was already sent, and light markers moved or removed. Each call compares the plan with the last full send, so it can be repeated, and undone changes go back too.
+- `changed` is how many parts changed in the editor. `needs_build` is true, with a `needs_build` warning, when the plan also holds changes that do not go live (walls, openings, materials, sizes, new assets, new lights, settings): run `plynth build` and `plynth link unreal sync`.
+- `skipped` is true when nothing was done: no full send yet, or the editor is not open.
+- The changes are not saved in the editor. The next `link unreal sync` sets everything exactly.
+
 ### link unreal set
 
 Changes the link's settings for the project. Only the options you give change. They are saved under `links.unreal` in `export-options.json` and never touch `plan.json` or `project.json`. The command follows the rules of the edit commands: it is refused with `locked` while the app has the project open without a session.
@@ -6595,6 +6612,7 @@ plynth link unreal set --building-type "Corner shop"
 | `--kit on\|off` | Send the building as a modular kit too. On unless the project turned it off. The same switch as `export kit`. |
 | `--gameplay on\|off` | Send the gameplay data file. The same switch as `export gameplay`. |
 | `--auto-sync on\|off` | On (the default): every good build syncs the linked project when its editor is open, sending only what changed. |
+| `--live-sync on\|off` | On (the default): while the plan is edited in the app, furniture and light changes show in the linked editor at once, without a build. Off: nothing changes there while the plan is edited. It has no effect on `link unreal live`, which runs when you ask for it. |
 | `--send <list>` | What `send`, `sync` and the sync after a build deliver: a comma separated list of `shell`, `openings` (doors and windows) and `props` (furniture and everything else). Default: all three. At least one name is needed; an unknown name is `bad_arguments`. The same three boxes as in the app's Send options. |
 | `--split-interior on\|off` | Off by default. On: the rooms of the building are separate meshes, `SM_<Name>_<floor>_Inside`, so the engine can hide them while the player is outside. The same cut as `export --split-interior`. Saved as a shared export choice of the project (see "export options"), so plain exports use it too. In Unreal the inside is also put into `BP_<Name>_Interior`, with one interior copy for each placed copy of the building (see the `interior` entry of the send answer). |
 | `--exterior-version on\|off` | Off by default. On: a send also makes `BP_<Name>_Exterior` next to `BP_<Name>`, the outside only version of the building for buildings the player never enters. It holds one mesh with every window closed by a back plane (slot `Window_Back`), the doors and windows and parts made for the outside, the footprint line and the front door marker, shares the kit pieces, materials and door and window Blueprints of the full building, and is never placed in the level. The full building is not changed. Switching it off removes the Blueprint and its mesh at the next send. Saved as a shared export choice of the project (see "export options"). |
@@ -6614,7 +6632,7 @@ plynth link unreal set --building-type "Corner shop"
 | `--interiors-folder <folder>\|rooms` | Where the room pictures of `--fake-interiors` come from: a folder of PNG or JPEG pictures of your library (the first eight by name), or `rooms` (the default) for renders of the building's own largest rooms. A folder that does not exist is `not_found`, also at a send, as is one with no pictures in it. A picture that cannot be read is `bad_file` at the send. |
 
 ```json
-{"ok":true,"command":"link unreal set","result":{"link":"unreal","settings":{"pack_materials":false,"grouped":null,"grouped_now":false,"kit":true,"gameplay":false,"sync_after_build":true,"auto_sync":true,"send":["shell","openings"],"split_interior":false,"exterior_version":false,"target":null}}}
+{"ok":true,"command":"link unreal set","result":{"link":"unreal","settings":{"pack_materials":false,"grouped":null,"grouped_now":false,"kit":true,"gameplay":false,"sync_after_build":true,"auto_sync":true,"live_sync":true,"send":["shell","openings"],"split_interior":false,"exterior_version":false,"target":null}}}
 ```
 
 `send` lists the parts that are on, `auto_sync` is the same value as `sync_after_build`. `atlas`, `trim_sheets`, `bake_wear`, `split_interior` and `exterior_version` show the project's shared export choices; setting any of them adds a `note` that says so. With no option it is `bad_arguments`, and so is a value other than the ones listed. Either way nothing changes.
@@ -6626,7 +6644,7 @@ plynth link unreal set --building-type "Corner shop"
 | `--building-type <text>\|none` | The kind of building, for example `House` or `"Corner shop"`: up to 40 letters, digits, spaces, `_` or `-`. It reaches Unreal as the actor tag `Type.Corner_shop`, next to the size, floor and style tags, so PCG rules and game code can pick buildings by it. `none` (the default): no type tag. |
 
 ```json
-{"ok":true,"command":"link unreal set","result":{"link":"unreal","settings":{"pack_materials":false,"grouped":null,"grouped_now":false,"kit":true,"gameplay":false,"sync_after_build":true,"auto_sync":true,"send":["shell","openings"],"door_class":null,"window_class":null,"light_class":null,"spatially_loaded":true,"hlod_layer":null,"building_type":null,"target":null}}}
+{"ok":true,"command":"link unreal set","result":{"link":"unreal","settings":{"pack_materials":false,"grouped":null,"grouped_now":false,"kit":true,"gameplay":false,"sync_after_build":true,"auto_sync":true,"live_sync":true,"send":["shell","openings"],"door_class":null,"window_class":null,"light_class":null,"spatially_loaded":true,"hlod_layer":null,"building_type":null,"target":null}}}
 ```
 
 `send` lists the parts that are on, `auto_sync` is the same value as `sync_after_build`. The classes, the HLOD layer and the building type are `null` when Plynth's own is used or none is set. A class or layer path that does not start with `/` is `bad_arguments`. With no option it is `bad_arguments`, and so is a value other than the ones listed. Either way nothing changes.
@@ -6782,8 +6800,8 @@ plynth link unreal unlink
 ```
 
 ```json
-{"ok":true,"command":"link unreal unlink","result":{"link":"unreal","unlinked":true,"target":{"project_name":"MyGame","project_root":"D:/Unreal/MyGame/","engine_version":"5.8.0"},"settings":{"pack_materials":true,"grouped":null,"grouped_now":false,"kit":true,"gameplay":false,"sync_after_build":true,"auto_sync":true,"send":["shell","openings","props"],"split_interior":false,"exterior_version":false,"target":null}}}
-{"ok":true,"command":"link unreal unlink","result":{"link":"unreal","unlinked":true,"target":{"project_name":"MyGame","project_root":"D:/Unreal/MyGame/","engine_version":"5.8.0"},"settings":{"pack_materials":true,"grouped":null,"grouped_now":false,"kit":true,"gameplay":false,"sync_after_build":true,"auto_sync":true,"send":["shell","openings","props"],"door_class":null,"window_class":null,"light_class":null,"spatially_loaded":true,"hlod_layer":null,"building_type":null,"target":null}}}
+{"ok":true,"command":"link unreal unlink","result":{"link":"unreal","unlinked":true,"target":{"project_name":"MyGame","project_root":"D:/Unreal/MyGame/","engine_version":"5.8.0"},"settings":{"pack_materials":true,"grouped":null,"grouped_now":false,"kit":true,"gameplay":false,"sync_after_build":true,"auto_sync":true,"live_sync":true,"send":["shell","openings","props"],"split_interior":false,"exterior_version":false,"target":null}}}
+{"ok":true,"command":"link unreal unlink","result":{"link":"unreal","unlinked":true,"target":{"project_name":"MyGame","project_root":"D:/Unreal/MyGame/","engine_version":"5.8.0"},"settings":{"pack_materials":true,"grouped":null,"grouped_now":false,"kit":true,"gameplay":false,"sync_after_build":true,"auto_sync":true,"live_sync":true,"send":["shell","openings","props"],"door_class":null,"window_class":null,"light_class":null,"spatially_loaded":true,"hlod_layer":null,"building_type":null,"target":null}}}
 ```
 
 `unlinked` is false, and `target` is `null`, when the building was not linked.
@@ -8902,7 +8920,7 @@ Every action of the app that changes or checks a project or the library has a co
 | Save 3D picture | `render` |
 | Export, Check export, Export anyway, Cancel | `export`, `export --check`, `export --force`, `export cancel` |
 | Export window: groups, modular kit, gameplay data | `export groups ...`, `export kit on\|off`, `export gameplay on\|off` |
-| Unreal Engine section: status, Send to Unreal, Sync, Auto sync, Shell, Doors and windows, Furniture and props, Unlink, Pack with materials, last report | `link unreal status`, `link unreal send`, `link unreal sync`, `link unreal set --send --auto-sync`, `link unreal unlink`, `link unreal set ...`, `link unreal report` |
+| Unreal Engine section: status, Send to Unreal, Sync, Auto sync, Live sync, Shell, Doors and windows, Furniture and props, Unlink, Pack with materials, last report | `link unreal status`, `link unreal send`, `link unreal sync`, `link unreal set --send --auto-sync --live-sync`, `link unreal live`, `link unreal unlink`, `link unreal set ...`, `link unreal report` |
 | Settings > Engines, and the Plynth Link line of the Unreal Engine section: Install Plynth Link, Update Plynth Link | `link unreal plugin`, `link unreal plugin install` |
 | Unreal Engine section: Remove from Unreal..., with its box to also delete the building's folder | `link unreal remove`, `link unreal remove --with-folder --yes` |
 | Assets and materials catalogs, imports, inboxes, rescans, thumbnails | `assets ...`, `materials ...` |

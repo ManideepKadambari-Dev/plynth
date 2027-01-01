@@ -87,6 +87,8 @@ public:
     void setStarterLevelEnabled(bool enabled);
     // Switches Auto sync (the sync after every good build) and what the send, the sync and Auto sync deliver.
     void setAutoSyncEnabled(bool enabled);
+    // Switches Live sync: furniture and light changes show in the linked editor while the plan is edited.
+    void setLiveSyncEnabled(bool enabled);
     void setSendSet(const plynth::EngineSendSet& set);
     // For checks only: presses Send to Unreal as soon as a send can start; the picture waits for it to end.
     void sendForCheck();
@@ -124,6 +126,7 @@ private:
     void addLastSend();
     QLabel* addLine(const QString& text, Tone tone, TextRole role, const QString& tip);
     QWidget* addGrid(const QString& title);
+    QWidget* makeGrid(QWidget* parent);
     void addRow(QWidget* grid, const QString& name, const QString& value, bool mono);
     QPushButton* makeButton(QWidget* row, const QString& text, const QString& tip, Role role);
     void startProgress(const QString& title);
@@ -177,6 +180,9 @@ private:
     QVBoxLayout* reportColumn_ = nullptr; // redrawn: the last send
     ProgressLine* progressLine_ = nullptr; // kept across redraws, so its clock runs on
     UnrealPluginRow* pluginLine_ = nullptr; // kept across redraws: Plynth Link's state in the project and Install
+    // Says why Live sync cannot be used now, or nothing when it can.
+    QString liveSyncBlocked() const;
+    QPointer<QWidget> liveBox_;
     QList<QPointer<QWidget>> switches_;
     QPointer<QPushButton> sendButton_;
     bool sendForCheck_ = false;          // a check asked for a send that has not started yet

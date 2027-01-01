@@ -33,6 +33,8 @@ public:
     // Changes the title in the header, for sections named after what is selected. The kept fold stays with the
     // title the section was made with.
     void setTitle(const QString& title);
+    // The title the section was made with.
+    QString title() const { return title_; }
 
     // The folds kept from earlier runs, by title, and what to call when the user changes one, so the app can
     // save them. Set once at start, before any section is made.

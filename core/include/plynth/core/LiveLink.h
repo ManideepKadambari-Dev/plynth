@@ -71,6 +71,9 @@ inline constexpr std::string_view kLiveFolder = "live";
 void keepLiveBase(const std::filesystem::path& projectFolder, std::string_view link, const Project& project,
                   const EngineLinkReport& report, bool complete);
 
+// True when a full send has been kept, so changes can go live. Reads no file.
+bool hasLiveBase(const std::filesystem::path& projectFolder, std::string_view link);
+
 // Reads what the last full send delivered. Null when there is none. The last one read is kept in memory.
 std::shared_ptr<const LiveBase> readLiveBase(const std::filesystem::path& projectFolder, std::string_view link);
 

@@ -2549,10 +2549,19 @@ The last send in the card says what changed and where the time went: the export,
 
 **Auto sync** is the switch above the buttons. On: every good build syncs by itself (see "Updates after a build"). Off: you press **Sync**.
 
+### Live sync: changes show while you edit
+
+With **Live sync** on, Unreal shows some changes at once while you edit in Plynth, with no build: furniture you move, turn or remove, another copy of furniture that is already in the building in Unreal, and lights you move or remove. Undo works too. Everything else (walls, windows, paint, sizes, new furniture, new lights) needs a build and a sync, and the card says so.
+
+The switch is in the Unreal Engine card and is on by default. It is greyed out until the whole building has been sent once and while its Unreal project is not open. Turn it off and nothing changes in Unreal while you edit; the choice is saved with the project. It does not change **Auto sync**, which still syncs after a good build when it is on.
+
+A live change is not saved in Unreal by Plynth, and the next sync sets everything exactly, such as the range of a moved light and the far version of the building.
+
 ### The choices
 
 - **Pack with materials.** On by default. The materials and textures go to Unreal as ready material assets, already set on the meshes. Off: only the meshes go, with their named material slots and Unreal's default material, so you can assign your own. Switching it off removes the texture and material assets of an earlier send.
 - **Auto sync.** On by default. See "Sync: only what changed".
+- **Live sync.** On by default. See "Live sync: changes show while you edit".
 
 The **Grouped** switch is gone for Unreal: the building arrives as one Blueprint that holds its groups as parts, so there is nothing to choose. The plain GLB export keeps its Grouped mode.
 

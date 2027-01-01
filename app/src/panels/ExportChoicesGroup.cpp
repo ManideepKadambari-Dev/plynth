@@ -111,6 +111,7 @@ ExportChoicesGroup::ExportChoicesGroup(QWidget* parent) : QWidget(parent)
     auto* section = new InspectorSection(tr("Lighter exports"), this);
     section->setToolTip(tr("Choices that keep an export cheap for a game engine. All of them are off until you turn "
                            "them on"));
+    section->setAdvanced(true);
     column->addWidget(section);
 
     section->addWide(hintLabel(tr("Nothing here lowers a texture, a light or a mesh unless you turn it on. Every choice "

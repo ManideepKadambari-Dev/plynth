@@ -367,6 +367,13 @@ void keepLiveBase(const fs::path& projectFolder, std::string_view link, const Pr
     fileio::writeAtomic(folder / pathFromUtf8(kLiveBase), base.dump() + "\n");
 }
 
+// Looks for the file that is written last.
+bool hasLiveBase(const fs::path& projectFolder, std::string_view link)
+{
+    std::error_code ec;
+    return fs::is_regular_file(liveFolder(projectFolder, link) / pathFromUtf8(kLiveBase), ec);
+}
+
 // Reads the last full send, or hands back the one in memory while its job is the same.
 std::shared_ptr<const LiveBase> readLiveBase(const fs::path& projectFolder, std::string_view link)
 {

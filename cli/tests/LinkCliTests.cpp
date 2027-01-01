@@ -362,6 +362,7 @@ TEST_CASE("link list names the Unreal Engine link and the project's settings", "
     CHECK(settings.at("starter_level") == true);
     CHECK(settings.at("sync_after_build") == true);
     CHECK(settings.at("auto_sync") == true);
+    CHECK(settings.at("live_sync") == true);
     CHECK(settings.at("send") == nlohmann::json::array({"shell", "openings", "props"}));
     CHECK(settings.at("target").is_null());
 }
@@ -679,6 +680,14 @@ TEST_CASE("link unreal set changes only the settings given and refuses bad value
     CHECK(automatic.answer.at("result").at("settings").at("sync_after_build") == false);
     CHECK(automatic.answer.at("result").at("settings").at("auto_sync") == false);
     CHECK_FALSE(automatic.answer.contains("warnings"));
+
+    const auto live = flat.link({"set", "--live-sync", "off"});
+    REQUIRE(live.exitCode == kExitOk);
+    CHECK(live.answer.at("result").at("settings").at("live_sync") == false);
+    CHECK(live.answer.at("result").at("settings").at("auto_sync") == false);
+    saved = flat.options();
+    requireSchema("export-options.schema.json", saved);
+    CHECK(saved.at("links").at("unreal").at("live_sync") == false);
 
     const std::string before = readFile(flat.sample.folder / "export-options.json");
     const auto nothing = flat.link({"set"});

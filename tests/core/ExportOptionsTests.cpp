@@ -406,6 +406,7 @@ TEST_CASE("every link setting round trips and a link at its defaults is left out
     link.kit = false;
     link.gameplay = false;
     link.syncAfterBuild = false;
+    link.liveSync = false;
     link.target = EngineTarget{"MyGame", pathFromUtf8("C:/Unreal/MyGame"), "5.8.0"};
     const Json json = exportOptionsToJson(options);
     REQUIRE(schemaProblem("export-options.schema.json", plain(json)).empty());
@@ -413,6 +414,7 @@ TEST_CASE("every link setting round trips and a link at its defaults is left out
     CHECK(json["links"]["unreal"]["grouped"] == true);
     CHECK(json["links"]["unreal"]["kit"] == false);
     CHECK(json["links"]["unreal"]["sync_after_build"] == false);
+    CHECK(json["links"]["unreal"]["live_sync"] == false);
     CHECK(json["links"]["unreal"]["target"]["project_name"] == "MyGame");
     CHECK(json["links"]["unreal"]["target"]["project_root"] == "C:/Unreal/MyGame");
     CHECK(json["links"]["unreal"]["target"]["engine_version"] == "5.8.0");

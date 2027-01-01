@@ -649,7 +649,7 @@ Status readEngineLink(const Json& json, const std::string& where, EngineLinkOpti
     for (const auto& item : json.items()) {
         if (known(item.key().c_str())) continue;
         static constexpr const char* kLinkKeys[] = {
-            "pack_materials", "grouped", "kit", "gameplay", "starter_level", "sync_after_build", "target",
+            "pack_materials", "grouped", "kit", "gameplay", "starter_level", "sync_after_build", "live_sync", "target",
             "send", "door_class", "window_class", "light_class", "spatially_loaded", "hlod_layer", "building_type",
             "variation", "copy_variations", "far_glass_distance", "fake_interiors", "interiors_folder",
             "nanite", "lods", "light_distance", "openings", "openings_radius",
@@ -668,6 +668,7 @@ Status readEngineLink(const Json& json, const std::string& where, EngineLinkOpti
     if (Status s = readFlag(json, "gameplay", where, link.gameplay); !s.ok()) return s;
     if (Status s = readFlag(json, "starter_level", where, link.starterLevel); !s.ok()) return s;
     if (Status s = readFlag(json, "sync_after_build", where, link.syncAfterBuild); !s.ok()) return s;
+    if (Status s = readFlag(json, "live_sync", where, link.liveSync); !s.ok()) return s;
     if (const auto send = json.find("send"); send != json.end()) {
         if (!send->is_array()) return fail(ErrorCode::BadFile, "\"send\" must be a list of names.", where + "/send");
         std::vector<std::string> names;
@@ -796,6 +797,7 @@ Json engineLinkToJson(const EngineLinkOptions& link)
     json["gameplay"] = link.gameplay;
     json["starter_level"] = link.starterLevel;
     json["sync_after_build"] = link.syncAfterBuild;
+    if (!link.liveSync) json["live_sync"] = false;
     if (link.send != EngineSendSet{}) json["send"] = engineSendSetNames(link.send);
     if (!link.doorClass.empty()) json["door_class"] = link.doorClass;
     if (!link.windowClass.empty()) json["window_class"] = link.windowClass;

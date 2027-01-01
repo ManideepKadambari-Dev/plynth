@@ -42,6 +42,7 @@ struct LinkArgs {
     std::string only;
     std::string sendSet;
     std::string autoSync;
+    std::string liveSync;
     std::string splitInterior;
     std::string exteriorVersion;
     bool force = false;
@@ -162,6 +163,7 @@ Json settingsJson(const EngineLinkOptions& options, const SharedExportOptions& s
     json["trim_sheets"] = shared.trimSheets;
     json["bake_wear"] = shared.bakeWear;
     json["auto_sync"] = options.syncAfterBuild;
+    json["live_sync"] = options.liveSync;
     json["send"] = engineSendSetNames(options.send);
     json["split_interior"] = shared.splitInterior;
     json["exterior_version"] = shared.exteriorVersion;
@@ -503,7 +505,7 @@ Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs
     const bool gameSettings = args.doorClass || args.windowClass || args.lightClass || !args.spatiallyLoaded.empty() ||
                               args.hlodLayer || args.buildingType;
     if (args.packMaterials.empty() && args.grouped.empty() && args.kit.empty() && args.gameplay.empty() &&
-        args.starterLevel.empty() && args.sync.empty() && args.autoSync.empty() && args.sendSet.empty() && args.atlas.empty() &&
+        args.starterLevel.empty() && args.sync.empty() && args.autoSync.empty() && args.liveSync.empty() && args.sendSet.empty() && args.atlas.empty() &&
         args.trimSheets.empty() && args.bakeWear.empty() && args.splitInterior.empty() && args.exteriorVersion.empty() && !gameSettings &&
         args.tint.empty() && args.wear.empty() && args.dirt.empty() && args.random.empty() && args.copyClear.empty() &&
         args.farGlass.empty() && args.fakeInteriors.empty() && args.interiorsFolder.empty() && args.nanite.empty() &&
@@ -511,7 +513,7 @@ Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs
         args.openingsRadius.empty() && args.packedLevel.empty() && args.lightScale.empty() && args.shadowsPerRoom.empty() &&
         args.lightShadows.empty()) {
         return badArguments(command, "bad_arguments",
-                            "Give at least one of --pack-materials, --kit, --gameplay, --starter-level, --auto-sync, --send, --atlas, "
+                            "Give at least one of --pack-materials, --kit, --gameplay, --starter-level, --auto-sync, --live-sync, --send, --atlas, "
                             "--trim-sheets, --bake-wear, --split-interior, --exterior-version, --door-class, --window-class, "
                             "--light-class, --spatially-loaded, --hlod-layer, --building-type, --tint, --wear, --dirt, --random, "
                             "--copy-clear, --far-glass, --fake-interiors, --interiors-folder, --nanite, --lods, "
@@ -652,6 +654,9 @@ Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs
     }
     if (const auto value = onOff(args.bakeWear)) {
         stored.shared.bakeWear = *value;
+    }
+    if (const auto value = onOff(args.liveSync)) {
+        options.liveSync = *value;
     }
     if (const auto value = onOff(args.autoSync)) {
         options.syncAfterBuild = *value;
@@ -1158,6 +1163,9 @@ void addSetOptions(CLI::App& sub, LinkArgs& args) {
         ->check(CLI::IsMember({"room", "all"}));
     sub.add_option("--auto-sync", args.autoSync, "Sync the linked editor after every good build.")
         ->check(CLI::IsMember({"on", "off"}));
+    sub.add_option("--live-sync", args.liveSync,
+                   "Show furniture and light changes made in the app in the linked editor at once, without a build.")
+        ->check(CLI::IsMember({"on", "off"}));
     sub.add_option("--sync", args.sync, "The older form of --auto-sync, kept for one more release.")
         ->check(CLI::IsMember({"on", "off"}));
     sub.add_option("--send", args.sendSet,
@@ -1271,7 +1279,7 @@ std::vector<CommandSpec> linkCommands() {
                                  &linkLive));
         specs.push_back(linkSpec(link, "set",
                                  "Change the " + name + " link's settings: --pack-materials, --kit, --gameplay, "
-                                 "--starter-level, --auto-sync, --send, --atlas, --trim-sheets, --bake-wear, --split-interior, --exterior-version, "
+                                 "--starter-level, --auto-sync, --live-sync, --send, --atlas, --trim-sheets, --bake-wear, --split-interior, --exterior-version, "
                                  "the door, window and light classes, World Partition, the building type, the "
                                  "variation (--tint, --wear, --dirt, --random, --copy, --copy-clear), --far-glass, "
                                  "--fake-interiors, --interiors-folder and --packed-level.",
