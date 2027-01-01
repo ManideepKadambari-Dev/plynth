@@ -247,7 +247,10 @@ def try_set(obj, name, value):
     try:
         if _template_writes["skip_equal"] and holds(obj, name, value):
             return True
-        if _template_writes["quiet"]:
+        if _template_writes["quiet"] and name == "ld_max_draw_distance" and hasattr(obj, "set_cull_distance"):
+            # The engine draws by a copy of this distance, which a quiet write would leave as it was.
+            obj.set_cull_distance(value)
+        elif _template_writes["quiet"]:
             obj.set_editor_property(name, value, unreal.PropertyAccessChangeNotifyMode.NEVER)
         else:
             obj.set_editor_property(name, value)

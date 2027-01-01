@@ -185,6 +185,22 @@ class ChangingTemplateTests(unittest.TestCase):
         self.assertEqual(writes, [("intensity", "never"), ("attenuation_radius", None)])
         self.assertEqual(template.props["intensity"], 900.0)
 
+    # The engine draws by its own copy of the draw distance, which only its own call brings in line.
+    def test_a_quiet_draw_distance_goes_through_the_engine_call(self):
+        calls = []
+
+        class Part(Template):
+            def set_cull_distance(self, value):
+                calls.append(value)
+                self.props["ld_max_draw_distance"] = value
+
+        template = Part(ld_max_draw_distance=0.0)
+        with mock.patch.object(unreal, "PropertyAccessChangeNotifyMode", mock.Mock(NEVER="never"), create=True):
+            with ue.changing_template(quiet=True):
+                ue.try_set(template, "ld_max_draw_distance", 4000.0)
+                ue.try_set(template, "ld_max_draw_distance", 4000.0)
+        self.assertEqual(calls, [4000.0])
+
 
 if __name__ == "__main__":
     unittest.main()
