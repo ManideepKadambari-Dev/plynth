@@ -5,6 +5,7 @@
 #include "FarBake.h"
 #include "FarFile.h"
 #include "FillKit.h"
+#include "../KeptWork.h"
 #include "Sha1.h"
 #include "StepKit.h"
 
@@ -27,6 +28,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <optional>
 #include <set>
 
 namespace plynth {
@@ -297,6 +299,65 @@ double gatherSources(const FarMesh& far, const NativeScene& scene, const BakeMat
 
 namespace {
 
+// Everything the far version with its pictures is made from, as one text, so an earlier one is taken again only when all of
+// it is the same. Empty when a mesh has no hash to tell it by.
+std::string farInputs(const NativeScene& scene, const BuildPlan* plan, const NativeExportShaping& shaping) {
+    keptwork::Packer key;
+    key.text("far 1");
+    key.text(shaping.stem);
+    key.value(shaping.farBudget.triangles);
+    key.value(shaping.farBudget.textureSize);
+    const auto anyUv = std::any_of(scene.meshes.begin(), scene.meshes.end(),
+                                   [](const NativeMesh& m) { return !m.uvs.empty() && m.uvs[0].size() == m.positions.size(); });
+    key.value(static_cast<char>(anyUv ? 1 : 0));
+    const BakeMaterials materials(scene);
+    std::map<std::filesystem::path, std::string> contentOf;
+    for (const NativeMaterial& m : scene.materials) {
+        for (const LibraryTexture& t : m.textures) {
+            if (!t.file.empty() && !t.hash.empty()) contentOf.emplace(t.file, t.hash);
+        }
+    }
+    // What the bake reads of a material. Its place in the list does not matter, only whether it is the dark back.
+    const auto look = [&](std::int32_t index) {
+        const nativefar::BakeMaterial& m = materials.list[static_cast<std::size_t>(index)];
+        for (const float c : m.colour) key.value(c);
+        const auto content = contentOf.find(m.texture);
+        key.text(m.texture.empty() ? std::string() : (content != contentOf.end() ? content->second : keptwork::fileText(m.texture)));
+        key.value(materials.glass[static_cast<std::size_t>(index)]);
+        key.value(static_cast<char>(index == materials.back ? 1 : 0));
+    };
+    look(materials.back);
+    for (const NativeInstance& instance : scene.instances) {
+        if (instance.mesh >= scene.meshes.size()) continue;
+        const bool source = isSourceKind(instance.kind) && !instance.interior;
+        const bool room = instance.kind == "floor" && !instance.id.empty();
+        if (!source && !room) continue;
+        const NativeMesh& mesh = scene.meshes[instance.mesh];
+        if (mesh.hash.empty()) return {};
+        key.value(static_cast<char>(source ? 1 : 0));
+        key.text(room ? instance.id : Id());
+        key.text(mesh.hash);
+        key.value(instance.transform);
+        for (std::size_t s = 0; source && s < mesh.submeshes.size(); ++s) look(materials.of(instance, s, mesh.submeshes[s].slot));
+    }
+    key.value(static_cast<char>(plan != nullptr ? 1 : 0));
+    if (plan != nullptr) {
+        for (const FloorBuild& floor : plan->floors) {
+            key.value(floor.elevation);
+            for (const OpeningBuild& o : floor.openings) {
+                if (o.uncut || o.ruined) continue;
+                key.value(static_cast<std::uint64_t>(o.outline.size()));
+                for (const Vec2& p : o.outline) {
+                    key.value(p.x);
+                    key.value(p.y);
+                }
+                for (const double v : {o.centre.x, o.centre.y, o.tangent.x, o.tangent.y, o.right.x, o.right.y, o.sill, o.shear}) key.value(v);
+            }
+        }
+    }
+    return std::move(key.bytes);
+}
+
 // Gathers only the triangles that can be seen from outside, without ever holding the others: a tower with one detailed
 // door on every floor would otherwise need tens of gigabytes for doors nobody sees from the street.
 long long gatherSeen(FarMesh& far, const NativeScene& scene, const BuildPlan* plan, const BakeMaterials& materials, std::size_t& total) {
@@ -388,6 +449,25 @@ long long gatherSeen(FarMesh& far, const NativeScene& scene, const BuildPlan* pl
         }
     }
     return sourceTriangles;
+}
+
+}
+
+namespace {
+
+// Puts the far mesh into the scene with its one placement, and gives its triangles.
+long long addFarMesh(NativeScene& scene, NativeMesh mesh, const NativeExportShaping& shaping) {
+    nativekit::computeBounds(mesh);
+    setMeshHash(mesh);
+    const long long triangles = meshTriangles(mesh);
+    NativeInstance instance;
+    instance.mesh = addSceneMesh(scene, std::move(mesh));
+    instance.object = shaping.stem + "_Far";
+    instance.kind = "far";
+    instance.group = "far";
+    instance.minDistance = shaping.farBudget.distance;
+    scene.instances.push_back(std::move(instance));
+    return triangles;
 }
 
 }
@@ -800,32 +880,27 @@ long long makeNativeFarMesh(NativeScene& scene, const BuildPlan* plan, const Nat
             mesh.submeshes.push_back(std::move(sub));
         }
     }
-    nativekit::computeBounds(mesh);
-    setMeshHash(mesh);
-    const long long triangles = meshTriangles(mesh);
-    NativeInstance instance;
-    instance.mesh = addSceneMesh(scene, std::move(mesh));
-    instance.object = shaping.stem + "_Far";
-    instance.kind = "far";
-    instance.group = "far";
-    instance.minDistance = shaping.farBudget.distance;
-    scene.instances.push_back(std::move(instance));
-    return triangles;
+    return addFarMesh(scene, std::move(mesh), shaping);
 }
 
 namespace {
 
-// Saves a picture as a PNG with its three channels as they are.
-Status writePng(const std::filesystem::path& file, const NativeFarImage& image) {
+// Turns a picture into the bytes of a PNG with its three channels as they are. False when it cannot be made.
+bool encodePng(const NativeFarImage& image, std::string& png) {
     cv::Mat rgb(image.size, image.size, CV_8UC3, const_cast<std::uint8_t*>(image.rgb.data()));
     cv::Mat bgr;
     cv::cvtColor(rgb, bgr, cv::COLOR_RGB2BGR);
     std::vector<std::uint8_t> bytes;
-    if (!cv::imencode(".png", bgr, bytes, {cv::IMWRITE_PNG_COMPRESSION, 1})) {
-        return fail(ErrorCode::CannotWrite, "The far picture " + pathToUtf8(file) + " could not be made.");
-    }
+    if (!cv::imencode(".png", bgr, bytes, {cv::IMWRITE_PNG_COMPRESSION, 1})) return false;
+    png.assign(bytes.begin(), bytes.end());
+    return true;
+}
+
+// Saves the bytes of a picture.
+Status writePng(const std::filesystem::path& file, const std::string& png) {
+    if (png.empty()) return fail(ErrorCode::CannotWrite, "The far picture " + pathToUtf8(file) + " could not be made.");
     std::ofstream out(file, std::ios::binary | std::ios::trunc);
-    out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    out.write(png.data(), static_cast<std::streamsize>(png.size()));
     out.close();
     if (!out) return fail(ErrorCode::CannotWrite, "The file " + pathToUtf8(file) + " could not be written.");
     return {};
@@ -843,6 +918,59 @@ LibraryTexture textureOf(const std::filesystem::path& staged, const std::filesys
     const FileHash hash = sha256OfFile(staged);
     if (hash.status.ok() && hash.sha256.size() >= 16) t.hash = hash.sha256.substr(0, 16);
     return t;
+}
+
+// A far version with its pictures, as it is kept between exports.
+struct KeptFar {
+    NativeMesh mesh;
+    long long sourceTriangles = 0;
+    int colourSize = 0;
+    int glowSize = 0;
+    bool hasGlow = false;
+    std::string colour; // the bytes of the PNG files
+    std::string glow;
+};
+
+// The bytes of a far version for its file.
+std::string packFar(const KeptFar& far) {
+    keptwork::Packer out;
+    out.list(far.mesh.positions);
+    out.list(far.mesh.normals);
+    out.list(far.mesh.uvs.front());
+    out.list(far.mesh.indices);
+    out.value(far.sourceTriangles);
+    out.value(far.colourSize);
+    out.value(far.glowSize);
+    out.value(static_cast<char>(far.hasGlow ? 1 : 0));
+    out.text(far.colour);
+    out.text(far.glow);
+    return std::move(out.bytes);
+}
+
+// The far version of an earlier export, when it was made from the same building.
+std::optional<KeptFar> keptFar(const std::filesystem::path& file, const std::string& inputs, const NativeExportShaping& shaping) {
+    if (inputs.empty()) return std::nullopt;
+    const std::optional<std::string> bytes = keptwork::readKept(file, inputs);
+    if (!bytes) return std::nullopt;
+    keptwork::Unpacker in(*bytes);
+    KeptFar far;
+    far.mesh.name = "SM_" + shaping.stem + "_Far";
+    far.mesh.positions = in.list<Float3>();
+    far.mesh.normals = in.list<Float3>();
+    far.mesh.uvs.push_back(in.list<Float2>());
+    far.mesh.indices = in.list<std::uint32_t>();
+    far.sourceTriangles = in.value<long long>();
+    far.colourSize = in.value<int>();
+    far.glowSize = in.value<int>();
+    far.hasGlow = in.value<char>() != 0;
+    far.colour = in.text();
+    far.glow = in.text();
+    if (!in.finished() || far.colour.empty() || far.mesh.indices.empty()) return std::nullopt;
+    NativeSubmesh sub;
+    sub.slot = farMaterialKey(shaping.stem);
+    sub.indexCount = static_cast<std::uint32_t>(far.mesh.indices.size());
+    far.mesh.submeshes.push_back(std::move(sub));
+    return far;
 }
 
 class FarProxyStep final : public NativeStep {
@@ -868,7 +996,22 @@ public:
         NativeFarBake bake;
         const std::size_t before = context.scene.instances.size();
         const std::size_t meshesBefore = context.scene.meshes.size();
-        const long long triangles = makeNativeFarMesh(context.scene, plan, shaping, &bake);
+        const std::filesystem::path keptFile = state->work.empty() ? std::filesystem::path() : state->work / "far_version.bin";
+        const std::string inputs = keptFile.empty() ? std::string() : farInputs(context.scene, plan, shaping);
+        std::optional<KeptFar> kept = keptFar(keptFile, inputs, shaping);
+        const bool again = kept.has_value();
+        long long triangles = 0;
+        if (kept) {
+            bake.done = true;
+            bake.material = farMaterialKey(shaping.stem);
+            bake.sourceTriangles = kept->sourceTriangles;
+            bake.colour.size = kept->colourSize;
+            bake.glow.size = kept->glowSize;
+            bake.hasGlow = kept->hasGlow;
+            triangles = addFarMesh(context.scene, std::move(kept->mesh), shaping);
+        } else {
+            triangles = makeNativeFarMesh(context.scene, plan, shaping, &bake);
+        }
         if (!bake.done) {
             // Without its picture the engine cannot show the far version, so the send has none.
             context.scene.instances.resize(before);
@@ -885,14 +1028,31 @@ public:
         const fs::path folder = state->staging / "Textures";
         std::error_code ec;
         fs::create_directories(folder, ec);
+        if (!again) {
+            kept.emplace();
+            kept->sourceTriangles = bake.sourceTriangles;
+            kept->colourSize = bake.colour.size;
+            kept->glowSize = bake.glow.size;
+            kept->hasGlow = bake.hasGlow;
+        }
         Status colourStatus;
         Status glowStatus;
-        tbb::parallel_invoke([&] { colourStatus = writePng(folder / pathFromUtf8(colourName), bake.colour); },
-                             [&] {
-                                 if (bake.hasGlow) glowStatus = writePng(folder / pathFromUtf8(glowName), bake.glow);
-                             });
+        tbb::parallel_invoke(
+            [&] {
+                if (!again && !encodePng(bake.colour, kept->colour)) kept->colour.clear();
+                colourStatus = writePng(folder / pathFromUtf8(colourName), kept->colour);
+            },
+            [&] {
+                if (!bake.hasGlow) return;
+                if (!again && !encodePng(bake.glow, kept->glow)) kept->glow.clear();
+                glowStatus = writePng(folder / pathFromUtf8(glowName), kept->glow);
+            });
         if (!colourStatus.ok()) return colourStatus;
         if (!glowStatus.ok()) return glowStatus;
+        if (!again && !inputs.empty()) {
+            kept->mesh = context.scene.meshes[context.scene.instances.back().mesh];
+            if (kept->mesh.uvs.size() == 1) keptwork::writeKept(keptFile, inputs, packFar(*kept));
+        }
         const fs::path finalFolder = state->outputRoot / "Textures";
         NativeMaterial material;
         material.key = bake.material;

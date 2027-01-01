@@ -1,5 +1,6 @@
 #include "Sheets.h"
 
+#include "../KeptWork.h"
 #include "ExportState.h"
 
 #include "plynth/core/ExportBudget.h"
@@ -22,6 +23,7 @@
 #include <type_traits>
 #include <fstream>
 #include <set>
+#include <string_view>
 #include <tuple>
 
 namespace plynth {
@@ -224,7 +226,31 @@ struct PictureCheck {
     int height = 0;
 };
 
-PictureCheck checkPictures(const NativeMaterial& m)
+// The size, depth and channels of a picture, zero for one that cannot be read.
+struct PictureFacts {
+    int width = 0;
+    int height = 0;
+    int depth = 0;
+    int channels = 0;
+};
+
+// The facts of a picture, read from the file once and kept for as long as the file stays the same.
+PictureFacts factsOf(const fs::path& file, keptwork::Records& known)
+{
+    const std::string name = pathToUtf8(file);
+    const std::string mark = keptwork::markText(keptwork::markOf(file));
+    if (const auto kept = known.find(name, mark)) {
+        const std::vector<int> numbers = kept->get<std::vector<int>>();
+        if (numbers.size() == 4) return {numbers[0], numbers[1], numbers[2], numbers[3]};
+    }
+    const cv::Mat image = readImage(file);
+    if (image.empty()) return {};
+    const PictureFacts facts{image.cols, image.rows, image.depth(), image.channels()};
+    known.put(name, mark, std::vector<int>{facts.width, facts.height, facts.depth, facts.channels});
+    return facts;
+}
+
+PictureCheck checkPictures(const NativeMaterial& m, keptwork::Records& known)
 {
     PictureCheck out;
     if (m.textures.empty()) {
@@ -241,19 +267,19 @@ PictureCheck checkPictures(const NativeMaterial& m)
             out.reason = "has two pictures for one role";
             return out;
         }
-        const cv::Mat image = readImage(t.file);
-        if (image.empty()) {
+        const PictureFacts image = factsOf(t.file, known);
+        if (image.width == 0 || image.height == 0) {
             out.reason = "has a picture that cannot be read";
             return out;
         }
-        if ((image.depth() != CV_8U && image.depth() != CV_16U) || (image.channels() != 1 && image.channels() != 3 && image.channels() != 4)) {
+        if ((image.depth != CV_8U && image.depth != CV_16U) || (image.channels != 1 && image.channels != 3 && image.channels != 4)) {
             out.reason = "has a picture in a format a page cannot hold without a change";
             return out;
         }
         if (out.width == 0) {
-            out.width = image.cols;
-            out.height = image.rows;
-        } else if (out.width != image.cols || out.height != image.rows) {
+            out.width = image.width;
+            out.height = image.height;
+        } else if (out.width != image.width || out.height != image.height) {
             out.reason = "has pictures of different sizes";
             return out;
         }
@@ -435,10 +461,48 @@ cv::Mat bandOf(const cv::Mat& picture, int first, int rows, int pad)
     return out;
 }
 
-// Writes one picture of a page, the pictures of the members put in their places, and returns its file or an error text.
-std::string writePage(const NativeScene& scene, const std::vector<Member*>& members, const std::string& role, bool atlasMode,
-                      const fs::path& file, LibraryTexture& made)
+// Everything one picture of a page is made from: the pictures of its members and where each goes.
+std::string pageInputs(const NativeScene& scene, const std::vector<Member*>& members, const std::string& role, bool atlasMode)
 {
+    keptwork::Packer inputs;
+    inputs.text("page 1");
+    inputs.text(role);
+    inputs.value(static_cast<char>(atlasMode ? 1 : 0));
+    inputs.value(members[0]->pageWidth);
+    inputs.value(members[0]->pageHeight);
+    for (const Member* m : members) {
+        const LibraryTexture* t = textureOf(scene.materials[m->material], role);
+        inputs.text(t ? keptwork::fileText(t->file) : std::string());
+        inputs.text(t ? t->hash : std::string());
+        for (const int v : {m->placeX, m->placeY, m->pad, m->band.first, m->band.second}) inputs.value(v);
+    }
+    return sha1Hex(inputs.bytes);
+}
+
+// Writes one picture of a page, the pictures of the members put in their places, and returns its file or an error text. A
+// page an earlier export made from the same pictures stays as it is, so nothing that copies it has to copy it again.
+std::string writePage(const NativeScene& scene, const std::vector<Member*>& members, const std::string& role, bool atlasMode,
+                      const fs::path& file, LibraryTexture& made, keptwork::Records& pagesMade)
+{
+    const std::string recordName = pathToUtf8(file.filename());
+    const std::string recordInputs = pageInputs(scene, members, role, atlasMode);
+    const auto finish = [&](int bits, const std::string& hash) {
+        const LibraryTexture* first = textureOf(scene.materials[members[0]->material], role);
+        made.file = file;
+        made.role = role;
+        made.colourSpace = first->colourSpace;
+        made.bits = bits;
+        made.width = members[0]->pageWidth;
+        made.height = members[0]->pageHeight;
+        made.hash = hash;
+    };
+    if (const auto kept = pagesMade.find(recordName, recordInputs)) {
+        const std::optional<keptwork::FileMark> mark = keptwork::markOf(file);
+        if (mark && keptwork::markText(mark) == kept->at("mark").get<std::string>()) {
+            finish(kept->at("bits").get<int>(), kept->at("hash").get<std::string>());
+            return {};
+        }
+    }
     std::vector<cv::Mat> pictures;
     int channels = 1;
     int bits = 8;
@@ -478,16 +542,9 @@ std::string writePage(const NativeScene& scene, const std::vector<Member*>& memb
         out.write(reinterpret_cast<const char*>(encoded.data()), static_cast<std::streamsize>(encoded.size()));
         if (!out) return pathToUtf8(file);
     }
-    Sha1 sha;
-    sha.add(std::string(reinterpret_cast<const char*>(encoded.data()), encoded.size()));
-    const LibraryTexture* first = textureOf(scene.materials[members[0]->material], role);
-    made.file = file;
-    made.role = role;
-    made.colourSpace = first->colourSpace;
-    made.bits = bits;
-    made.width = width;
-    made.height = height;
-    made.hash = sha.finish().substr(0, 16);
+    const std::string hash = sha1Hex(std::string_view(reinterpret_cast<const char*>(encoded.data()), encoded.size())).substr(0, 16);
+    finish(bits, hash);
+    pagesMade.put(recordName, recordInputs, {{"mark", keptwork::markText(keptwork::markOf(file))}, {"bits", bits}, {"hash", hash}});
     return {};
 }
 
@@ -698,7 +755,12 @@ Status runSheets(NativeBuildContext& context, bool atlasMode)
         if (!users[i].empty() && shared.count(i) == 0) candidates.push_back(i);
     }
     std::vector<PictureCheck> checks(candidates.size());
-    tbb::parallel_for(std::size_t(0), candidates.size(), [&](std::size_t k) { checks[k] = checkPictures(scene.materials[candidates[k]]); });
+    // The atlas and the trim sheets each have their own record, since a record drops what its step did not ask for.
+    const fs::path recordStem = state->work.empty() ? fs::path() : state->work / (atlasMode ? "atlas" : "trim");
+    const auto recordFile = [&](const char* ending) { return recordStem.empty() ? fs::path() : fs::path(recordStem).concat(ending); };
+    keptwork::Records pictureFacts(recordFile("_pictures.bin"));
+    tbb::parallel_for(std::size_t(0), candidates.size(), [&](std::size_t k) { checks[k] = checkPictures(scene.materials[candidates[k]], pictureFacts); });
+    pictureFacts.save();
     std::vector<Member> members;
     for (std::size_t k = 0; k < candidates.size(); ++k) {
         const NativeMaterial& material = scene.materials[candidates[k]];
@@ -762,14 +824,16 @@ Status runSheets(NativeBuildContext& context, bool atlasMode)
             for (std::size_t r = 0; r < roles.size(); ++r) jobs.push_back({p, roles[r], r});
         }
         std::vector<std::string> failed(jobs.size());
+        keptwork::Records pagesMade(recordFile("_pages.bin"));
         tbb::parallel_for(std::size_t(0), jobs.size(), [&](std::size_t j) {
             if (context.stop.stop_requested()) return;
             const Job& job = jobs[j];
             std::string part;
             for (const char c : job.role) part.push_back(std::isalnum(static_cast<unsigned char>(c)) ? c : '_');
             const std::string file = std::string(atlasMode ? "atlas" : "trim") + std::to_string(job.page + 1) + "_" + part + ".png";
-            failed[j] = writePage(scene, placed[job.page].members, job.role, atlasMode, folder / pathFromUtf8(file), placed[job.page].textures[job.slot]);
+            failed[j] = writePage(scene, placed[job.page].members, job.role, atlasMode, folder / pathFromUtf8(file), placed[job.page].textures[job.slot], pagesMade);
         });
+        pagesMade.save();
         if (context.stop.stop_requested()) return fail(ErrorCode::Cancelled, "The export was stopped.");
         for (const std::string& problem : failed) {
             if (!problem.empty()) return fail(ErrorCode::BadFile, "The picture " + problem + " could not be put on a " + (atlasMode ? "texture atlas." : "trim sheet."));

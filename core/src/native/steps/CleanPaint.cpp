@@ -3,6 +3,8 @@
 #include "plynth/core/Project.h"
 #include "plynth/core/native/NativeBuild.h"
 
+#include <oneapi/tbb/parallel_for.h>
+
 namespace plynth {
 
 namespace {
@@ -21,11 +23,13 @@ public:
         const nativeexport::State* state = nativeexport::g_state;
         const Project* project = context.input != nullptr ? context.input->project : nullptr;
         if (!state || !state->link || project == nullptr || !project->settings.look.weathering) return {};
-        for (NativeMesh& mesh : context.scene.meshes) {
-            if (mesh.colours.empty() || !mesh.weathering.empty()) continue;
+        std::vector<NativeMesh>& meshes = context.scene.meshes;
+        tbb::parallel_for(std::size_t(0), meshes.size(), [&](std::size_t m) {
+            NativeMesh& mesh = meshes[m];
+            if (mesh.colours.empty() || !mesh.weathering.empty()) return;
             mesh.weathering.assign(mesh.positions.size(), Float4{0.0f, 0.0f, 0.0f, 1.0f});
             setMeshHash(mesh);
-        }
+        });
         return {};
     }
 };

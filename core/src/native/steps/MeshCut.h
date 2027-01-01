@@ -15,7 +15,8 @@ Float3 moved(const NativeMatrix& matrix, Float3 point);
 
 // The triangles of level 0 whose entry in chosen is set (one entry for each triangle, in index order), on their own with
 // only the vertices they use. Slots keep their order, empty ones go, the simpler versions are dropped, collision stays.
-NativeMesh pickTriangles(const NativeMesh& mesh, const std::vector<char>& chosen);
+// A caller that changes the result itself passes false for hashed and works out the hash after.
+NativeMesh pickTriangles(const NativeMesh& mesh, const std::vector<char>& chosen, bool hashed = true);
 
 // Joins meshes into one: each added mesh is moved by its placement first, so the result is in world coordinates. Slots are
 // kept in the order of first use. The painted weathering and the baked wear stay, clean and neutral where a mesh has none.

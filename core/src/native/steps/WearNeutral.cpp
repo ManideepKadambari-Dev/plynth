@@ -2,6 +2,8 @@
 
 #include "plynth/core/native/NativeBuild.h"
 
+#include <oneapi/tbb/parallel_for.h>
+
 namespace plynth {
 
 namespace {
@@ -24,12 +26,12 @@ public:
         for (const NativeInstance& inst : scene.instances) {
             if (inst.group == "far" && inst.mesh < skip.size()) skip[inst.mesh] = 1;
         }
-        for (std::size_t m = 0; m < scene.meshes.size(); ++m) {
+        tbb::parallel_for(std::size_t(0), scene.meshes.size(), [&](std::size_t m) {
             NativeMesh& mesh = scene.meshes[m];
-            if (skip[m] || mesh.positions.empty() || mesh.colours.size() == mesh.positions.size()) continue;
+            if (skip[m] || mesh.positions.empty() || mesh.colours.size() == mesh.positions.size()) return;
             mesh.colours.assign(mesh.positions.size(), Float4{1.0f, 0.5f, 1.0f, 1.0f});
             setMeshHash(mesh);
-        }
+        });
         return {};
     }
 };

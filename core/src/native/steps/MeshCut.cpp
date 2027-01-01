@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <map>
 
 namespace plynth::nativecut {
@@ -37,7 +38,7 @@ Float3 moved(const NativeMatrix& m, Float3 p)
 }
 
 // The triangles of level 0 that are chosen, on their own.
-NativeMesh pickTriangles(const NativeMesh& mesh, const std::vector<char>& chosen)
+NativeMesh pickTriangles(const NativeMesh& mesh, const std::vector<char>& chosen, bool hashed)
 {
     NativeMesh out;
     out.name = mesh.name;
@@ -45,7 +46,8 @@ NativeMesh pickTriangles(const NativeMesh& mesh, const std::vector<char>& chosen
     out.hulls = mesh.hulls;
     out.translucent = mesh.translucent;
     out.uvs.resize(mesh.uvs.size());
-    std::map<std::uint32_t, std::uint32_t> remap;
+    constexpr std::uint32_t none = std::numeric_limits<std::uint32_t>::max();
+    std::vector<std::uint32_t> remap(mesh.positions.size(), none);
     std::vector<std::uint32_t> order;
     for (const NativeSubmesh& sub : mesh.submeshes) {
         NativeSubmesh next;
@@ -56,15 +58,11 @@ NativeMesh pickTriangles(const NativeMesh& mesh, const std::vector<char>& chosen
             if (triangle >= chosen.size() || !chosen[triangle]) continue;
             for (std::uint32_t c = 0; c < 3; ++c) {
                 const std::uint32_t old = mesh.indices[i + c];
-                const auto found = remap.find(old);
-                if (found == remap.end()) {
-                    const auto fresh = static_cast<std::uint32_t>(order.size());
-                    remap[old] = fresh;
+                if (remap[old] == none) {
+                    remap[old] = static_cast<std::uint32_t>(order.size());
                     order.push_back(old);
-                    out.indices.push_back(fresh);
-                } else {
-                    out.indices.push_back(found->second);
                 }
+                out.indices.push_back(remap[old]);
             }
         }
         next.indexCount = static_cast<std::uint32_t>(out.indices.size()) - next.firstIndex;
@@ -80,7 +78,7 @@ NativeMesh pickTriangles(const NativeMesh& mesh, const std::vector<char>& chosen
     for (std::size_t set = 0; set < mesh.uvs.size(); ++set) {
         for (const std::uint32_t old : order) out.uvs[set].push_back(old < mesh.uvs[set].size() ? mesh.uvs[set][old] : Float2{});
     }
-    setMeshHash(out);
+    if (hashed) setMeshHash(out);
     return out;
 }
 
