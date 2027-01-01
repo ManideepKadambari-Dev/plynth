@@ -1,5 +1,6 @@
 #include "BakeWear.h"
 
+#include "../KeptWork.h"
 #include "ExportState.h"
 
 #include "plynth/core/native/NativeBuild.h"
@@ -10,8 +11,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <filesystem>
 #include <map>
 #include <numbers>
+#include <optional>
 #include <unordered_map>
 
 namespace plynth {
@@ -340,8 +343,8 @@ void addWorldTriangles(const NativeMesh& mesh, const NativeMatrix& m, const std:
 }
 
 // The wear layer of one placed mesh: for each point, occlusion from rays out of the surface, thickness from a ray into it
-// and the edge value from its sharpest edge. The number of rays cast is added to rays.
-std::vector<Float4> bakeMesh(const NativeMesh& mesh, const NativeMatrix& m, const Tree& tree, long long& rays)
+// and the edge value from its sharpest edge.
+std::vector<Float4> bakeMesh(const NativeMesh& mesh, const NativeMatrix& m, const Tree& tree)
 {
     const std::size_t count = mesh.positions.size();
     std::vector<Float4> out(count, Float4{1.0f, 0.5f, 1.0f, 1.0f});
@@ -375,7 +378,6 @@ std::vector<Float4> bakeMesh(const NativeMesh& mesh, const NativeMatrix& m, cons
         }
         out[i] = Float4{static_cast<float>(ao), static_cast<float>(edgeValue(angles[i])), static_cast<float>(thick), 1.0f};
     });
-    if (!tree.empty()) rays += static_cast<long long>(count) * (kRays + 1);
     return out;
 }
 
@@ -384,6 +386,8 @@ std::vector<Float4> bakeMesh(const NativeMesh& mesh, const NativeMatrix& m, cons
 }
 
 namespace {
+
+namespace fs = std::filesystem;
 
 constexpr int kBakeOrder = 90;
 
@@ -410,6 +414,11 @@ public:
         const SceneMaterials shown(scene);
         std::vector<char> baked(scene.meshes.size(), 0);
         std::vector<std::array<Float3, 3>> triangles;
+        // Every baked mesh can shade every other, so the layers of an earlier export hold only for the same meshes at the
+        // same places with the same see-through faces.
+        keptwork::Packer inputs;
+        inputs.text("wear 1");
+        bool hashed = true;
         long long objects = 0;
         for (std::size_t m = 0; m < scene.meshes.size(); ++m) {
             const NativeMesh& mesh = scene.meshes[m];
@@ -418,29 +427,43 @@ public:
             if (inst.kind == "kit" || inst.kind == "light" || inst.group == "far" || (state->link && inst.library)) continue;
             baked[m] = 1;
             ++objects;
+            hashed = hashed && !mesh.hash.empty();
+            inputs.text(mesh.hash);
+            inputs.value(inst.transform);
             if (mesh.translucent) continue;
             std::vector<char> skip(mesh.submeshes.size(), 0);
             for (std::size_t s = 0; s < mesh.submeshes.size(); ++s) {
                 skip[s] = shown.seesThrough(shown.ofInstance(inst, mesh, s)) ? 1 : 0;
             }
+            inputs.list(skip);
             nativewear::addWorldTriangles(mesh, inst.transform, skip, triangles);
         }
         if (context.stop.stop_requested()) return fail(ErrorCode::Cancelled, "The export was stopped.");
-        const nativewear::Tree tree(std::move(triangles));
         long long rays = 0;
         long long vertices = 0;
-        for (std::size_t m = 0; m < scene.meshes.size(); ++m) {
-            NativeMesh& mesh = scene.meshes[m];
-            if (baked[m]) {
-                const NativeInstance& inst = scene.instances[instancesOf[m][0]];
-                mesh.colours = nativewear::bakeMesh(mesh, inst.transform, tree, rays);
-                vertices += static_cast<long long>(mesh.positions.size());
-            } else {
-                mesh.colours.assign(mesh.positions.size(), Float4{1.0f, 0.5f, 1.0f, 1.0f});
+        const bool empty = triangles.empty();
+        const fs::path keptFile = state->work.empty() || !hashed ? fs::path() : state->work / "kept" / (state->link ? "wear_link.bin" : "wear_plain.bin");
+        if (!takeKept(scene, baked, keptFile, inputs.bytes)) {
+            const nativewear::Tree tree(std::move(triangles));
+            for (std::size_t m = 0; m < scene.meshes.size(); ++m) {
+                if (!baked[m]) continue;
+                NativeMesh& mesh = scene.meshes[m];
+                mesh.colours = nativewear::bakeMesh(mesh, scene.instances[instancesOf[m][0]].transform, tree);
+                if (context.stop.stop_requested()) return fail(ErrorCode::Cancelled, "The export was stopped.");
             }
-            setMeshHash(mesh);
-            if (context.stop.stop_requested()) return fail(ErrorCode::Cancelled, "The export was stopped.");
+            keep(scene, baked, keptFile, inputs.bytes);
         }
+        for (std::size_t m = 0; m < scene.meshes.size(); ++m) {
+            if (baked[m]) vertices += static_cast<long long>(scene.meshes[m].positions.size());
+        }
+        if (!empty) rays = vertices * (nativewear::kRays + 1);
+        // The library's meshes are most of a building's data, so the hashes are worked out side by side.
+        tbb::parallel_for(std::size_t(0), scene.meshes.size(), [&](std::size_t m) {
+            NativeMesh& mesh = scene.meshes[m];
+            if (!baked[m]) mesh.colours.assign(mesh.positions.size(), Float4{1.0f, 0.5f, 1.0f, 1.0f});
+            setMeshHash(mesh);
+        });
+        if (context.stop.stop_requested()) return fail(ErrorCode::Cancelled, "The export was stopped.");
         Json report = Json::object();
         report["layer"] = nativewear::kLayer;
         report["objects"] = objects;
@@ -449,6 +472,38 @@ public:
         report["rays"] = rays;
         state->sheets["bake_wear"] = std::move(report);
         return {};
+    }
+
+private:
+    // Gives the baked meshes the layers an earlier export kept for the same inputs. False when there are none.
+    static bool takeKept(NativeScene& scene, const std::vector<char>& baked, const fs::path& file, const std::string& inputs)
+    {
+        const std::optional<std::string> bytes = keptwork::readKept(file, inputs);
+        if (!bytes) return false;
+        keptwork::Unpacker in(*bytes);
+        std::vector<std::vector<Float4>> layers;
+        for (std::size_t m = 0; m < scene.meshes.size(); ++m) {
+            if (!baked[m]) continue;
+            layers.push_back(in.list<Float4>());
+            if (layers.back().size() != scene.meshes[m].positions.size()) return false;
+        }
+        if (!in.finished()) return false;
+        std::size_t next = 0;
+        for (std::size_t m = 0; m < scene.meshes.size(); ++m) {
+            if (baked[m]) scene.meshes[m].colours = std::move(layers[next++]);
+        }
+        return true;
+    }
+
+    // Keeps the layers of the baked meshes for the next export.
+    static void keep(const NativeScene& scene, const std::vector<char>& baked, const fs::path& file, const std::string& inputs)
+    {
+        if (file.empty()) return;
+        keptwork::Packer out;
+        for (std::size_t m = 0; m < scene.meshes.size(); ++m) {
+            if (baked[m]) out.list(scene.meshes[m].colours);
+        }
+        keptwork::writeKept(file, inputs, out.bytes);
     }
 };
 

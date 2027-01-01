@@ -5,6 +5,7 @@
 #include "SlotLook.h"
 
 #include "../GlbInternal.h"
+#include "../KeptWork.h"
 
 #include "plynth/core/BlenderDownload.h"
 #include "plynth/core/ProjectFiles.h"
@@ -193,7 +194,7 @@ struct Job {
 };
 
 // Makes one picture smaller, or takes the copy an earlier export made of the same picture at the same size.
-void makeSmaller(Job& job, const fs::path& work, bool write)
+void makeSmaller(Job& job, const fs::path& work, bool write, keptwork::Records& hashes)
 {
     cv::Mat picture;
     int width = job.source.width;
@@ -237,13 +238,20 @@ void makeSmaller(Job& job, const fs::path& work, bool write)
         }
         job.made.bits = small.depth() == CV_16U ? 16 : 8;
     }
-    const FileHash hash = sha256OfFile(file);
-    if (!hash.status.ok() || hash.sha256.size() < 16) {
-        job.problem = "could not be read back";
-        return;
+    const std::string recordName = pathToUtf8(file);
+    const std::string mark = keptwork::markText(keptwork::markOf(file));
+    if (const auto known = hashes.find(recordName, mark)) {
+        job.made.hash = known->get<std::string>();
+    } else {
+        const FileHash hash = sha256OfFile(file);
+        if (!hash.status.ok() || hash.sha256.size() < 16) {
+            job.problem = "could not be read back";
+            return;
+        }
+        job.made.hash = hash.sha256.substr(0, 16);
+        hashes.put(recordName, mark, job.made.hash);
     }
     job.made.file = file;
-    job.made.hash = hash.sha256.substr(0, 16);
     job.folder = name;
     job.smaller = true;
 }
@@ -337,6 +345,7 @@ public:
         if (jobs.empty()) return {};
 
         const fs::path work = (state->work.empty() ? state->staging : state->work) / "limits";
+        keptwork::Records hashes(state->work.empty() ? fs::path() : state->work / "kept" / "limit_hashes.bin");
         for (std::size_t first = 0; first < jobs.size();) {
             std::size_t last = first;
             long long pixels = 0;
@@ -345,9 +354,10 @@ public:
                 ++last;
             }
             if (context.stop.stop_requested()) return fail(ErrorCode::Cancelled, "The export was stopped.");
-            tbb::parallel_for(first, last, [&](std::size_t j) { makeSmaller(jobs[j], work, state->write); });
+            tbb::parallel_for(first, last, [&](std::size_t j) { makeSmaller(jobs[j], work, state->write, hashes); });
             first = last;
         }
+        hashes.save();
 
         std::map<std::string, const Job*> madeOf;
         std::set<std::string> folders;

@@ -6,6 +6,8 @@
 
 #include "plynth/core/native/NativeBuild.h"
 
+#include <oneapi/tbb/parallel_for.h>
+
 #include <algorithm>
 #include <cctype>
 #include <initializer_list>
@@ -383,46 +385,73 @@ void cutLibraryGlass(NativeScene& scene)
         placements[inst.mesh].push_back(i);
         if (inst.opening) whole.insert(inst.mesh);
     }
+    // Each mesh is cut on its own, so they are cut side by side and put into the scene after, in order.
+    struct Cut {
+        std::size_t mesh = 0;
+        const std::vector<std::size_t>* placements = nullptr;
+        bool made = false;
+        std::vector<char> clear;
+        std::vector<NativeSubmesh> submeshes;
+        NativeMesh solid;
+        NativeMesh glass;
+    };
+    std::vector<Cut> cuts;
     for (const auto& [m, list] : placements) {
         if (whole.count(m) != 0) continue;
-        const NativeMesh mesh = scene.meshes[m];
+        Cut cut;
+        cut.mesh = m;
+        cut.placements = &list;
+        cuts.push_back(std::move(cut));
+    }
+    tbb::parallel_for(std::size_t(0), cuts.size(), [&](std::size_t at) {
+        Cut& cut = cuts[at];
+        const std::vector<std::size_t>& list = *cut.placements;
+        const NativeMesh& mesh = scene.meshes[cut.mesh];
         const auto clearOf = [&](const NativeInstance& inst) {
             std::vector<char> clear;
             for (std::size_t s = 0; s < mesh.submeshes.size(); ++s) clear.push_back(seesThrough(scene, look, inst, s, mesh.submeshes[s].slot) ? 1 : 0);
             return clear;
         };
         const std::vector<char> clear = clearOf(scene.instances[list.front()]);
-        if (std::count(clear.begin(), clear.end(), 1) == 0 || std::count(clear.begin(), clear.end(), 0) == 0) continue;
+        if (std::count(clear.begin(), clear.end(), 1) == 0 || std::count(clear.begin(), clear.end(), 0) == 0) return;
         // Copies that differ in what is glass keep the mesh as it is.
-        if (std::any_of(list.begin(), list.end(), [&](std::size_t i) { return clearOf(scene.instances[i]) != clear; })) continue;
+        if (std::any_of(list.begin(), list.end(), [&](std::size_t i) { return clearOf(scene.instances[i]) != clear; })) return;
         std::vector<char> solidFaces(mesh.indices.size() / 3, 1);
         std::vector<char> clearFaces(mesh.indices.size() / 3, 0);
         for (std::size_t s = 0; s < mesh.submeshes.size(); ++s) {
             if (!clear[s]) continue;
             const NativeSubmesh& sub = mesh.submeshes[s];
-            for (std::uint32_t at = sub.firstIndex; at + 2 < sub.firstIndex + sub.indexCount; at += 3) {
-                solidFaces[at / 3] = 0;
-                clearFaces[at / 3] = 1;
+            for (std::uint32_t k = sub.firstIndex; k + 2 < sub.firstIndex + sub.indexCount; k += 3) {
+                solidFaces[k / 3] = 0;
+                clearFaces[k / 3] = 1;
             }
         }
-        NativeMesh solid = nativecut::pickTriangles(mesh, solidFaces);
-        solid.translucent = false;
-        setMeshHash(solid);
-        NativeMesh glass = nativecut::pickTriangles(mesh, clearFaces);
-        glass.name = mesh.name + "_Glass";
-        glass.translucent = true;
-        glass.collision = AssemblyCollision::None;
-        glass.hulls.clear();
-        setMeshHash(glass);
-        scene.meshes[m] = std::move(solid);
-        const std::size_t glassMesh = addSceneMesh(scene, std::move(glass));
-        for (const std::size_t i : list) {
+        cut.solid = nativecut::pickTriangles(mesh, solidFaces, false);
+        cut.solid.translucent = false;
+        setMeshHash(cut.solid);
+        cut.glass = nativecut::pickTriangles(mesh, clearFaces, false);
+        cut.glass.name = mesh.name + "_Glass";
+        cut.glass.translucent = true;
+        cut.glass.collision = AssemblyCollision::None;
+        cut.glass.hulls.clear();
+        setMeshHash(cut.glass);
+        cut.clear = clear;
+        cut.submeshes = mesh.submeshes;
+        cut.made = true;
+    });
+    for (Cut& done : cuts) {
+        if (!done.made) continue;
+        const std::vector<char>& clear = done.clear;
+        const std::vector<NativeSubmesh>& submeshes = done.submeshes;
+        scene.meshes[done.mesh] = std::move(done.solid);
+        const std::size_t glassMesh = addSceneMesh(scene, std::move(done.glass));
+        for (const std::size_t i : *done.placements) {
             NativeInstance pane = scene.instances[i];
             std::vector<std::string> solidKeys;
             std::vector<std::string> clearKeys;
-            for (std::size_t s = 0; s < mesh.submeshes.size(); ++s) {
-                if (mesh.submeshes[s].indexCount == 0) continue; // the cut leaves it out
-                const std::size_t shown = look.of(pane, s, mesh.submeshes[s].slot);
+            for (std::size_t s = 0; s < submeshes.size(); ++s) {
+                if (submeshes[s].indexCount == 0) continue; // the cut leaves it out
+                const std::size_t shown = look.of(pane, s, submeshes[s].slot);
                 (clear[s] ? clearKeys : solidKeys).push_back(shown == kNoMaterial ? std::string() : scene.materials[shown].key);
             }
             pane.mesh = glassMesh;

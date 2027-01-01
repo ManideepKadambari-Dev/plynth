@@ -6,6 +6,8 @@
 #include "plynth/core/catalog/MaterialClass.h"
 #include "plynth/core/native/SceneMaterials.h"
 
+#include <oneapi/tbb/parallel_for.h>
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -191,12 +193,24 @@ std::vector<QualityCheckResult> runNativeQualityChecks(const NativeScene& scene,
 
     std::vector<std::vector<SubStats>> stats(scene.meshes.size());
     std::vector<long long> slivers(scene.meshes.size(), 0);
-    std::vector<bool> counted(scene.meshes.size(), false);
-    for (const auto& instance : scene.instances) {
-        if (instance.mesh >= scene.meshes.size() || counted[instance.mesh])
-            continue;
-        counted[instance.mesh] = true;
-        stats[instance.mesh] = subStats(scene.meshes[instance.mesh], slivers[instance.mesh]);
+    // Whether the UVs of a piece of furniture overlap. Building surfaces tile on purpose, so they are not looked at.
+    std::vector<char> overlaps(scene.meshes.size(), 0);
+    {
+        std::vector<const NativeInstance*> firstOf;
+        std::vector<char> counted(scene.meshes.size(), 0);
+        for (const auto& instance : scene.instances) {
+            if (instance.mesh >= scene.meshes.size() || counted[instance.mesh])
+                continue;
+            counted[instance.mesh] = 1;
+            firstOf.push_back(&instance);
+        }
+        // Every triangle of the building is measured here, so the meshes are shared out over the cores.
+        tbb::parallel_for(std::size_t(0), firstOf.size(), [&](std::size_t i) {
+            const std::size_t m = firstOf[i]->mesh;
+            stats[m] = subStats(scene.meshes[m], slivers[m]);
+            if (firstOf[i]->kind == "item" && uvsOverlap(scene.meshes[m]))
+                overlaps[m] = 1;
+        });
     }
 
     {
@@ -311,8 +325,7 @@ std::vector<QualityCheckResult> runNativeQualityChecks(const NativeScene& scene,
             if (empty)
                 warnings.add(name + " has " + std::to_string(empty) + " face" + (empty == 1 ? "" : "s") + " whose UVs have no area.", name,
                              instance.id);
-            // Building surfaces tile on purpose, so only furniture is looked at.
-            if (instance.kind == "item" && uvsOverlap(mesh))
+            if (overlaps[instance.mesh])
                 warnings.add(name + " has UVs that overlap, so a baked map would share space.", name, instance.id);
         }
         Collector all;

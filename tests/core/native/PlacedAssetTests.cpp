@@ -2,9 +2,13 @@
 #include "StepTestSupport.h"
 #include "../MaterialCatalogSupport.h"
 
+#include "native/steps/AssetPlacement.h"
 #include "native/steps/GlbPictures.h"
 #include "native/steps/Pictures.h"
 
+#include <plynth/core/BlenderDownload.h>
+#include <plynth/core/Build.h>
+#include <plynth/core/Export.h>
 #include <plynth/core/OpeningAssets.h>
 #include <plynth/core/native/LibraryGlb.h>
 #include <plynth/core/native/SceneMaterials.h>
@@ -266,6 +270,85 @@ TEST_CASE("an asset converted by an older Plynth or from another source is conve
         CHECK(f.context.problems[0].severity == BuildSeverity::Warning);
         CHECK(f.context.scene.instances.size() == 2);
     }
+}
+
+TEST_CASE("the hash of an asset's source file is kept between builds until the file changes", "[core][native][items][assets][kept]") {
+    Library library("placed-source-kept");
+    library.add("chair_a", {{"seat", boxMesh({-0.2, -0.2, 0.0}, {0.2, 0.2, 0.4}, "Fabric")}});
+    const fs::path folder = library.paths.assetItems / "chair_a";
+    std::ofstream(folder / "asset.nothing", std::ios::binary) << "a model";
+    AssetGlbManifestRead manifest = readAssetGlbManifest(folder);
+    requireOk(manifest.status);
+    manifest.manifest.sourceFile = "asset.nothing";
+    const FileHash source = sha256OfFile(folder / "asset.nothing");
+    requireOk(source.status);
+    manifest.manifest.sourceHash = source.sha256.substr(0, 16);
+    requireOk(writeAssetGlbManifest(folder, manifest.manifest));
+    BuildPlan plan;
+    FloorBuild floor;
+    floor.id = "f1";
+    ItemBuild item;
+    item.id = "i1";
+    item.asset = "chair_a";
+    floor.items = {item};
+    plan.floors = {floor};
+    const fs::path project = library.dir.path() / "Project";
+    const fs::path kept = project / std::string(kBuildFolderName) / std::string(kExportWorkFolder) / "sources_items.bin";
+    const auto build = [&] {
+        Steps f(plan, library);
+        f.input.projectFolder = project;
+        requireOk(runStep("items", f.context));
+        CHECK(f.context.scene.instances.size() == 1);
+        return f.context.problems.size();
+    };
+    CHECK(build() == 0);
+    REQUIRE(fs::exists(kept));
+    const auto written = fs::last_write_time(kept);
+    CHECK(build() == 0);
+    CHECK(fs::last_write_time(kept) == written);
+    std::ofstream(kept, std::ios::binary) << "broken";
+    CHECK(build() == 0);
+    // Another source is noticed although its hash was kept.
+    std::ofstream(folder / "asset.nothing", std::ios::binary) << "another model";
+    CHECK(build() == 1);
+}
+
+TEST_CASE("placements of one asset share its meshes and a walk through one has its own", "[core][native][items][assets]") {
+    Library library("placed-shared");
+    library.add("chair_a", {{"seat", boxMesh({-0.2, -0.2, 0.0}, {0.2, 0.2, 0.4}, "Fabric")}, {"back", boxMesh({-0.2, 0.1, 0.4}, {0.2, 0.2, 0.9}, "Fabric")}});
+    BuildPlan plan;
+    NativeBuildInput input;
+    input.plan = &plan;
+    input.library = library.paths;
+    NativeBuildContext context;
+    context.input = &input;
+    nativesteps::AssetPlacement chair;
+    chair.asset = "chair_a";
+    chair.object = "chair";
+    nativesteps::AssetPlacement open = chair;
+    open.object = "open";
+    open.walkThrough = true;
+    nativesteps::AssetPlacement third = chair;
+    third.object = "third";
+    nativesteps::AssetPlacer together(context, "items");
+    together.prefetch({chair, open, third});
+    together.shareAll({chair, open, third});
+    for (const auto& p : {chair, open, third}) CHECK(together.place(p));
+    REQUIRE(context.scene.meshes.size() == 4);
+    for (const NativeMesh& mesh : context.scene.meshes) CHECK_FALSE(mesh.positions.empty());
+
+    // The same as placing them one by one.
+    NativeBuildContext single;
+    single.input = &input;
+    nativesteps::AssetPlacer alone(single, "items");
+    for (const auto& p : {chair, open, third}) CHECK(alone.place(p));
+    REQUIRE(single.scene.meshes.size() == context.scene.meshes.size());
+    for (std::size_t i = 0; i < single.scene.meshes.size(); ++i) {
+        CHECK(single.scene.meshes[i].name == context.scene.meshes[i].name);
+        CHECK(single.scene.meshes[i].hash == context.scene.meshes[i].hash);
+    }
+    REQUIRE(single.scene.instances.size() == context.scene.instances.size());
+    for (std::size_t i = 0; i < single.scene.instances.size(); ++i) CHECK(single.scene.instances[i].mesh == context.scene.instances[i].mesh);
 }
 
 TEST_CASE("an item given another material shows it and the same item beside it keeps its own", "[core][native][items][assets]") {

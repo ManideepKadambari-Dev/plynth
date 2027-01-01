@@ -3,7 +3,10 @@
 #include "StepSupport.h"
 
 #include "../ConvertSupport.h"
+#include "../KeptWork.h"
 #include "../UvFix.h"
+#include "plynth/core/Build.h"
+#include "plynth/core/Export.h"
 #include "plynth/core/ProjectFiles.h"
 #include "plynth/core/native/LibraryGlb.h"
 #include "plynth/core/native/SceneMaterials.h"
@@ -122,18 +125,36 @@ NativeMatrix placementMatrix(Vec3 location, double rx, double ry, double rz, Vec
 // Reads an asset (and converts it first when it has no asset.glb) once per variant.
 class AssetPlacer::Cache {
 public:
-    Cache(NativeBuildContext& context, std::string_view step, bool quiet) : context_(context), step_(step), quiet_(quiet) {}
+    Cache(NativeBuildContext& context, std::string_view step, bool quiet) : context_(context), step_(step), quiet_(quiet), sourceHashes_(hashFile(context, step)) {}
+
+    // Where the hashes of the assets' source files are kept between builds, one file for each step that places assets.
+    static std::filesystem::path hashFile(const NativeBuildContext& context, std::string_view step)
+    {
+        if (context.input->projectFolder.empty()) return {};
+        return buildFolder(context.input->projectFolder) / pathFromUtf8(kExportWorkFolder) / pathFromUtf8("sources_" + std::string(step) + ".bin");
+    }
+
+    // The hash of an asset's source file, worked out once for as long as the file stays the same.
+    std::string sourceHash(const std::filesystem::path& file)
+    {
+        const std::string name = pathToUtf8(file);
+        const std::string mark = keptwork::markText(keptwork::markOf(file));
+        if (const auto known = sourceHashes_.find(name, mark); known && known->is_string()) return known->get<std::string>();
+        const std::string hash = convert::fileHash16(file);
+        if (!hash.empty()) sourceHashes_.put(name, mark, hash);
+        return hash;
+    }
 
     // True for an asset.glb that is older than its source, was made by an older converter, or was made from another source
     // (its hash differs).
-    static bool isStale(const LibraryPaths& library, const std::string& asset)
+    bool isStale(const LibraryPaths& library, const std::string& asset)
     {
         const AssetGlbState state = assetGlbState(library, asset);
         if (state != AssetGlbState::Current) return state == AssetGlbState::Stale;
         const std::filesystem::path folder = library.assetItems / pathFromUtf8(asset);
         const AssetGlbManifestRead manifest = readAssetGlbManifest(folder);
         if (!manifest.status.ok()) return true;
-        const std::string now = convert::fileHash16(folder / pathFromUtf8(manifest.manifest.sourceFile));
+        const std::string now = sourceHash(folder / pathFromUtf8(manifest.manifest.sourceFile));
         return !now.empty() && now != manifest.manifest.sourceHash;
     }
 
@@ -216,6 +237,7 @@ public:
             if (assetGlbState(library, fresh[i]->asset) == AssetGlbState::Missing) need[i] = Need::Missing;
             else if (isStale(library, fresh[i]->asset)) need[i] = Need::Stale;
         });
+        sourceHashes_.save();
         std::vector<std::string> ids;
         std::vector<std::size_t> from;
         for (std::size_t i = 0; i < fresh.size(); ++i) {
@@ -247,7 +269,15 @@ public:
     {
         const Loaded& loaded = get(placement);
         if (!loaded.scene) return {};
-        const NativeScene& asset = *loaded.scene;
+        std::vector<AssetNode> out = named(placement, *loaded.scene, [&](std::size_t mesh) { return loaded.scene->meshes[mesh]; });
+        tbb::parallel_for(std::size_t(0), out.size(), [&](std::size_t i) { setMeshHash(out[i].mesh); });
+        return out;
+    }
+
+    // Names the nodes of an asset and their slots. meshOf gives the mesh of a node, a copy or the asset's own.
+    template <typename MeshOf>
+    std::vector<AssetNode> named(const AssetPlacement& placement, const NativeScene& asset, const MeshOf& meshOf)
+    {
         const std::string variantName = libraryVariantName(variantOf(placement));
         std::vector<AssetNode> out;
         for (std::size_t n = 0; n < asset.instances.size(); ++n) {
@@ -256,7 +286,7 @@ public:
             AssetNode made;
             made.part = node.object.empty() ? std::to_string(n + 1) : node.object;
             made.transform = node.transform;
-            made.mesh = asset.meshes[node.mesh];
+            made.mesh = meshOf(node.mesh);
             const bool swapped = nameSlots(placement, asset, node, made);
             made.mesh.name = "SM_" + convert::partName(placement.asset + "_" + made.part);
             if (swapped) made.mesh.name += "_" + variantName;
@@ -267,7 +297,6 @@ public:
             }
             out.push_back(std::move(made));
         }
-        tbb::parallel_for(std::size_t(0), out.size(), [&](std::size_t i) { setMeshHash(out[i].mesh); });
         return out;
     }
 
@@ -282,10 +311,16 @@ public:
     // The nodes of the asset as meshes of the scene, added the first time a variant is placed.
     const std::vector<Shared>& shared(const AssetPlacement& placement)
     {
-        const std::string key = keyOf(placement.asset, variantOf(placement)) + (placement.walkThrough ? "|open" : "");
+        const std::string key = sharedKeyOf(placement);
         if (const auto it = shared_.find(key); it != shared_.end()) return it->second;
+        return share(key, nodes(placement));
+    }
+
+    // Adds the nodes of an asset to the scene, for every placement with this key.
+    const std::vector<Shared>& share(const std::string& key, std::vector<AssetNode> nodes)
+    {
         std::vector<Shared>& list = shared_[key];
-        for (AssetNode& node : nodes(placement)) {
+        for (AssetNode& node : nodes) {
             // Two parts of one name with different meshes keep apart, since an engine names a mesh asset by it.
             const std::string wanted = node.mesh.name;
             const auto taken = [&] {
@@ -299,9 +334,56 @@ public:
         return list;
     }
 
+    // Puts the meshes of all the placements' assets into the scene in the order they are first placed, with their hashes
+    // worked out together. The assets' own meshes move there, so they are not held twice; nothing but place may be asked after.
+    void shareAll(const std::vector<AssetPlacement>& placements)
+    {
+        struct Waiting {
+            std::string key;
+            std::vector<AssetNode> nodes;
+        };
+        // How often each asset's meshes are needed: once for each way it is placed.
+        std::map<std::string, int> ways;
+        std::set<std::string> counted;
+        for (const AssetPlacement& p : placements) {
+            if (shared_.count(sharedKeyOf(p)) == 0 && counted.insert(sharedKeyOf(p)).second) ++ways[keyOf(p.asset, variantOf(p))];
+        }
+        std::vector<Waiting> waiting;
+        std::set<std::string> taken;
+        for (const AssetPlacement& p : placements) {
+            if (context_.stop.stop_requested()) return;
+            const std::string key = sharedKeyOf(p);
+            if (!get(p).scene || shared_.count(key) != 0 || !taken.insert(key).second) continue;
+            const std::string assetKey = keyOf(p.asset, variantOf(p));
+            NativeScene& asset = *cache_[assetKey].scene;
+            std::vector<int> users(asset.meshes.size(), 0);
+            for (const NativeInstance& node : asset.instances) {
+                if (node.mesh < users.size()) ++users[node.mesh];
+            }
+            const bool lastWay = --ways[assetKey] == 0;
+            const auto meshOf = [&](std::size_t mesh) -> NativeMesh {
+                if (lastWay && --users[mesh] == 0) return std::move(asset.meshes[mesh]);
+                return asset.meshes[mesh];
+            };
+            waiting.push_back({key, named(p, asset, meshOf)});
+        }
+        std::vector<NativeMesh*> meshes;
+        for (Waiting& w : waiting) {
+            for (AssetNode& node : w.nodes) meshes.push_back(&node.mesh);
+        }
+        tbb::parallel_for(std::size_t(0), meshes.size(), [&](std::size_t i) { setMeshHash(*meshes[i]); });
+        for (Waiting& w : waiting) share(w.key, std::move(w.nodes));
+    }
+
     NativeBuildContext& context() { return context_; }
 
 private:
+    // One key for the placements that show the same meshes.
+    static std::string sharedKeyOf(const AssetPlacement& placement)
+    {
+        return keyOf(placement.asset, variantOf(placement)) + (placement.walkThrough ? "|open" : "");
+    }
+
     static std::string keyOf(const std::string& asset, const LibraryAssetVariant& variant)
     {
         return asset + "|" + libraryVariantName(variant);
@@ -401,6 +483,7 @@ private:
     NativeBuildContext& context_;
     std::string step_;
     bool quiet_;
+    keptwork::Records sourceHashes_;
     std::map<std::string, Loaded> cache_;
     std::map<std::string, std::vector<Shared>> shared_;
     std::set<std::string> checked_;
@@ -414,6 +497,11 @@ AssetPlacer::~AssetPlacer() = default;
 void AssetPlacer::prefetch(const std::vector<AssetPlacement>& placements)
 {
     cache_->prefetch(placements);
+}
+
+void AssetPlacer::shareAll(const std::vector<AssetPlacement>& placements)
+{
+    cache_->shareAll(placements);
 }
 
 std::string AssetPlacer::problemOf(const AssetPlacement& placement)
@@ -488,7 +576,11 @@ public:
             if (placed && counter == 1) ++context.counts.items;
             if (placed && counter == 2) ++context.counts.stairs;
         };
-        if (pass == 1) placer.prefetch(listed);
+        if (pass == 1) {
+            placer.prefetch(listed);
+            placer.shareAll(listed);
+            if (context.stop.stop_requested()) return fail(ErrorCode::Cancelled, "The build was cancelled.");
+        }
         for (std::size_t f = 0; f < plan.floors.size(); ++f) {
             const FloorBuild& floor = plan.floors[f];
             for (const ItemBuild& item : floor.items) {
