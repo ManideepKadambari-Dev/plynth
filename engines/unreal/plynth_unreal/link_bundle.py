@@ -82,15 +82,27 @@ def set_materials(mesh, changed):
     return bool(library.set_mesh_materials(mesh, [index for index, _ in changed], [material for _, material in changed]))
 
 
-# Tells the plugin which materials the library meshes it is about to build show on their slots, so each is saved once.
-# meshes are their bundle entries with the library asset and the package path of each.
-def expect_materials(ctx, meshes):
+# Tells the plugin which materials the meshes it is about to build show on their slots, and the tags of the building's own,
+# so each is saved once. meshes are the bundle entries of the library with the library asset and the package path of each,
+# own those of the building with the package path of each.
+def expect_materials(ctx, meshes, own=()):
     library = plugin_library()
-    made = getattr(ctx, "library_made", None)
-    if not made or library is None or not hasattr(library, "set_next_materials"):
+    if library is None or not hasattr(library, "set_next_materials"):
         return
+    if own and hasattr(library, "set_next_tags"):
+        tags = ctx.own_tags()
+        library.set_next_tags(list(tags), [str(value) for value in tags.values()])
     from .steps.library_instances import slot_key
+    from .steps.slots import key_for
+    made = getattr(ctx, "library_made", None) or {}
     paths, slots, materials = [], [], []
+    for mesh, path in own if ctx.pack else ():
+        for slot in mesh.get("slots") or []:
+            material = ctx.instances.get(key_for(ctx, [slot]))
+            if material is not None:
+                paths.append(path)
+                slots.append(slot)
+                materials.append(material)
     for item, mesh, path in meshes:
         keys, wanted, _ = made.get((item["id"], item["variant"]), ({}, {}, {}))
         for slot in mesh.get("slots") or []:
@@ -352,7 +364,8 @@ def prepare(ctx, names, items=()):
                 user_slots.remember(ctx, ctx.mesh_path(entry["asset"]))
         if ids or with_textures:
             expect_materials(ctx, [(item, mesh, library_path(ctx, mesh)) for item, _, mesh in library
-                                   if mesh["id"] not in same])
+                                   if mesh["id"] not in same],
+                             [(entry, ctx.mesh_path(entry["asset"])) for entry in entries if entry["id"] not in same])
             result = run_part(path, bundle, ids, with_textures)
     except Exception as error:
         raise LinkError("import_failed", "The Plynth Link plugin failed: %s" % error)

@@ -132,6 +132,18 @@ void UPlynthLinkLibrary::SetNextMaterials(const TArray<FString>& MeshPaths, cons
 	}
 }
 
+// The tags for the building's own meshes of the next RunBundle.
+static TMap<FName, FString> NextTags;
+
+void UPlynthLinkLibrary::SetNextTags(const TArray<FString>& Names, const TArray<FString>& Values)
+{
+	NextTags.Empty();
+	for (int32 Index = 0; Index < FMath::Min(Names.Num(), Values.Num()); ++Index)
+	{
+		NextTags.Add(FName(*Names[Index]), Values[Index]);
+	}
+}
+
 // Says whether the next RunBundle leaves its meshes loaded and unsaved.
 static bool bKeepLoaded = false;
 
@@ -157,6 +169,7 @@ bool UPlynthLinkLibrary::RunBundle(const FString& BundlePath, const TArray<FStri
 	ON_SCOPE_EXIT
 	{
 		NextMaterials.Empty();
+		NextTags.Empty();
 		bKeepLoaded = false;
 	};
 	{
@@ -169,7 +182,7 @@ bool UPlynthLinkLibrary::RunBundle(const FString& BundlePath, const TArray<FStri
 	}
 	else
 	{
-		BuildLinkMeshes(Bundle, TSet<FString>(MeshIds), Meshes, Steps, Batches, NextMaterials, bKeepLoaded);
+		BuildLinkMeshes(Bundle, TSet<FString>(MeshIds), Meshes, Steps, Batches, NextMaterials, NextTags, bKeepLoaded);
 		for (const FLinkMeshResult& Mesh : Meshes)
 		{
 			bOk &= Mesh.State != TEXT("failed");

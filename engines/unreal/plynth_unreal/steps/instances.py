@@ -14,8 +14,9 @@ from ..registry import step
 # that shows it the same way uses one instance. A library material has one shared instance in Library/Materials
 # instead. An instance the user changed is left as it is and listed in ctx.edited, and so is the building's own
 # MI_<key> of an earlier send that the user changed. What a material shows that the master cannot carry is recorded
-# in the result and in ctx.not_exact by instance name.
-@step("instances", 70, "material_failed", applies=lambda ctx: ctx.pack)
+# in the result and in ctx.not_exact by instance name. Runs before the meshes, so each is built and saved once with its
+# materials on. Without a library the pictures come in with the meshes, and it runs after them (run_late).
+@step("instances", 23, "material_failed", applies=lambda ctx: ctx.pack and ctx.job["library"] is not None)
 def run(ctx):
     weathering = ctx.doc.get("weathering") is not None
     shape_wear = bool((ctx.job.get("looks") or {}).get("shape_wear"))
@@ -25,6 +26,12 @@ def run(ctx):
         wanted = instance_plan.plan(entry, ctx.texture_assets, weathering, shape_wear)
         accent_glow.apply(ctx, entry, wanted)
         ctx.instances[entry["key"]] = build(ctx, entry, wanted, parent, mode)
+
+
+# Makes the material instances of a job without a library.
+@step("instances_late", 70, "material_failed", applies=lambda ctx: ctx.pack and ctx.job["library"] is None)
+def run_late(ctx):
+    run(ctx)
 
 
 # Makes or updates the instance of one material entry where it belongs and returns it. owner is None for a building's

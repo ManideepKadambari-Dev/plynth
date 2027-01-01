@@ -604,7 +604,8 @@ namespace
 	}
 
 	// Waits for the builds of a started batch, then gives each mesh its collision and tags and notes the result.
-	void FinishBatch(const FLinkBundle& Bundle, TArray<TUniquePtr<FPending>>& Batch, double Start, TArray<FLinkMeshResult>& Results, FLinkSteps& Steps)
+	void FinishBatch(const FLinkBundle& Bundle, TArray<TUniquePtr<FPending>>& Batch, double Start, TArray<FLinkMeshResult>& Results, FLinkSteps& Steps,
+					 const TMap<FName, FString>& Tags)
 	{
 		const bool bTogether = Bundle.Settings.bBuildInParallel;
 		if (bTogether)
@@ -642,10 +643,17 @@ namespace
 				FMetaData& Meta = Mesh->GetOutermost()->GetMetaData();
 				Meta.SetValue(Mesh, SourceTag, *Pending.Source->Hash);
 				Meta.SetValue(Mesh, SettingsTag, *Pending.SettingsKey);
-				// Tagged before the save, or the send would load and save every library mesh again only for this.
+				// Tagged before the save, or the send would load and save every mesh again only for this.
 				if (!Pending.Source->LibraryAsset.IsEmpty())
 				{
 					Meta.SetValue(Mesh, LibraryTag, *(TEXT("asset:") + Pending.Source->LibraryAsset));
+				}
+				else
+				{
+					for (const TPair<FName, FString>& Tag : Tags)
+					{
+						Meta.SetValue(Mesh, Tag.Key, *Tag.Value);
+					}
 				}
 				Mesh->MarkPackageDirty();
 				if (!Pending.bExisted)
@@ -746,7 +754,8 @@ void FreeUnusedAssets(const TArray<UPackage*>& Packages)
 }
 
 void BuildLinkMeshes(const FLinkBundle& Bundle, const TSet<FString>& Wanted, TArray<FLinkMeshResult>& Results, FLinkSteps& Steps,
-					 TArray<FLinkBatch>& Batches, const FLinkSlotMaterials& Materials, bool bKeepLoaded)
+					 TArray<FLinkBatch>& Batches, const FLinkSlotMaterials& Materials,
+					 const TMap<FName, FString>& Tags, bool bKeepLoaded)
 {
 	TArray<TUniquePtr<FPending>> Batch;
 	TArray<FString> BatchPackages;
@@ -771,7 +780,7 @@ void BuildLinkMeshes(const FLinkBundle& Bundle, const TSet<FString>& Wanted, TAr
 	{
 		FRunning Done = MoveTemp(Running[0]);
 		Running.RemoveAt(0);
-		FinishBatch(Bundle, Done.Meshes, Done.Start, Results, Steps);
+		FinishBatch(Bundle, Done.Meshes, Done.Start, Results, Steps, Tags);
 		const FPlatformMemoryStats After = FPlatformMemory::GetStats();
 		Done.Report.UsedAfter = After.UsedPhysical;
 		Done.Report.PeakBytes = After.PeakUsedPhysical;

@@ -62,6 +62,7 @@ using FLinkSlotMaterials = TMap<FString, TMap<FName, TStrongObjectPtr<UMaterialI
 // Builds the wanted meshes (all of them when Wanted is empty) with every setting made before one build, skipping
 // a mesh whose asset already holds its hash. Builds run in batches whose estimated memory fits the bundle's budget and
 // the free floor above; each batch's memory is reported in Batches. A slot that shows nothing yet gets its material from
-// Materials before the build, so the mesh is saved once and not again for its materials.
+// Materials before the build, so the mesh is saved once and not again for its materials. Meshes that are not of the library get Tags for the same reason.
 void BuildLinkMeshes(const FLinkBundle& Bundle, const TSet<FString>& Wanted, TArray<FLinkMeshResult>& Results, FLinkSteps& Steps,
-					 TArray<FLinkBatch>& Batches, const FLinkSlotMaterials& Materials, bool bKeepLoaded = false);
+					 TArray<FLinkBatch>& Batches, const FLinkSlotMaterials& Materials,
+					 const TMap<FName, FString>& Tags, bool bKeepLoaded = false);

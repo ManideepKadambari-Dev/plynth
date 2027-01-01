@@ -212,16 +212,22 @@ class Context:
             paths += self.part_mesh_paths()
         return paths
 
+    # Returns the tags every asset of this building's own carries.
+    def own_tags(self):
+        return {ue.TAG_BUILDING: self.building, ue.TAG_PROJECT: self.job["project_folder"], ue.TAG_JOB: self.job["job_id"]}
+
     # Marks an asset as one this job keeps, tags it as this building's and records what happened to it.
     def claim(self, asset, path, action, source_hash=None):
         self.expected.add(path)
         if action in ("created", "updated"):
             facts.book().change(path)
-            ue.set_tag(asset, ue.TAG_BUILDING, self.building)
-            ue.set_tag(asset, ue.TAG_PROJECT, self.job["project_folder"])
-            ue.set_tag(asset, ue.TAG_JOB, self.job["job_id"])
+            tags = self.own_tags()
             if source_hash is not None:
-                ue.set_tag(asset, ue.TAG_SOURCE, source_hash)
+                tags[ue.TAG_SOURCE] = source_hash
+            for tag, value in tags.items():
+                # Writing a tag that is there already would have the asset saved again.
+                if ue.get_tag(asset, tag) != value:
+                    ue.set_tag(asset, tag, value)
         self.result.asset(path, ue.kind_of(asset), action)
 
     # Marks a shared library asset as one this job keeps and tags it as a library asset, not as one building's.

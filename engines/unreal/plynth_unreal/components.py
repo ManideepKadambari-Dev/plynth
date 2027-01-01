@@ -153,7 +153,8 @@ def materials(ctx, keys):
 # Writes everything a spec holds into its template: the place, the tags and what its kind carries.
 def write(ctx, template, item):
     values = item["values"]
-    place(template, values["transform"])
+    if item["kind"] not in ("switch", "openings", "near_lights"):  # these have no place of their own
+        place(template, values["transform"])
     ue.try_set(template, "component_tags", [unreal.Name(tag) for tag in bp.spec_tags(item)])
     kind = item["kind"]
     if kind == "mesh":

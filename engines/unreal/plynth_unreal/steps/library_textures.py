@@ -16,7 +16,7 @@ BATCHES_AHEAD = 4
 # Reads the library manifest and imports every texture of the building and of the library exports once, by content
 # hash, into Library/Textures, only when pack with materials is on. A texture that is already there with the same content is not imported again, and no
 # texture is ever deleted. The building's texture list and the library items' lists then name these assets.
-@step("library_textures", 49, "material_failed", applies=lambda ctx: ctx.job["library"] is not None)
+@step("library_textures", 21, "material_failed", applies=lambda ctx: ctx.job["library"] is not None)
 def run(ctx):
     ctx.library = library_manifest.read(ctx.source(ctx.job["library"]["manifest_file"]))
     index = library_manifest.texture_index(ctx.library)

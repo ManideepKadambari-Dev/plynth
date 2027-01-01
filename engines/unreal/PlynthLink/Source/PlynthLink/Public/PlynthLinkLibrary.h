@@ -67,6 +67,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Plynth Link")
 	static void HoldBlueprint(UBlueprint* Blueprint, bool bHold, bool bChanged);
 
+	// Gives the building's own meshes of the next RunBundle these tags before they are saved. Library meshes do not get them.
+	UFUNCTION(BlueprintCallable, Category = "Plynth Link")
+	static void SetNextTags(const TArray<FString>& Names, const TArray<FString>& Values);
+
 	// Adds many parts under one part of a Blueprint at once and returns them in the same order. Unreal's own way looks through
 	// the whole Blueprint several times for each part. Returns nothing, and adds nothing, when a name is taken or not allowed.
 	UFUNCTION(BlueprintCallable, Category = "Plynth Link")
