@@ -2018,6 +2018,7 @@ BuildPlan makeBuildPlan(const Project& given, const BuildAssetSource& assets, co
     std::optional<Project> ruined;
     if (afterTall.plan.ruin) ruined = withRuins(afterTall);
     const Project& project = ruined ? *ruined : afterTall;
+    const FloorFootprintScope footprints(project.plan);
     const std::uint32_t seed = project.settings.variation.seed;
     static const std::vector<AssetChoice> noChoices;
     BuildPlan plan;

@@ -218,9 +218,8 @@ void addSlopedTops(const Floor& floor, Clipper2Lib::PathsD& paths)
     }
 }
 
-}
-
-std::vector<PlanArea> floorFootprint(const Floor& floor)
+// Works out the footprint of a floor from its walls and rooms.
+std::vector<PlanArea> computeFootprint(const Floor& floor)
 {
     Clipper2Lib::PathsD paths;
     for (const Wall& wall : floor.walls) {
@@ -242,6 +241,33 @@ std::vector<PlanArea> floorFootprint(const Floor& floor)
     addSlopedTops(floor, paths);
     if (paths.empty()) return {};
     return run(Clipper2Lib::ClipType::Union, paths, {});
+}
+
+thread_local FloorFootprintScope* activeFootprintScope = nullptr;
+
+}
+
+FloorFootprintScope::FloorFootprintScope(const Plan& plan) : plan_(&plan), previous_(activeFootprintScope)
+{
+    activeFootprintScope = this;
+}
+
+FloorFootprintScope::~FloorFootprintScope()
+{
+    activeFootprintScope = previous_;
+}
+
+// Gives the remembered footprint when a scope of the floor's plan is open, else works it out.
+std::vector<PlanArea> floorFootprint(const Floor& floor)
+{
+    for (FloorFootprintScope* scope = activeFootprintScope; scope; scope = scope->previous_) {
+        const std::vector<Floor>& floors = scope->plan_->floors;
+        if (std::none_of(floors.begin(), floors.end(), [&](const Floor& f) { return &f == &floor; })) continue;
+        const auto found = scope->footprints_.find(&floor);
+        if (found != scope->footprints_.end()) return found->second;
+        return scope->footprints_.emplace(&floor, computeFootprint(floor)).first->second;
+    }
+    return computeFootprint(floor);
 }
 
 double floorRise(const Floor& floor)

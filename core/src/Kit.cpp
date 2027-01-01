@@ -8,10 +8,13 @@
 #include "plynth/core/WallGeometry.h"
 #include "plynth/core/WallSlope.h"
 
+#include <oneapi/tbb/parallel_for.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
+#include <map>
 #include <numbers>
 #include <optional>
 #include <sstream>
@@ -1926,11 +1929,16 @@ std::vector<std::string> kitCovers(const ModularKit& kit)
 }
 
 // The layout file's form.
-Json kitLayoutToJson(const ModularKit& kit, std::string_view projectName, std::string_view kitFile)
-{
-    const auto rounded = [](double v) { return std::round(v * 1e6) / 1e6; };
-    const auto idOrNull = [](const Id& id) { return id.empty() ? Json(nullptr) : Json(id); };
+namespace {
 
+double roundedLayout(double v)
+{
+    return std::round(v * 1e6) / 1e6;
+}
+
+// Everything of a layout but its placements, which come last in the file.
+Json kitLayoutHead(const ModularKit& kit, std::string_view projectName, std::string_view kitFile)
+{
     Json json = Json::object();
     json["format"] = std::string(kKitLayoutFormat);
     json["version"] = kKitLayoutVersion;
@@ -1954,39 +1962,96 @@ Json kitLayoutToJson(const ModularKit& kit, std::string_view projectName, std::s
         item["id"] = p.id;
         item["mesh"] = p.mesh;
         item["kind"] = std::string(kitPieceKindName(p.kind));
-        item["length"] = rounded(p.length);
-        item["height"] = rounded(p.height);
-        item["thickness"] = rounded(p.thickness);
+        item["length"] = roundedLayout(p.length);
+        item["height"] = roundedLayout(p.height);
+        item["thickness"] = roundedLayout(p.thickness);
         item["count"] = p.count;
         item["hash"] = p.hash;
         item["slots"] = p.slotNames;
         pieces.push_back(std::move(item));
     }
     json["pieces"] = std::move(pieces);
+    return json;
+}
 
+// The mesh name of each piece by its id.
+std::map<std::string, std::string> kitMeshNames(const ModularKit& kit)
+{
+    std::map<std::string, std::string> names;
+    for (const KitPiece& p : kit.pieces) names[p.id] = p.mesh;
+    return names;
+}
+
+Json kitPlacementToJson(const KitPlacement& pl, const std::map<std::string, std::string>& meshNames)
+{
+    const auto idOrNull = [](const Id& id) { return id.empty() ? Json(nullptr) : Json(id); };
+    const auto mesh = meshNames.find(pl.piece);
+    double degrees = std::fmod(roundedLayout(pl.rotationZ * 180.0 / std::numbers::pi), 360.0);
+    if (degrees < 0.0) degrees += 360.0;
+    if (degrees >= 360.0) degrees = 0.0;
+    Json item = Json::object();
+    item["piece"] = pl.piece;
+    item["mesh"] = mesh != meshNames.end() ? mesh->second : std::string(kKitMeshPrefix) + pl.piece;
+    item["floor"] = pl.floor;
+    item["wall"] = idOrNull(pl.wall);
+    item["point"] = idOrNull(pl.point);
+    item["location"] = Json::array({roundedLayout(pl.location.x), roundedLayout(pl.location.y), roundedLayout(pl.location.z)});
+    item["rotation_z_degrees"] = degrees;
+    item["materials"] = pl.materials;
+    item["slots"] = pl.slotNames;
+    return item;
+}
+
+// The text of a JSON value as the layout file has it.
+std::string layoutDump(const Json& json)
+{
+    return json.dump(2, ' ', false, Json::error_handler_t::replace);
+}
+
+}
+
+Json kitLayoutToJson(const ModularKit& kit, std::string_view projectName, std::string_view kitFile)
+{
+    Json json = kitLayoutHead(kit, projectName, kitFile);
+    const std::map<std::string, std::string> meshNames = kitMeshNames(kit);
     Json placements = Json::array();
-    for (const KitPlacement& pl : kit.placements) {
-        std::string mesh = std::string(kKitMeshPrefix) + pl.piece;
-        for (const KitPiece& p : kit.pieces) {
-            if (p.id == pl.piece) mesh = p.mesh;
-        }
-        double degrees = std::fmod(rounded(pl.rotationZ * 180.0 / std::numbers::pi), 360.0);
-        if (degrees < 0.0) degrees += 360.0;
-        if (degrees >= 360.0) degrees = 0.0;
-        Json item = Json::object();
-        item["piece"] = pl.piece;
-        item["mesh"] = mesh;
-        item["floor"] = pl.floor;
-        item["wall"] = idOrNull(pl.wall);
-        item["point"] = idOrNull(pl.point);
-        item["location"] = Json::array({rounded(pl.location.x), rounded(pl.location.y), rounded(pl.location.z)});
-        item["rotation_z_degrees"] = degrees;
-        item["materials"] = pl.materials;
-        item["slots"] = pl.slotNames;
-        placements.push_back(std::move(item));
-    }
+    for (const KitPlacement& pl : kit.placements) placements.push_back(kitPlacementToJson(pl, meshNames));
     json["placements"] = std::move(placements);
     return json;
+}
+
+std::string kitLayoutText(const ModularKit& kit, std::string_view projectName, std::string_view kitFile)
+{
+    Json head = kitLayoutHead(kit, projectName, kitFile);
+    head["placements"] = Json::array();
+    std::string text = layoutDump(head);
+    if (kit.placements.empty()) return text;
+
+    // A list on its own one level deep has the same indent as in the file, so the lists of the parts join up as they are.
+    constexpr std::size_t kTogether = 2000;
+    constexpr std::string_view kOpen = "{\n  \"p\": [";
+    constexpr std::string_view kClose = "\n  ]\n}";
+    const std::map<std::string, std::string> meshNames = kitMeshNames(kit);
+    std::vector<std::string> parts((kit.placements.size() + kTogether - 1) / kTogether);
+    tbb::parallel_for(std::size_t(0), parts.size(), [&](std::size_t i) {
+        Json list = Json::array();
+        const std::size_t end = std::min(kit.placements.size(), (i + 1) * kTogether);
+        for (std::size_t k = i * kTogether; k < end; ++k) list.push_back(kitPlacementToJson(kit.placements[k], meshNames));
+        Json holder = Json::object();
+        holder["p"] = std::move(list);
+        const std::string dumped = layoutDump(holder);
+        parts[i] = dumped.substr(kOpen.size(), dumped.size() - kOpen.size() - kClose.size());
+    });
+    std::size_t size = text.size() + 16;
+    for (const std::string& part : parts) size += part.size() + 1;
+    text.resize(text.size() - std::string_view("]\n}").size());
+    text.reserve(size);
+    for (std::size_t i = 0; i < parts.size(); ++i) {
+        if (i > 0) text += ',';
+        text += parts[i];
+    }
+    text += kClose;
+    return text;
 }
 
 }

@@ -1026,6 +1026,25 @@ TEST_CASE("the layout validates and keeps rotations in range", "[kit][schema]") 
     REQUIRE(layout["pieces"][0]["count"].get<int>() >= 1);
 }
 
+TEST_CASE("the text of a layout is its JSON byte for byte", "[kit]") {
+    const auto same = [](const ModularKit& kit) {
+        return kitLayoutText(kit, "Flat \"\xC3\xA9\"", "Flat_Kit.fbx") ==
+               kitLayoutToJson(kit, "Flat \"\xC3\xA9\"", "Flat_Kit.fbx").dump(2, ' ', false, Json::error_handler_t::replace);
+    };
+    ModularKit kit = kitOf(squareRoom());
+    REQUIRE(same(kit));
+    // More placements than one part holds, with one whose piece is not listed.
+    const std::vector<KitPlacement> few = kit.placements;
+    REQUIRE(!few.empty());
+    while (kit.placements.size() < 5000) kit.placements.insert(kit.placements.end(), few.begin(), few.end());
+    kit.placements.back().piece = "Gone";
+    REQUIRE(same(kit));
+    kit.placements.resize(4000);
+    REQUIRE(same(kit));
+    kit.placements.clear();
+    REQUIRE(same(kit));
+}
+
 TEST_CASE("a plan without walls gives an empty kit", "[kit]") {
     const Project p = makeNewProject();
     const ModularKit kit = kitOf(p);

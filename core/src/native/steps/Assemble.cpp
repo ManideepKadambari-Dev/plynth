@@ -8,6 +8,8 @@
 #include "plynth/core/Lighting.h"
 #include "plynth/core/ProjectFiles.h"
 
+#include <oneapi/tbb/parallel_for.h>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -221,6 +223,43 @@ NativeMaterial makeMaterial(const BuildSlot& slot, const BuildPlan& plan)
     return m;
 }
 
+// Puts an object's collision on its mesh, joins equal vertices, moves the mesh to its pivot and hashes it. Gives the place
+// of the instance. Touches nothing but the object, so many can run at once.
+NativeMatrix finishMesh(NativeWorkObject& object, const std::string& building)
+{
+    NativeMesh& mesh = object.mesh;
+    double lowX = 1e300, lowY = 1e300, lowZ = 1e300, highX = -1e300, highY = -1e300;
+    for (const Float3& p : mesh.positions) {
+        lowX = std::min<double>(lowX, p.x);
+        lowY = std::min<double>(lowY, p.y);
+        lowZ = std::min<double>(lowZ, p.z);
+        highX = std::max<double>(highX, p.x);
+        highY = std::max<double>(highY, p.y);
+    }
+    for (const CollisionPiece& piece : object.collision) {
+        if (piece.outline.size() < 3) continue;
+        std::vector<Float3> hull;
+        for (const double z : {piece.bottom, piece.top}) {
+            for (const Vec2& p : piece.outline) hull.push_back(Float3{static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(z)});
+        }
+        mesh.hulls.push_back(std::move(hull));
+    }
+    for (const std::vector<Vec3>& points : object.hulls) {
+        std::vector<Float3> hull;
+        for (const Vec3& p : points) hull.push_back(Float3{static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z)});
+        if (hull.size() >= 4) mesh.hulls.push_back(std::move(hull));
+    }
+    if (!mesh.hulls.empty()) mesh.collision = AssemblyCollision::Ucx;
+    nativeweld::weldVertices(mesh);
+    mesh.name = "SM_" + building + "_" + object.object;
+    // A leaf or sash hangs on its hinge: its points are relative to the hinge, which is the instance's place.
+    const Vec3 pivot = object.hinge ? *object.hinge
+                                    : Vec3{std::round((lowX + highX) / 2.0 * 1000.0) / 1000.0, std::round((lowY + highY) / 2.0 * 1000.0) / 1000.0, std::round(lowZ * 1000.0) / 1000.0};
+    const NativeMatrix matrix = moveMeshToPivot(mesh, pivot);
+    setMeshHash(mesh);
+    return matrix;
+}
+
 class AssembleStep final : public NativeStep {
 public:
     std::string_view id() const override { return "assemble"; }
@@ -262,47 +301,28 @@ public:
         };
 
         for (NativeWorkObject& object : context.objects) {
-            if (context.stop.stop_requested()) return fail(ErrorCode::Cancelled, "The build was cancelled.");
             NativeMesh& mesh = object.mesh;
             if (mesh.indices.empty()) continue;
-            double lowX = 1e300, lowY = 1e300, lowZ = 1e300, highX = -1e300, highY = -1e300;
-            for (const Float3& p : mesh.positions) {
-                lowX = std::min<double>(lowX, p.x);
-                lowY = std::min<double>(lowY, p.y);
-                lowZ = std::min<double>(lowZ, p.z);
-                highX = std::max<double>(highX, p.x);
-                highY = std::max<double>(highY, p.y);
-            }
             for (const NativeSubmesh& s : mesh.submeshes) {
                 materialFor(s.slot);
                 for (const NativeMaterial& m : scene.materials) {
                     if (m.key == s.slot && m.alpha != NativeAlpha::Opaque) mesh.translucent = true;
                 }
             }
-            for (const CollisionPiece& piece : object.collision) {
-                if (piece.outline.size() < 3) continue;
-                std::vector<Float3> hull;
-                for (const double z : {piece.bottom, piece.top}) {
-                    for (const Vec2& p : piece.outline) hull.push_back(Float3{static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(z)});
-                }
-                mesh.hulls.push_back(std::move(hull));
-            }
-            for (const std::vector<Vec3>& points : object.hulls) {
-                std::vector<Float3> hull;
-                for (const Vec3& p : points) hull.push_back(Float3{static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z)});
-                if (hull.size() >= 4) mesh.hulls.push_back(std::move(hull));
-            }
-            if (!mesh.hulls.empty()) mesh.collision = AssemblyCollision::Ucx;
-            nativeweld::weldVertices(mesh);
-            mesh.name = "SM_" + scene.building + "_" + object.object;
-            // A leaf or sash hangs on its hinge: its points are relative to the hinge, which is the instance's place.
-            const Vec3 pivot = object.hinge ? *object.hinge
-                                            : Vec3{std::round((lowX + highX) / 2.0 * 1000.0) / 1000.0, std::round((lowY + highY) / 2.0 * 1000.0) / 1000.0, std::round(lowZ * 1000.0) / 1000.0};
-            const NativeMatrix matrix = moveMeshToPivot(mesh, pivot);
-            setMeshHash(mesh);
+        }
+        std::vector<NativeMatrix> places(context.objects.size());
+        tbb::parallel_for(std::size_t(0), context.objects.size(), [&](std::size_t i) {
+            if (!context.stop.stop_requested() && !context.objects[i].mesh.indices.empty()) places[i] = finishMesh(context.objects[i], scene.building);
+        });
+        if (context.stop.stop_requested()) return fail(ErrorCode::Cancelled, "The build was cancelled.");
+
+        for (std::size_t i = 0; i < context.objects.size(); ++i) {
+            NativeWorkObject& object = context.objects[i];
+            NativeMesh& mesh = object.mesh;
+            if (mesh.indices.empty()) continue;
             NativeInstance instance;
             instance.mesh = addSceneMesh(scene, std::move(mesh));
-            instance.transform = matrix;
+            instance.transform = places[i];
             instance.object = object.object;
             instance.kind = object.kind;
             instance.id = object.id;

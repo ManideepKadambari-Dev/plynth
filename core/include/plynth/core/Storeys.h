@@ -5,6 +5,7 @@
 #include "Plan.h"
 
 #include <cstddef>
+#include <map>
 #include <vector>
 
 namespace plynth {
@@ -98,6 +99,23 @@ double planAreaSize(const PlanArea& area);
 
 // Everything a floor covers, as above. Pieces in a stable order (by their lowest then leftmost point).
 std::vector<PlanArea> floorFootprint(const Floor& floor);
+
+// While one of these lives, floorFootprint remembers the footprint of each floor of the given plan, so it is worked out
+// once. Use it only while that plan is not changed. The answers are the same as without it. It affects the calling
+// thread only, and scopes can be nested.
+class FloorFootprintScope {
+public:
+    explicit FloorFootprintScope(const Plan& plan);
+    ~FloorFootprintScope();
+    FloorFootprintScope(const FloorFootprintScope&) = delete;
+    FloorFootprintScope& operator=(const FloorFootprintScope&) = delete;
+
+private:
+    friend std::vector<PlanArea> floorFootprint(const Floor& floor);
+    const Plan* plan_;
+    FloorFootprintScope* previous_;
+    std::map<const Floor*, std::vector<PlanArea>> footprints_;
+};
 
 // The height from a floor's level to the next floor's: its ceiling height plus its slab thickness.
 double floorRise(const Floor& floor);

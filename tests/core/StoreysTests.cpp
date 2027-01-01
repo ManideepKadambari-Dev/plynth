@@ -74,6 +74,30 @@ TEST_CASE("walls without a room keep the hole", "[storeys]")
     CHECK(planAreaSize(fp[0]) == Approx(17.64 - 3.8 * 3.8).margin(1e-6));
 }
 
+TEST_CASE("a remembered footprint is the one worked out without a scope", "[storeys]")
+{
+    Plan plan = twoFloors();
+    addRectangle(plan.floors[1], 2, 1, 1, 3, 3, 0.2);
+    Plan other = plan;
+    addRectangle(other.floors[1], 3, 6, 0, 8, 2, 0.2);
+    const std::vector<PlanArea> lower = floorFootprint(plan.floors[0]);
+    const std::vector<PlanArea> upper = floorFootprint(plan.floors[1]);
+    const std::vector<PlanArea> exposed = exposedArea(plan, 0);
+    const std::vector<PlanArea> outside = floorFootprint(other.floors[1]);
+    REQUIRE(outside != upper);
+    const FloorFootprintScope scope(plan);
+    for (int again = 0; again < 2; ++again) {
+        CHECK(floorFootprint(plan.floors[0]) == lower);
+        CHECK(floorFootprint(plan.floors[1]) == upper);
+        CHECK(exposedArea(plan, 0) == exposed);
+        // A floor of another plan with the same ids is not mixed up with it.
+        CHECK(floorFootprint(other.floors[1]) == outside);
+        const FloorFootprintScope inner(other);
+        CHECK(floorFootprint(other.floors[1]) == outside);
+        CHECK(floorFootprint(plan.floors[1]) == upper);
+    }
+}
+
 TEST_CASE("an empty floor has no footprint", "[storeys]")
 {
     const Plan plan = twoFloors();

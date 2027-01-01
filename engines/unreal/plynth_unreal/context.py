@@ -168,18 +168,18 @@ class Context:
         return [self.mesh_path(name) for name in names if name in self.mesh_assets]
 
     # Returns the kit layout file of the job read as a dict, or None when the job has no kit pieces. Raises LinkError
-    # when the file is missing or is not a layout this version reads.
-    def read_kit_layout(self):
+    # when the file is missing or is not a layout this version reads. The placements are there only when asked for.
+    def read_kit_layout(self, placements=False):
         kit = self.job.get("kit")
         if kit is None or ("file" not in kit and not kit.get("bundle")):
             return None
-        if self.kit_layout is None:
+        if self.kit_layout is None or (placements and "placements" not in self.kit_layout):
             name = kit_shared.layout_name(self.job["data_files"])
             if name is None or not os.path.isfile(self.source(name)):
                 raise LinkError("import_failed", "The kit layout file is missing, so the kit pieces cannot be placed in %s."
                                 % self.kit_folder)
             try:
-                self.kit_layout = kit_shared.read_layout(self.source(name))
+                self.kit_layout = kit_shared.read_layout(self.source(name), placements)
             except ValueError as error:
                 raise LinkError("import_failed", str(error))
             # The layout lists every piece of the kit. The ones the job does not name joined the building's own meshes.

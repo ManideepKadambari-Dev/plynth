@@ -51,7 +51,7 @@ def shell_specs(ctx):
 def kit_specs(ctx):
     if ctx.job.get("kit") is None or not ctx.send_shell():
         return []
-    layout = ctx.read_kit_layout()
+    layout = ctx.read_kit_layout(placements=True)
     if layout is None:
         return []
     pieces = dict((piece["id"], piece) for piece in layout["pieces"])

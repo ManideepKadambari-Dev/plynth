@@ -293,4 +293,8 @@ std::vector<std::string> kitCovers(const ModularKit& kit);
 // wall and point are null when empty; rotation in degrees, anticlockwise seen from above, in [0, 360).
 Json kitLayoutToJson(const ModularKit& kit, std::string_view projectName, std::string_view kitFile);
 
+// The same layout as the text of the file: kitLayoutToJson dumped with two spaces, byte for byte. A tower has a quarter of
+// a million placements, so they are written side by side and never held as one tree.
+std::string kitLayoutText(const ModularKit& kit, std::string_view projectName, std::string_view kitFile);
+
 }

@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 import unittest
@@ -192,6 +193,23 @@ class SharedKitTests(unittest.TestCase):
         with self.assertRaises(LinkError) as caught:
             ctx.read_kit_layout()
         self.assertIn("version", caught.exception.message)
+
+    def test_the_placements_of_a_layout_are_read_only_when_asked_for(self):
+        whole = layout(WALL, CORNER)
+        whole["placements"] = [{"piece": WALL["id"], "floor": "f1"}, {"piece": CORNER["id"], "floor": "f1"}]
+        name = "House_Kit_layout.json"
+        for text in (json.dumps(whole, indent=2), json.dumps(whole), json.dumps(dict(whole, placements=[]), indent=2)):
+            with open(os.path.join(self.folder, name), "w", encoding="utf-8") as handle:
+                handle.write(text)
+            written = json.loads(text)
+            path = os.path.join(self.folder, name)
+            self.assertEqual(kit_shared.read_layout(path), written)
+            head = kit_shared.read_layout(path, placements=False)
+            self.assertEqual(dict(head, placements=written["placements"]), written)
+            ctx = fake_engine.context(self.folder, kit={"content_path": KIT, "bundle": True, "pieces": [WALL["mesh"]]},
+                                      data_files=[name])
+            self.assertEqual([piece["mesh"] for piece in ctx.read_kit_layout()["pieces"]], [WALL["mesh"]])
+            self.assertEqual(ctx.read_kit_layout(placements=True)["placements"], written["placements"])
 
     def test_a_job_without_a_kit_has_no_kit_pieces(self):
         ctx = fake_engine.context(self.folder)
