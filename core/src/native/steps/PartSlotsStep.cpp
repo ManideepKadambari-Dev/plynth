@@ -6,8 +6,12 @@
 #include "plynth/core/native/NativePartSlots.h"
 #include "plynth/core/native/SceneMaterials.h"
 
+#include <oneapi/tbb/blocked_range.h>
+#include <oneapi/tbb/parallel_for.h>
+
 #include <algorithm>
 #include <map>
+#include <optional>
 #include <set>
 
 namespace plynth {
@@ -65,14 +69,16 @@ std::vector<int> entriesOf(const nativekit::PartFaces& faces, const NativeMesh& 
     const bool mirrored = determinantOf(transform) < 0.0;
     std::vector<int> out(slots.size(), -1);
     areas.assign(slots.size(), 0.0);
-    for (std::size_t t = 0; t < slots.size(); ++t) {
-        const Vec3 a = placed(transform, mesh.positions[indices[t * 3]]);
-        Vec3 b = placed(transform, mesh.positions[indices[t * 3 + 1]]);
-        Vec3 c = placed(transform, mesh.positions[indices[t * 3 + 2]]);
-        if (mirrored) std::swap(b, c);
-        out[t] = faces.entryOf(a, b, c, slots[t]);
-        areas[t] = nativekit::length(nativekit::cross(b - a, c - a)) / 2.0;
-    }
+    tbb::parallel_for(tbb::blocked_range<std::size_t>(0, slots.size(), 512), [&](const tbb::blocked_range<std::size_t>& range) {
+        for (std::size_t t = range.begin(); t < range.end(); ++t) {
+            const Vec3 a = placed(transform, mesh.positions[indices[t * 3]]);
+            Vec3 b = placed(transform, mesh.positions[indices[t * 3 + 1]]);
+            Vec3 c = placed(transform, mesh.positions[indices[t * 3 + 2]]);
+            if (mirrored) std::swap(b, c);
+            out[t] = faces.entryOf(a, b, c, slots[t]);
+            areas[t] = nativekit::length(nativekit::cross(b - a, c - a)) / 2.0;
+        }
+    });
     return out;
 }
 
@@ -135,7 +141,9 @@ NativePartSlotsMade namePartSlots(NativeScene& scene, const Project& built, cons
     std::map<std::string, std::vector<std::size_t>> entriesOfObject;
     for (std::size_t i = 0; i < made.info.size(); ++i) entriesOfObject[made.info[i].object].push_back(i);
     if (!entriesOfObject.empty()) {
-        const BuildPlan plan = makeBuildPlan(built, BuildAssetSource{});
+        std::optional<BuildPlan> own;
+        if (options.plan == nullptr) own = makeBuildPlan(built, BuildAssetSource{});
+        const BuildPlan& plan = own ? *own : *options.plan;
         const std::vector<std::string> whole = wholeObjects(scene);
         std::map<std::string, std::string> kindOf;
         for (const NativeInstance& instance : scene.instances) kindOf.emplace(instance.object, instance.kind);
@@ -281,6 +289,7 @@ public:
         if (!state || !state->built) return {};
         NativePartSlotOptions options;
         options.ownMeshes = !state->link;
+        options.plan = state->builtPlan;
         NativePartSlotsMade made = namePartSlots(context.scene, *state->built, options);
         // A copy has the lightmap UVs of the mesh it was made of.
         for (const auto& [from, to] : made.copies) {

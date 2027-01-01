@@ -37,7 +37,7 @@ class HLODLayer(fake_engine.Asset):
                          hlod_builder_settings=HLODBuilderInstancingSettings())
 
     # Sets a property; a new type brings new settings.
-    def set_editor_property(self, name, value):
+    def set_editor_property(self, name, value, notify=None):
         if name == "layer_type" and value != self.props.get(name):
             approximate = value == "HLODLayerType.MESH_APPROXIMATE"
             self.props["hlod_builder_settings"] = (HLODBuilderMeshApproximateSettings() if approximate

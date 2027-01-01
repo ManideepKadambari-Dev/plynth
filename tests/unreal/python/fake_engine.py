@@ -27,7 +27,7 @@ class Obj:
         return self.props[name]
 
     # Sets a property.
-    def set_editor_property(self, name, value):
+    def set_editor_property(self, name, value, notify=None):
         self.props[name] = value
 
 

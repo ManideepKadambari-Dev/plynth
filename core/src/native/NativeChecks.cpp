@@ -2,6 +2,7 @@
 
 #include "CheckShapes.h"
 #include "ExportGroupOf.h"
+#include "KeptWork.h"
 
 #include "plynth/core/catalog/MaterialClass.h"
 #include "plynth/core/native/SceneMaterials.h"
@@ -24,6 +25,7 @@ namespace plynth {
 
 namespace {
 
+constexpr std::size_t kKeptIndices = 30000; // a smaller mesh is measured faster than its measures are looked up
 constexpr double kEmptyUvArea = 1e-10;
 constexpr double kMinFaceArea = 1e-8;
 constexpr int kConstantSize = 4;
@@ -136,6 +138,33 @@ std::vector<SubStats> subStats(const NativeMesh& mesh, long long& slivers) {
     return out;
 }
 
+// The measures of a mesh as they are kept.
+nlohmann::json measuresToJson(const std::vector<SubStats>& stats, long long slivers, char overlap) {
+    nlohmann::json subs = nlohmann::json::array();
+    for (const SubStats& s : stats)
+        subs.push_back(nlohmann::json::array({s.area, s.uvArea, s.empty}));
+    return nlohmann::json{{"subs", std::move(subs)}, {"slivers", slivers}, {"overlap", overlap != 0}};
+}
+
+// Takes the kept measures of a mesh. False when they are not whole.
+bool takeMeasures(const nlohmann::json& kept, const NativeMesh& mesh, std::vector<SubStats>& stats, long long& slivers, char& overlap) {
+    const auto subs = kept.find("subs");
+    if (subs == kept.end() || !subs->is_array() || subs->size() != std::max<std::size_t>(1, mesh.submeshes.size()))
+        return false;
+    std::vector<SubStats> read;
+    for (const auto& s : *subs) {
+        if (!s.is_array() || s.size() != 3 || !s[0].is_number() || !s[1].is_number() || !s[2].is_number_integer())
+            return false;
+        read.push_back({s[0].get<double>(), s[1].get<double>(), s[2].get<long long>()});
+    }
+    if (!kept.contains("slivers") || !kept["slivers"].is_number_integer() || !kept.contains("overlap") || !kept["overlap"].is_boolean())
+        return false;
+    stats = std::move(read);
+    slivers = kept["slivers"].get<long long>();
+    overlap = kept["overlap"].get<bool>() ? 1 : 0;
+    return true;
+}
+
 // The material key of a submesh of an instance: the one it names, whether or not the scene has it, else what the slot shows.
 std::string materialKey(const NativeScene& scene, const NativeInstance& instance, std::size_t index, const std::string& slot,
                         const SceneMaterials& shown) {
@@ -206,12 +235,26 @@ std::vector<QualityCheckResult> runNativeQualityChecks(const NativeScene& scene,
             firstOf.push_back(&instance);
         }
         // Every triangle of the building is measured here, so the meshes are shared out over the cores.
+        // A large mesh keeps its measures for as long as its content stays the same.
+        keptwork::Records records(params.keptFile);
         tbb::parallel_for(std::size_t(0), firstOf.size(), [&](std::size_t i) {
             const std::size_t m = firstOf[i]->mesh;
-            stats[m] = subStats(scene.meshes[m], slivers[m]);
-            if (firstOf[i]->kind == "item" && uvsOverlap(scene.meshes[m]))
+            const NativeMesh& mesh = scene.meshes[m];
+            const bool item = firstOf[i]->kind == "item";
+            const bool keeps = !params.keptFile.empty() && !mesh.hash.empty() && mesh.indices.size() >= kKeptIndices;
+            const std::string inputs = item ? "measures 1 item" : "measures 1";
+            if (keeps) {
+                const auto kept = records.find(mesh.hash, inputs);
+                if (kept && takeMeasures(*kept, mesh, stats[m], slivers[m], overlaps[m]))
+                    return;
+            }
+            stats[m] = subStats(mesh, slivers[m]);
+            if (item && uvsOverlap(mesh))
                 overlaps[m] = 1;
+            if (keeps)
+                records.put(mesh.hash, inputs, measuresToJson(stats[m], slivers[m], overlaps[m]));
         });
+        records.save();
     }
 
     {

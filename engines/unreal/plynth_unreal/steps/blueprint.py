@@ -244,21 +244,22 @@ def write_parts(ctx, blueprint, actor_root, root, found, plan):
     kept = {}
     for item in plan["change"]:
         key = item["name"].lower()
-        with ue.changing_template(quiet=item["kind"] == "light"):
+        with ue.changing_template(quiet=True):
             record[key], values = components.guarded_write(ctx, found_template(found, item["name"]), item, record.get(key))
         if values:
             kept[item["name"]] = values
-    if plan["change"] and hasattr(blueprint, "modify"):
+    if (plan["change"] or plan["add"]) and hasattr(blueprint, "modify"):
         blueprint.modify()  # a quiet write does not mark the Blueprint as changed, and it must be saved
     for item in plan["add"]:
         key = item["name"].lower()
         parent = actor_root if item["kind"] in ("switch", "openings", "near_lights") else root
         _, template = components.add(blueprint, parent, bp.class_key(item), item["name"])
-        if key in remade:
-            record[key], values = components.guarded_write(ctx, template, item, record.get(key), remade[key],
-                                                           component_state.TRANSFORM)
-        else:
-            record[key], values = components.guarded_write(ctx, template, item, None)
+        with ue.changing_template(quiet=True):
+            if key in remade:
+                record[key], values = components.guarded_write(ctx, template, item, record.get(key), remade[key],
+                                                               component_state.TRANSFORM)
+            else:
+                record[key], values = components.guarded_write(ctx, template, item, None)
         if values:
             kept[item["name"]] = values
     save_record(blueprint, record)

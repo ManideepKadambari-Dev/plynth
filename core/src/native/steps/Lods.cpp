@@ -1,6 +1,10 @@
 #include "plynth/core/native/NativeLods.h"
 
+#include "../../Sha1.h"
+#include "../KeptWork.h"
+#include "ExportState.h"
 #include "StepKit.h"
+#include "plynth/core/ProjectFiles.h"
 #include "plynth/core/native/SceneMaterials.h"
 
 #include <meshoptimizer.h>
@@ -9,6 +13,7 @@
 #include <atomic>
 #include <cmath>
 #include <map>
+#include <optional>
 #include <set>
 #include <thread>
 
@@ -21,6 +26,7 @@ constexpr std::size_t kMinTriangles = 60;
 constexpr double kMinGain = 0.85;
 constexpr std::size_t kPlainMinTriangles = 200;
 constexpr float kTargetError = 0.1f;
+constexpr std::size_t kKeptTriangles = 5000; // a smaller mesh gets its levels faster than they are looked up
 
 // The share of triangles each LOD keeps, nearest first: a mesh under 60 triangles gets none, up to 500 one, up to
 // 2000 two and larger ones three, never more than limit.
@@ -51,7 +57,50 @@ struct Result {
     std::vector<NativeLod> levels;
     NativeLodEntry entry;
     bool mixed = false;
+    std::string file; // the name its levels are kept under, for a large mesh
 };
+
+// The bytes of a mesh's levels for their file.
+std::string packLevels(const std::vector<NativeLod>& levels) {
+    keptwork::Packer out;
+    out.value(static_cast<std::uint64_t>(levels.size()));
+    for (const NativeLod& lod : levels) {
+        out.value(lod.error);
+        out.list(lod.indices);
+        out.value(static_cast<std::uint64_t>(lod.submeshes.size()));
+        for (const NativeSubmesh& sub : lod.submeshes) {
+            out.value(sub.firstIndex);
+            out.value(sub.indexCount);
+            out.text(sub.slot);
+        }
+    }
+    return std::move(out.bytes);
+}
+
+// The levels an earlier export kept, or nothing when there are none or the file is damaged.
+std::optional<std::vector<NativeLod>> keptLevels(const std::filesystem::path& file, const std::string& key) {
+    const std::optional<std::string> bytes = keptwork::readKept(file, key);
+    if (!bytes) return std::nullopt;
+    keptwork::Unpacker in(*bytes);
+    std::vector<NativeLod> levels;
+    const std::uint64_t count = in.value<std::uint64_t>();
+    for (std::uint64_t i = 0; in.good && i < count; ++i) {
+        NativeLod lod;
+        lod.error = in.value<float>();
+        lod.indices = in.list<std::uint32_t>();
+        const std::uint64_t subs = in.value<std::uint64_t>();
+        for (std::uint64_t s = 0; in.good && s < subs; ++s) {
+            NativeSubmesh sub;
+            sub.firstIndex = in.value<std::uint32_t>();
+            sub.indexCount = in.value<std::uint32_t>();
+            sub.slot = in.text();
+            lod.submeshes.push_back(std::move(sub));
+        }
+        levels.push_back(std::move(lod));
+    }
+    if (!in.finished()) return std::nullopt;
+    return levels;
+}
 
 // Simplifies one mesh to a share of its triangles, each slot run on its own with its border locked so no crack opens
 // between slots.
@@ -115,7 +164,7 @@ NativeLod simplified(const NativeMesh& mesh, double ratio) {
 }
 
 Result makeLevels(const NativeScene& scene, const SceneMaterials& shown, std::size_t index, const std::set<std::string>& kinds,
-                  const NativeExportShaping& shaping) {
+                  const NativeExportShaping& shaping, const std::filesystem::path& kept) {
     Result result;
     const NativeMesh& mesh = scene.meshes[index];
     const std::size_t total = mesh.indices.size() / 3;
@@ -146,9 +195,24 @@ Result makeLevels(const NativeScene& scene, const SceneMaterials& shown, std::si
     if (!wants) {
         return result;
     }
-    std::size_t previous = total;
     result.entry.triangles.push_back(static_cast<long long>(total));
-    for (double ratio : shaping.plainLods ? plainRatios(total) : lodRatios(total, shaping.lodCount)) {
+    const std::vector<double> ratios = shaping.plainLods ? plainRatios(total) : lodRatios(total, shaping.lodCount);
+    std::string key;
+    if (!kept.empty() && !mesh.hash.empty() && total >= kKeptTriangles) {
+        keptwork::Packer inputs;
+        inputs.text("levels 1");
+        inputs.text(mesh.hash);
+        inputs.list(ratios);
+        key = std::move(inputs.bytes);
+        result.file = sha1Hex(key) + ".bin";
+        if (std::optional<std::vector<NativeLod>> before = keptLevels(kept / result.file, key)) {
+            result.levels = std::move(*before);
+            for (const NativeLod& lod : result.levels) result.entry.triangles.push_back(static_cast<long long>(lod.indices.size() / 3));
+            return result;
+        }
+    }
+    std::size_t previous = total;
+    for (double ratio : ratios) {
         NativeLod lod = simplified(mesh, ratio);
         const std::size_t count = lod.indices.size() / 3;
         if (count == 0 || static_cast<double>(count) > static_cast<double>(previous) * kMinGain) {
@@ -158,12 +222,14 @@ Result makeLevels(const NativeScene& scene, const SceneMaterials& shown, std::si
         result.entry.triangles.push_back(static_cast<long long>(count));
         result.levels.push_back(std::move(lod));
     }
+    if (!key.empty()) keptwork::writeKept(kept / result.file, key, packLevels(result.levels));
     return result;
 }
 
 }
 
-NativeLodReport makeNativeLods(NativeScene& scene, const NativeExportShaping& shaping, unsigned threads) {
+NativeLodReport makeNativeLods(NativeScene& scene, const NativeExportShaping& shaping, unsigned threads,
+                               const std::filesystem::path& kept) {
     NativeLodReport report;
     std::vector<std::set<std::string>> kinds(scene.meshes.size());
     for (const NativeInstance& i : scene.instances) {
@@ -189,7 +255,7 @@ NativeLodReport makeNativeLods(NativeScene& scene, const NativeExportShaping& sh
             if (m.indices.empty() || m.name.empty()) {
                 continue;
             }
-            results[k] = makeLevels(scene, shown, k, kinds[k], shaping);
+            results[k] = makeLevels(scene, shown, k, kinds[k], shaping, kept);
         }
     };
     std::vector<std::thread> pool;
@@ -214,6 +280,17 @@ NativeLodReport makeNativeLods(NativeScene& scene, const NativeExportShaping& sh
         scene.meshes[k].lods = std::move(r.levels);
         setMeshHash(scene.meshes[k]);
     }
+    // Levels of meshes this export no longer has go.
+    if (!kept.empty()) {
+        std::set<std::string> files;
+        for (const Result& r : results) files.insert(r.file);
+        std::error_code ec;
+        std::vector<std::filesystem::path> gone;
+        for (std::filesystem::directory_iterator it(kept, ec), end; !ec && it != end; it.increment(ec)) {
+            if (files.count(pathToUtf8(it->path().filename())) == 0) gone.push_back(it->path());
+        }
+        for (const std::filesystem::path& file : gone) std::filesystem::remove(file, ec);
+    }
     std::sort(report.entries.begin(), report.entries.end(),
               [](const NativeLodEntry& a, const NativeLodEntry& b) { return a.mesh < b.mesh; });
     std::sort(report.mixed.begin(), report.mixed.end());
@@ -233,7 +310,10 @@ public:
         if (!shaping.lods) {
             return {};
         }
-        makeNativeLods(context.scene, shaping, context.input != nullptr ? context.input->threads : 0u);
+        const nativeexport::State* state = nativeexport::g_state;
+        const bool keeps = state != nullptr && !state->work.empty();
+        makeNativeLods(context.scene, shaping, context.input != nullptr ? context.input->threads : 0u,
+                       keeps ? state->work / "kept" / (state->link ? "levels-link" : "levels-plain") : std::filesystem::path());
         return {};
     }
 };

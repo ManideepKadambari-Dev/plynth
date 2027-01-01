@@ -313,6 +313,23 @@ class BookTests(FactsCase):
         self.close(forget=["MI_Wall"])
         self.assertEqual(self.loads(), [WALL])
 
+    def test_the_hash_of_a_sent_file_is_kept_until_the_file_changes(self):
+        with temp_folder() as folder:
+            name, kept = folder + "/wall.png", folder + "/asset-facts.json"
+            with open(name, "wb") as handle:
+                handle.write(b"wall")
+            made = []
+            read = lambda path: made.append(path) or "hash%d" % len(made)
+            with mock.patch.object(ue, "dirty_packages", lambda: set()), mock.patch.object(ue, "dirty_maps", lambda: set()):
+                book = facts.FactBook(kept, "one")
+                self.assertEqual([book.file_hash(name, read), book.file_hash(name, read)], ["hash1", "hash1"])
+                book.write()
+                self.assertEqual(facts.FactBook(kept, "one").file_hash(name, read), "hash1")
+                self.assertEqual(facts.FactBook(kept, "two").file_hash(name, read), "hash2")
+                with open(name, "wb") as handle:
+                    handle.write(b"another wall")
+                self.assertEqual(facts.FactBook(kept, "one").file_hash(name, read), "hash3")
+
     def test_without_a_send_nothing_is_kept(self):
         facts.end()
         self.project.loads = []

@@ -57,6 +57,7 @@ struct State {
     NativeKitOptions kitOptions;
     std::string projectName;
     const Project* built = nullptr;         // the project with the plan of the last build, for the part slots; null when unknown
+    const BuildPlan* builtPlan = nullptr;   // that project's plan without library assets, for the part slots
 
     // Results.
     std::vector<UsedPartSlot> partSlots;    // the slots of single wall faces and parts

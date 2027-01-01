@@ -1,5 +1,10 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+
 #include "NativeTestScenes.h"
 
 #include <plynth/core/native/NativeChecks.h>
@@ -150,4 +155,42 @@ TEST_CASE("a flattened transform fails", "[native][checks]") {
     NativeScene scene = cleanScene();
     scene.instances[0].transform[0] = 0.0;
     CHECK(find(runNativeQualityChecks(scene), "transforms")->status == QualityStatus::Fail);
+}
+
+TEST_CASE("the kept measures of a large mesh give the same findings", "[native][checks]") {
+    // A prop of many triangles whose faces all lie over each other in the UV square.
+    NativeScene scene = cleanScene();
+    NativeMesh& prop = scene.meshes[1];
+    REQUIRE(prop.submeshes.size() == 1);
+    for (Float2& uv : prop.uvs[0])
+        uv = {uv.x - std::floor(uv.x), uv.y - std::floor(uv.y)};
+    const std::vector<std::uint32_t> once = prop.indices;
+    while (prop.indices.size() < 40000)
+        prop.indices.insert(prop.indices.end(), once.begin(), once.end());
+    prop.submeshes[0].indexCount = static_cast<std::uint32_t>(prop.indices.size());
+    setMeshHash(prop);
+
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "plynth_kept_measures";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+    NativeCheckParams keeping;
+    keeping.keptFile = folder / "measures.bin";
+    const auto same = [&](const std::vector<QualityCheckResult>& a, const std::vector<QualityCheckResult>& b) {
+        REQUIRE(a.size() == b.size());
+        for (std::size_t i = 0; i < a.size(); ++i) {
+            CHECK(a[i].status == b[i].status);
+            CHECK(a[i].message == b[i].message);
+            REQUIRE(a[i].findings.size() == b[i].findings.size());
+            for (std::size_t k = 0; k < a[i].findings.size(); ++k)
+                CHECK(a[i].findings[k].message == b[i].findings[k].message);
+        }
+    };
+    const auto plain = runNativeQualityChecks(scene);
+    CHECK(std::any_of(plain.begin(), plain.end(), [](const QualityCheckResult& r) { return r.status != QualityStatus::Pass; }));
+    same(runNativeQualityChecks(scene, keeping), plain);
+    REQUIRE(std::filesystem::is_regular_file(keeping.keptFile));
+    same(runNativeQualityChecks(scene, keeping), plain);
+    std::ofstream(keeping.keptFile, std::ios::binary | std::ios::trunc) << "broken";
+    same(runNativeQualityChecks(scene, keeping), plain);
+    std::filesystem::remove_all(folder);
 }

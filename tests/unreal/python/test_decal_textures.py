@@ -18,7 +18,7 @@ class Texture:
         self.props.update(props)
         self.size = size
 
-    def set_editor_property(self, name, value):
+    def set_editor_property(self, name, value, notify=None):
         self.props[name] = value
 
     def get_editor_property(self, name):

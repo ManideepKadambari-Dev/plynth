@@ -122,7 +122,8 @@ class FactBook:
     def __init__(self, path=None, stamp="", reuse=True):
         self.path = path
         self.stamp = stamp
-        self.entries = read_file(path, stamp) if path and reuse else {}
+        self.entries, self.files = read_file(path, stamp) if path and reuse else ({}, {})
+        self.hashed = {}       # the files this send asked the content hash of
         self.changed = False
         self.asked = set()     # the assets the steps asked about
         self.checked = {}      # package path to its entry when that still holds or None, until something changes
@@ -154,6 +155,22 @@ class FactBook:
         if self.dirty is None or path in self.open or path in self.dirty:
             return None
         return self.file_state(path)
+
+    # Returns what make gives for a file, such as the hash of its content, and keeps it while the file's size and change
+    # time stay the same.
+    def file_hash(self, filename, make):
+        name = os.path.normcase(os.path.normpath(filename))
+        if name in self.hashed:
+            return self.hashed[name][1]
+        info = os.stat(filename)
+        state = "%d:%d" % (info.st_size, info.st_mtime_ns)
+        kept = self.files.get(name)
+        if kept is None or kept[0] != state:
+            kept = [state, make(filename)]
+            self.files[name] = kept
+            self.changed = True
+        self.hashed[name] = kept
+        return kept[1]
 
     # Says whether an asset is there, saved or not.
     def here(self, path):
@@ -305,11 +322,13 @@ class FactBook:
         if not self.changed:
             return
         entries = dict((path, found) for path, found in self.entries.items() if self.here(path))
+        files = dict((name, kept) for name, kept in self.files.items() if name in self.hashed or os.path.isfile(name))
         try:
             os.makedirs(os.path.dirname(self.path), exist_ok=True)
             temporary = self.path + ".tmp"
             with open(temporary, "w", encoding="utf-8") as handle:
-                json.dump({"format": FORMAT, "version": VERSION, "stamp": self.stamp, "assets": entries}, handle,
+                json.dump({"format": FORMAT, "version": VERSION, "stamp": self.stamp, "assets": entries,
+                           "files": files}, handle,
                           separators=(",", ":"))
             os.replace(temporary, self.path)
             self.changed = False
@@ -323,16 +342,18 @@ def valid(found):
         isinstance(found.get(key), dict) for key in ("facts", "rests", "notes"))
 
 
-# Reads the facts file, or returns no facts when it is missing, broken or of another version.
+# Reads the facts file and the hashes of the sent files, or returns none when it is missing, broken or of another version.
 def read_file(path, stamp):
     try:
         with open(path, "r", encoding="utf-8") as handle:
             doc = json.load(handle)
         if doc.get("format") != FORMAT or doc.get("version") != VERSION or doc.get("stamp") != stamp:
-            return {}
-        return dict((name, found) for name, found in doc["assets"].items() if valid(found))
+            return {}, {}
+        files = dict((name, kept) for name, kept in doc.get("files", {}).items()
+                     if isinstance(kept, list) and len(kept) == 2 and all(isinstance(part, str) for part in kept))
+        return dict((name, found) for name, found in doc["assets"].items() if valid(found)), files
     except (OSError, ValueError, AttributeError, KeyError, TypeError):
-        return {}
+        return {}, {}
 
 
 # Returns the fingerprint of what reads the facts: these scripts and the engine. After an update of either, every asset

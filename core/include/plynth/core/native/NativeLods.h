@@ -5,6 +5,7 @@
 #include "NativeBuild.h"
 #include "NativeShaping.h"
 
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -32,7 +33,9 @@ struct NativeLodReport {
 
 // Adds NativeMesh::lods to the meshes that want them (see-through ones, and with nanite false every mesh except the
 // mixed ones; with plainLods every solid mesh of 200 triangles or more). Rebuilds the mesh hashes. Runs on all cores.
-NativeLodReport makeNativeLods(NativeScene& scene, const NativeExportShaping& shaping, unsigned threads = 0);
+// The levels of a large mesh are kept in the folder kept, when there is one, for the next export with the same mesh.
+NativeLodReport makeNativeLods(NativeScene& scene, const NativeExportShaping& shaping, unsigned threads = 0,
+                               const std::filesystem::path& kept = {});
 
 // Makes the far version: the shell and the doors and windows from outside (no interior pieces), each opening closed
 // with a flat back plane, the underside dropped, simplified to the budget's triangle limit, added to the scene as

@@ -22,10 +22,15 @@ class MaterialLibrary:
     links = []
     joins = []
     uses = {}
+    held = {}
 
     @classmethod
     def reset(cls):
-        cls.made, cls.links, cls.joins, cls.uses = [], [], [], {}
+        cls.made, cls.links, cls.joins, cls.uses, cls.held = [], [], [], {}, {}
+
+    @classmethod
+    def get_material_expressions(cls, material):
+        return list(cls.held.get(material.path, []))
 
     @classmethod
     def set_base_material_usage(cls, material, usage, value=True):
@@ -35,15 +40,17 @@ class MaterialLibrary:
     def has_material_usage(cls, material, usage):
         return usage in cls.uses.get(material.path, set())
 
-    @staticmethod
-    def delete_all_material_expressions(material):
+    @classmethod
+    def delete_all_material_expressions(cls, material):
         material.props["cleared"] = True
+        cls.held[material.path] = []
 
     @classmethod
     def create_material_expression(cls, material, expression_class, x, y):
         expression = fake_engine.Obj()
         expression.kind = expression_class
         cls.made.append(expression)
+        cls.held.setdefault(material.path, []).append(expression)
         return expression
 
     @classmethod
@@ -120,7 +127,8 @@ class FarProxyStepTests(unittest.TestCase):
 
         def import_texture(filename, target, name):
             calls["texture"].append((filename, target, name))
-            return store.add(Texture(target + "/" + name))
+            # The engine puts a new picture into the texture that is there.
+            return store.assets.get(target + "/" + name) or store.add(Texture(target + "/" + name))
 
         patches = far_engine(store) + [
             mock.patch.object(link_bundle, "prepare", prepare),
@@ -129,8 +137,9 @@ class FarProxyStepTests(unittest.TestCase):
             mock.patch.object(far_proxy.night, "ensure_mpc", lambda ctx: collection),
             mock.patch.object(UNREAL, "MaterialEditingLibrary", MaterialLibrary),
         ]
-        uses = dict(MaterialLibrary.uses)
+        uses, held = dict(MaterialLibrary.uses), MaterialLibrary.held
         MaterialLibrary.reset()
+        MaterialLibrary.held = held
         if keep_uses:
             MaterialLibrary.uses = uses
         with fake_engine.engine(store):
@@ -275,6 +284,17 @@ class FarProxyStepTests(unittest.TestCase):
             self.assertEqual(len(calls["texture"]), 1)
             self.assertEqual(calls["mesh"], [])
             self.assertEqual(ctx.result.asset_action("/Game/Plynth/House/Textures/T_House_Far_BaseColor"), "updated")
+
+    # A picture with new content keeps its asset, so the material that shows it is not made again.
+    def test_a_changed_picture_keeps_the_material(self):
+        with fake_engine.temp_folder() as folder:
+            store, _, _ = self.run_step(folder)
+            with open(folder + "/Textures/" + FAR["texture"], "wb") as handle:
+                handle.write(b"far changed")
+            _, ctx, calls = self.run_step(folder, store=store, write_files=False, keep_uses=True)
+            self.assertEqual(len(calls["texture"]), 1)
+            self.assertEqual(ctx.result.asset_action("/Game/Plynth/House/Textures/T_House_Far_BaseColor"), "updated")
+            self.assertEqual(ctx.result.asset_action("/Game/Plynth/House/Materials/M_House_Far"), "unchanged")
 
     # A far mesh the plugin could not build stops the job and names it.
     def test_a_far_mesh_that_was_not_built_is_import_failed(self):

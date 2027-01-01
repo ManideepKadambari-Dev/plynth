@@ -22,6 +22,8 @@ struct NativePartSlotOptions {
     // A mesh several objects share, such as two equal windows, becomes one mesh for each, so every part has its own slots. Off
     // for an engine link, where the shared mesh is drawn as instances: it keeps the shared slots.
     bool ownMeshes = true;
+    // The building's plan without library assets, when it is known already. Worked out from built when null.
+    const BuildPlan* plan = nullptr;
 };
 
 struct NativePartSlotsMade {

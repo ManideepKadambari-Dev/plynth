@@ -288,7 +288,7 @@ public:
                     continue;
                 }
                 if (context.stop.stop_requested()) return fail(ErrorCode::Cancelled, "The export was stopped.");
-                fs::create_directories(folder, ec);
+                if (copies.empty()) fs::create_directories(folder, ec);
                 std::string name = fileSafe(pathToUtf8(t.file.filename()));
                 std::string lower = name;
                 std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });

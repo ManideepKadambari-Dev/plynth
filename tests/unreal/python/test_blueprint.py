@@ -38,7 +38,7 @@ class Template:
         self.color = None
         self.points = None
 
-    def set_editor_property(self, name, value):
+    def set_editor_property(self, name, value, notify=None):
         self.props[name] = value
         if name == "child_actor_class":
             self.props["child_actor_template"] = ChildActor(value)
@@ -80,7 +80,7 @@ class ChildActor:
         door = getattr(getattr(actor_class, "blueprint", None), "name", "") == "BP_PlynthDoor"
         self.props = dict((name, None) for name in gc.opening_data("x", 90.0, "o", [])) if door else {}
 
-    def set_editor_property(self, name, value):
+    def set_editor_property(self, name, value, notify=None):
         if name not in self.props:
             raise AttributeError(name)
         self.props[name] = value
@@ -129,7 +129,7 @@ class Default:
     def get_editor_property(self, name):
         return self.blueprint.default_tags
 
-    def set_editor_property(self, name, value):
+    def set_editor_property(self, name, value, notify=None):
         self.blueprint.default_tags = list(value)
 
 
@@ -153,7 +153,7 @@ class Actor:
     def get_editor_property(self, name):
         return self.tags
 
-    def set_editor_property(self, name, value):
+    def set_editor_property(self, name, value, notify=None):
         self.tags = list(value)
 
     def set_folder_path(self, path):

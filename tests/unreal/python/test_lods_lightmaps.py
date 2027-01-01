@@ -39,7 +39,7 @@ class Settings:
         return self.properties[name]
 
     # Sets a property.
-    def set_editor_property(self, name, value):
+    def set_editor_property(self, name, value, notify=None):
         self.properties[name] = value
 
 
@@ -72,7 +72,7 @@ class Mesh:
         return self.properties[name]
 
     # Sets a property.
-    def set_editor_property(self, name, value):
+    def set_editor_property(self, name, value, notify=None):
         self.properties[name] = value
 
     # Returns the mesh's name.

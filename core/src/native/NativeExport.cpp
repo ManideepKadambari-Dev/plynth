@@ -50,6 +50,9 @@
 #include <windows.h>
 #endif
 
+#include <oneapi/tbb/parallel_for.h>
+#include <oneapi/tbb/parallel_invoke.h>
+
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -830,7 +833,17 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
 
     GlbReadOptions readOptions;
     readOptions.imageFolder = build / "export_work" / "images";
-    GlbRead read = readBuiltGlb(glbFile, readOptions, state.work / "kept" / "texture_hashes.bin");
+    // The plans the lights and the far version follow are worked out while the building is read.
+    const bool wantsFar = request.project.settings.budget.farProxy.enabledFor(link) && request.settings.write;
+    std::optional<SendLights> lights;
+    FarPlan farPlan;
+    std::optional<BuildPlan> slotPlan;
+    GlbRead read;
+    tbb::parallel_invoke([&] { read = readBuiltGlb(glbFile, readOptions, state.work / "kept" / "texture_hashes.bin"); },
+                         [&] { if (link) lights = sendLights(request, builtPlan); },
+                         [&] { if (wantsFar) farPlan = makeFarPlan(request.project, request.library); },
+                         [&] { if (state.built) slotPlan = makeBuildPlan(*state.built, BuildAssetSource{}); });
+    if (slotPlan) state.builtPlan = &*slotPlan;
     if (!read.status.ok()) {
         report.status = read.status;
         finish(true);
@@ -844,14 +857,15 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     input.project = &request.project;
     input.library = request.library;
     NativeBuildContext context;
+    // A furnished building holds a gigabyte of meshes, which one thread takes a while to free.
+    struct FreeMeshes {
+        NativeScene& scene;
+        ~FreeMeshes() { tbb::parallel_for(std::size_t(0), scene.meshes.size(), [&](std::size_t m) { scene.meshes[m] = NativeMesh{}; }); }
+    } freeMeshes{context.scene};
     context.input = &input;
     context.scene = std::move(read.scene);
     // An Unreal send's lights follow the light plan: the link's shadows per room or the project's light budget.
-    std::optional<SendLights> lights;
-    if (link) {
-        lights = sendLights(request, builtPlan);
-        applyLightPlan(context.scene, *lights);
-    }
+    if (link) applyLightPlan(context.scene, *lights);
     // A plain export carries no engine prefix on its mesh names.
     if (!link) {
         for (NativeMesh& mesh : context.scene.meshes) {
@@ -872,11 +886,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     shown.farBudget.enabled = budget.farProxy.enabledFor(link);
     shown.farMesh = shown.farBudget.enabled;
     shown.stem = context.scene.building.empty() ? exportFileStem(request.project.settings.name) : context.scene.building;
-    FarPlan farPlan;
-    if (shown.farMesh && request.settings.write) {
-        farPlan = makeFarPlan(request.project, request.library);
-        input.plan = farPlan.plan ? &*farPlan.plan : nullptr;
-    }
+    if (shown.farMesh && request.settings.write) input.plan = farPlan.plan ? &*farPlan.plan : nullptr;
     context.shaping = shown;
     const std::vector<const NativeStep*> steps = nativeSteps(NativePhase::Export);
     {
@@ -924,6 +934,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
 
     NativeCheckParams checkParams;
     checkParams.profile = request.settings.profile;
+    checkParams.keptFile = state.work / "kept" / "measures.bin";
     // The walls were built from the plan of the last build, so that plan says where they stand, not an edit made since.
     Project boundsProject = request.project;
     if (builtPlan) boundsProject.plan = builtPlan->plan;

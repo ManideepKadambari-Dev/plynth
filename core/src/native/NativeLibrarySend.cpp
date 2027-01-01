@@ -101,12 +101,6 @@ std::string readText(const fs::path& file)
     return text.str();
 }
 
-// Puts a copy of a file at a place. Never a hard link, so a write to the copy cannot change the library's original.
-bool linkFile(const fs::path& from, const fs::path& to, bool& wrote)
-{
-    return copyFreshFile(from, to, &wrote);
-}
-
 // Turns every file under a folder that is a hard link (an older version linked its textures to the library's own files)
 // into a file of its own, so no write to it can reach the original.
 void breakLinks(const fs::path& folder)
@@ -182,6 +176,21 @@ NativeLibraryOutcome writeNativeLibrary(const NativeScene& scene, const LinkBund
         placedOf[{inst.library->asset, inst.library->variant}].emplace(scene.meshes[inst.mesh].hash, &inst);
     }
 
+    // The textures of all assets are copied side by side once every name is known.
+    struct Copy {
+        fs::path from;
+        fs::path to;
+        std::size_t group = 0;
+        std::string hash;
+        bool there = false;
+        bool wrote = false;
+        bool ok = false;
+    };
+    std::vector<Copy> copies;
+    std::map<std::string, std::size_t> copyOfTarget;
+    std::vector<char> wroteGroup;
+
+    SurfaceNumbers surfaces(library);
     std::set<std::string> seenTexture;
     for (auto& [id, group] : groups) {
         const std::string pascal = pascalOf(group.asset);
@@ -255,11 +264,6 @@ NativeLibraryOutcome writeNativeLibrary(const NativeScene& scene, const LinkBund
             for (const LibraryTexture& t : m->textures) {
                 const std::string sourceName = pathToUtf8(t.file);
                 if (listed.count(sourceName) != 0) continue;
-                std::error_code exists;
-                if (!fs::is_regular_file(t.file, exists)) {
-                    outcome.status = fail(ErrorCode::NotFound, "The texture " + sourceName + " of the library asset " + group.asset + " is missing.");
-                    return outcome;
-                }
                 std::string name = fileSafe(pathToUtf8(t.file.filename()));
                 const auto taken = fileOfName.find(lowered(name));
                 if (taken != fileOfName.end() && taken->second != sourceName) {
@@ -268,10 +272,10 @@ NativeLibraryOutcome writeNativeLibrary(const NativeScene& scene, const LinkBund
                 }
                 fileOfName[lowered(name)] = sourceName;
                 const fs::path target = assetFolder / "Textures" / pathFromUtf8(name);
-                if (!linkFile(t.file, target, wrote)) {
-                    outcome.status = fail(ErrorCode::CannotWrite, "The texture " + sourceName + " could not be put in " + pathToUtf8(assetFolder) + ".");
-                    return outcome;
-                }
+                // Files of one content can get one name. They are copied once; of two contents the last one stays.
+                const auto [place, fresh] = copyOfTarget.emplace(lowered(pathToUtf8(target)), copies.size());
+                if (fresh) copies.push_back({t.file, target, wroteGroup.size(), t.hash});
+                else if (t.hash.empty() || copies[place->second].hash != t.hash) copies[place->second] = {t.file, target, wroteGroup.size(), t.hash};
                 textureFile.emplace(nativeTextureKey(t), "Textures/" + name);
                 LibraryTexture entry = t;
                 entry.file = target.lexically_normal();
@@ -289,7 +293,7 @@ NativeLibraryOutcome writeNativeLibrary(const NativeScene& scene, const LinkBund
             for (int n = 2; !takenKeys.insert(lowered(unique)).second; ++n) unique = keySafe(m->key) + "_" + std::to_string(n);
             keyOf[m] = unique;
             ExportMaterial entry = nativeExportMaterial(*m, textureFile, catalog.get());
-            if (!entry.extraTextures.empty()) entry.surfaceValues = nativeSurfaceNumbers(*m, library);
+            if (!entry.extraTextures.empty()) entry.surfaceValues = surfaces.of(*m);
             entry.key = unique;
             entry.name = m->key;
             set.materials.push_back(std::move(entry));
@@ -328,8 +332,7 @@ NativeLibraryOutcome writeNativeLibrary(const NativeScene& scene, const LinkBund
         // behind is removed.
         const std::string meshName = pascal + ".fbx";
         fs::remove(assetFolder / pathFromUtf8(meshName), ec);
-        if (wrote) ++outcome.made;
-        else ++outcome.reused;
+        wroteGroup.push_back(wrote ? 1 : 0);
 
         LibraryExport exported;
         exported.kind = LibraryEntryKind::Asset;
@@ -350,6 +353,24 @@ NativeLibraryOutcome writeNativeLibrary(const NativeScene& scene, const LinkBund
             if (seenTexture.insert(pathToUtf8(texture.file)).second) outcome.textures.push_back(texture);
         }
     }
+
+    tbb::parallel_for(std::size_t(0), copies.size(), [&](std::size_t i) {
+        std::error_code exists;
+        copies[i].there = fs::is_regular_file(copies[i].from, exists);
+        copies[i].ok = copies[i].there && copyFreshFile(copies[i].from, copies[i].to, &copies[i].wrote);
+    });
+    for (const Copy& copy : copies) {
+        if (!copy.there) {
+            outcome.status = fail(ErrorCode::NotFound, "The texture " + pathToUtf8(copy.from) + " of a library asset is missing.");
+            return outcome;
+        }
+        if (!copy.ok) {
+            outcome.status = fail(ErrorCode::CannotWrite, "The texture " + pathToUtf8(copy.from) + " could not be put in " + pathToUtf8(copy.to.parent_path()) + ".");
+            return outcome;
+        }
+        if (copy.wrote) wroteGroup[copy.group] = 1;
+    }
+    for (const char made : wroteGroup) ++(made ? outcome.made : outcome.reused);
 
     outcome.manifestName = std::string(stem) + std::string(kLibraryManifestSuffix);
     const std::string text = libraryManifestToJson(outcome.exports, outcome.textures).dump(2, ' ', false, Json::error_handler_t::replace) + "\n";

@@ -110,6 +110,11 @@ public:
         return ok_ ? base_.cols : 1;
     }
 
+    // Reads the picture now instead of at its first use.
+    void ready() {
+        std::call_once(loaded_, [&] { load(); });
+    }
+
 private:
     static int wrap(int i, int n) {
         i %= n;
@@ -125,8 +130,12 @@ private:
     void load() {
         std::ifstream in(file_, std::ios::binary);
         if (!in) return;
-        std::vector<char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-        if (bytes.empty()) return;
+        in.seekg(0, std::ios::end);
+        const std::streamoff length = in.tellg();
+        if (length <= 0) return;
+        std::vector<char> bytes(static_cast<std::size_t>(length));
+        in.seekg(0);
+        if (!in.read(bytes.data(), static_cast<std::streamsize>(length))) return;
         cv::Mat decoded = cv::imdecode(cv::Mat(1, static_cast<int>(bytes.size()), CV_8U, bytes.data()), cv::IMREAD_UNCHANGED);
         if (decoded.empty()) return;
         if (decoded.depth() == CV_16U) {
@@ -862,6 +871,14 @@ BakeResult bakeFar(const BakeRequest& request) {
             if (found.second) textures.push_back(std::make_unique<Texture>(request.materials[m].texture));
             textureOf[m] = found.first->second;
         }
+        // The pictures the sources show are read side by side, or every thread would wait for one after the other.
+        std::vector<char> shown(textures.size(), 0);
+        for (const SourceTri& s : sources) {
+            if (const int t = textureOf[static_cast<std::size_t>(s.material)]; t >= 0) shown[static_cast<std::size_t>(t)] = 1;
+        }
+        tbb::parallel_for(std::size_t(0), textures.size(), [&](std::size_t t) {
+            if (shown[t]) textures[t]->ready();
+        });
     }
 
     const std::size_t pixels = static_cast<std::size_t>(size) * static_cast<std::size_t>(size);

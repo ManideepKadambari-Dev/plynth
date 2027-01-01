@@ -133,7 +133,7 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(template.props["NearDistance"], 9000.0)
 
         class Strict:
-            def set_editor_property(self, name, value):
+            def set_editor_property(self, name, value, notify=None):
                 raise AttributeError(name)
         with self.assertRaises(LinkError):
             components.write_near_lights(Strict(), {"NearDistance": 1.0})
