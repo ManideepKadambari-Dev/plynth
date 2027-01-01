@@ -122,7 +122,7 @@ def install(project, engine_version, source=None):
 
 
 # Takes the folders of the PC that built a module out of the source file names the compiler leaves in its texts, so
-# C:/Users/Someone/UE_5.9/Engine/Source/Array.h becomes Engine/Source/Array.h. Every text keeps its place and length in
+# D:/Epic/UE_5.9/Engine/Source/Array.h becomes Engine/Source/Array.h. Every text keeps its place and length in
 # the file. Returns how many were changed.
 def remove_local_paths(module, folders):
     with open(module, "rb") as handle:
