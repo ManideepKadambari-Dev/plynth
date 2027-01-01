@@ -44,6 +44,7 @@ struct State {
     bool packOrm = false;                   // occlusion, roughness and metallic maps of a material in one image
     bool removeHiddenFaces = false;         // the faces nobody can see go (HiddenFaces.h)
     bool splitInterior = false;             // rooms as separate meshes (shaping or the project's shared export options)
+    bool interiorFloors = false;            // the inside of a tall building is told apart by floor (InteriorFloors.h)
     bool exteriorOnly = false;              // also the outside only version
     bool atlas = false;                     // small library parts share atlas pages
     bool trimSheet = false;                 // trims share trim sheets

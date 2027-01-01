@@ -748,7 +748,7 @@ std::mutex g_lock;
 Kept g_kept;
 
 // The export a send of the sent building makes, or nothing when its options cannot be read.
-std::optional<ExportRequest> requestOf(const fs::path& projectFolder, std::string_view linkId, const LibraryPaths& library, const ProjectSettings& settings)
+std::optional<ExportRequest> requestOf(const fs::path& projectFolder, std::string_view linkId, const LibraryPaths& library, const Project& project)
 {
     const EngineLink* link = findEngineLink(linkId);
     const ExportOptionsRead options = readExportOptions(projectFolder);
@@ -758,8 +758,11 @@ std::optional<ExportRequest> requestOf(const fs::path& projectFolder, std::strin
     request.library = library;
     applyLinkOptions(request, *link, engineLinkOptions(options.options, std::string(linkId)), options.options.shared);
     ExportShaping shaping = request.settings.shaping;
-    applyProjectQualityTarget(shaping, settings);
-    if (shaping.atlas || shaping.trimSheet || shaping.bakeWear || shaping.splitInterior || shaping.exteriorOnly) throw Waits{std::string(kWaitsExport)};
+    applyProjectQualityTarget(shaping, project.settings);
+    if (shaping.atlas || shaping.trimSheet || shaping.bakeWear || shaping.splitInterior || shaping.exteriorOnly ||
+        setsFloorsApart(shaping, project.plan.floors.size())) {
+        throw Waits{std::string(kWaitsExport)};
+    }
     return request;
 }
 
@@ -845,7 +848,7 @@ void warmLiveFloors(const LiveBase& base, const fs::path& projectFolder, std::st
     Project sent{settings.settings, base.plan};
     sent.settings.exportMode = project.settings.exportMode;
     try {
-        const std::optional<ExportRequest> request = requestOf(projectFolder, linkId, library, project.settings);
+        const std::optional<ExportRequest> request = requestOf(projectFolder, linkId, library, project);
         if (!request) return;
         const std::lock_guard<std::mutex> guard(g_lock);
         Kept& kept = keptFor(base, linkFolder(projectFolder, linkId) / pathFromUtf8(kLiveFolder), *request);
@@ -879,7 +882,7 @@ void liveFloors(const LiveBase& base, const fs::path& projectFolder, std::string
         if (picksMaterials(project.settings.variation)) throw Waits{std::string(kWaitsPicked)};
         if (!library) throw Waits{std::string(kWaitsLibrary)};
 
-        const std::optional<ExportRequest> asked = requestOf(projectFolder, linkId, *library, project.settings);
+        const std::optional<ExportRequest> asked = requestOf(projectFolder, linkId, *library, project);
         if (!asked) return;
         const ExportRequest& request = *asked;
 

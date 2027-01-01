@@ -653,7 +653,7 @@ Status readEngineLink(const Json& json, const std::string& where, EngineLinkOpti
             "send", "door_class", "window_class", "light_class", "spatially_loaded", "hlod_layer", "building_type",
             "variation", "copy_variations", "far_glass_distance", "fake_interiors", "interiors_folder",
             "nanite", "lods", "light_distance", "openings", "openings_radius",
-            "cheap_small_props", "packed_level", "light_scale", "merge_parts", "shadows_per_room", "light_shadows"};
+            "cheap_small_props", "packed_level", "light_scale", "merge_parts", "shadows_per_room", "light_shadows", "interior_floors"};
         if (std::none_of(std::begin(kLinkKeys), std::end(kLinkKeys), [&](const char* k) { return item.key() == k; })) {
             return fail(ErrorCode::BadFile, "Unknown field \"" + item.key() + "\".", where + "/" + item.key());
         }
@@ -717,6 +717,7 @@ Status readEngineLink(const Json& json, const std::string& where, EngineLinkOpti
     if (Status s = readFlag(json, "lods", where, link.lods); !s.ok()) return s;
     if (Status s = readFlag(json, "cheap_small_props", where, link.cheapSmallProps); !s.ok()) return s;
     if (Status s = readFlag(json, "merge_parts", where, link.mergeParts); !s.ok()) return s;
+    if (Status s = readFlag(json, "interior_floors", where, link.interiorFloors); !s.ok()) return s;
     if (const auto lightDistance = json.find("light_distance"); lightDistance != json.end()) {
         if (!lightDistance->is_number() || lightDistance->get<double>() < 0.0 || lightDistance->get<double>() > kMaxLightDistance) {
             return fail(ErrorCode::BadFile, "\"light_distance\" must be a distance in metres from 0 to 10000.", where + "/light_distance");
@@ -822,6 +823,7 @@ Json engineLinkToJson(const EngineLinkOptions& link)
     if (!link.openingsNear) json["openings"] = "always";
     if (link.openingsRadius != kDefaultOpeningsRadius) json["openings_radius"] = link.openingsRadius;
     if (link.packedLevel) json["packed_level"] = true;
+    if (link.interiorFloors) json["interior_floors"] = true;
     if (link.lightScale) json["light_scale"] = *link.lightScale;
     if (link.shadowsPerRoom != kDefaultShadowsPerRoom) json["shadows_per_room"] = link.shadowsPerRoom;
     if (link.allShadows) json["light_shadows"] = "all";

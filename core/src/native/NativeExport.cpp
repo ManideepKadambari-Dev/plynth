@@ -242,7 +242,7 @@ std::string exportStamp(const ExportRequest& request, const fs::path& glbFile, c
     const ExportShaping& h = s.shaping;
     for (const bool flag : {h.removeHiddenFaces, h.instances, h.splitByFloor, h.translucentApart, h.packOrm, h.nanite, h.partsApart,
                             h.lighten, h.shareRepeats, h.atlas, h.trimSheet, h.bakeWear, h.splitInterior, h.exteriorOnly, h.fakeInteriors,
-                            h.glassTogether, h.surfacesApart, h.mergeParts}) {
+                            h.glassTogether, h.surfacesApart, h.mergeParts, h.interiorFloors}) {
         number(flag);
     }
     number(h.maxMeshSlots);
@@ -610,7 +610,8 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     {
         const ExportOptionsRead saved = readExportOptions(request.projectFolder);
         const SharedExportOptions shared = saved.status.ok() ? saved.options.shared : SharedExportOptions{};
-        state.splitInterior = shaping.splitInterior || shared.splitInterior;
+        state.interiorFloors = link && setsFloorsApart(shaping, request.project.plan.floors.size());
+        state.splitInterior = shaping.splitInterior || shared.splitInterior || state.interiorFloors;
         state.exteriorOnly = shaping.exteriorOnly || shared.exteriorVersion;
         state.removeHiddenFaces = shaping.removeHiddenFaces;
         state.packOrm = shaping.packOrm;
