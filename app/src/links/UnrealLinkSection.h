@@ -87,7 +87,7 @@ public:
     void setStarterLevelEnabled(bool enabled);
     // Switches Auto sync (the sync after every good build) and what the send, the sync and Auto sync deliver.
     void setAutoSyncEnabled(bool enabled);
-    // Switches Live sync: furniture and light changes show in the linked editor while the plan is edited.
+    // Switches Live sync: furniture, light and paint changes show in the linked editor while the plan is edited.
     void setLiveSyncEnabled(bool enabled);
     void setSendSet(const plynth::EngineSendSet& set);
     // For checks only: presses Send to Unreal as soon as a send can start; the picture waits for it to end.

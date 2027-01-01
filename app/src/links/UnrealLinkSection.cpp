@@ -1320,7 +1320,8 @@ void UnrealLinkSection::updateEnabled()
         liveBox_->setToolTip(!blocked.isEmpty()
                                  ? blocked
                                  : tr("On: furniture and lights you move, turn or remove in Plynth, and copies of furniture "
-                                      "already sent, show in Unreal at once, without a build. Other changes need a build. "
+                                      "already sent, show in Unreal at once, without a build. So does a wall, floor or "
+                                      "ceiling painted with a material sent before. Other changes need a build. "
                                       "Off: nothing changes in Unreal while you edit"));
     }
     const bool canSend = usable && !running && !state_.running && state_.notice.isEmpty() && chosenEditor().has_value() &&
@@ -1790,6 +1791,8 @@ void UnrealLinkSection::liveDone(const plynth::LiveReport& report)
         QString text;
         if (!report.status.ok())
             text = tr("Not shown in Unreal yet: %1").arg(fromCore(report.status.message));
+        else if (report.onlyFar)
+            text = tr("Unreal shows your latest changes. Build to update the view from far away too.");
         else if (report.needsBuild)
             text = tr("Build to bring the rest of your changes to Unreal.");
         else

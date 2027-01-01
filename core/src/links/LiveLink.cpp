@@ -1,5 +1,7 @@
 #include <plynth/core/LiveLink.h>
 
+#include "LivePaint.h"
+
 #include "../FileIo.h"
 #include "../export/AssemblyTransforms.h"
 
@@ -31,6 +33,7 @@ constexpr std::string_view kLivePlan = "plan.json";
 constexpr std::string_view kLiveAssembly = "assembly.json";
 constexpr std::string_view kLiveParts = "parts.json";
 constexpr std::string_view kLiveBase = "base.json";
+constexpr std::string_view kLivePaint = "paint.json";
 constexpr std::string_view kLiveMessage = "change.json";
 
 // Reads a JSON file. Null when it is missing or broken.
@@ -325,6 +328,13 @@ std::string settingsText(ProjectSettings settings)
     return settingsToJson(settings).dump();
 }
 
+// The settings that decide how a material is written, as text. Which materials the project uses by default is no part of it.
+std::string looksText(ProjectSettings settings)
+{
+    settings.materials = {};
+    return settingsText(std::move(settings));
+}
+
 // The folder that keeps the last full send of a link.
 fs::path liveFolder(const fs::path& projectFolder, std::string_view link)
 {
@@ -344,7 +354,7 @@ LiveReport EngineLink::live(const EngineTarget&, const std::filesystem::path&, s
 
 // Keeps what a good full send delivered. base.json is written last, so a half written folder is never read.
 void keepLiveBase(const fs::path& projectFolder, std::string_view link, const Project& project, const EngineLinkReport& report,
-                  bool complete)
+                  bool complete, LivePaintFacts paint)
 {
     const fs::path folder = liveFolder(projectFolder, link);
     std::error_code ec;
@@ -363,6 +373,16 @@ void keepLiveBase(const fs::path& projectFolder, std::string_view link, const Pr
     base["job_id"] = report.jobId;
     base["content_path"] = report.contentPath;
     base["settings"] = settingsText(project.settings);
+    const fs::path paintFile = folder / pathFromUtf8(kLivePaint);
+    const std::string looks = looksText(project.settings);
+    if (const Json earlier = readJson(paintFile); earlier.is_object() && earlier.value("settings", std::string()) == looks) {
+        // What this send wrote wins over what an earlier one did.
+        paint.looks.merge(livePaintFromJson(earlier).looks);
+    }
+    Json painted = livePaintToJson(paint);
+    painted["job_id"] = report.jobId;
+    painted["settings"] = looks;
+    if (!fileio::writeAtomic(paintFile, painted.dump()).ok()) return;
     if (!fileio::writeAtomic(folder / pathFromUtf8(kLivePlan), planToJson(project.plan).dump()).ok()) return;
     fileio::writeAtomic(folder / pathFromUtf8(kLiveBase), base.dump() + "\n");
 }
@@ -398,6 +418,8 @@ std::shared_ptr<const LiveBase> readLiveBase(const fs::path& projectFolder, std:
     base->settings = head.value("settings", std::string());
     base->parts = partsOf(readJson(folder / pathFromUtf8(kLiveParts)));
     base->lights = lightsOf(assembly.assembly, base->plan);
+    const Json paint = readJson(folder / pathFromUtf8(kLivePaint));
+    if (paint.is_object() && paint.value("job_id", std::string()) == job) base->paint = livePaintFromJson(paint);
     keptFolder = folder;
     kept = base;
     return base;
@@ -448,6 +470,12 @@ std::string liveChangeJson(const LiveChange& change)
     for (const LiveLight& light : change.lights) {
         json["lights"].push_back({{"name", light.name}, {"to", light.to ? transformJson(*light.to) : Json()}});
     }
+    json["paint"] = Json::array();
+    for (const LivePaint& paint : change.paint) {
+        json["paint"].push_back({{"slot", paint.slot}, {"material", paint.material}, {"entry", Json::parse(paint.entry, nullptr, false)},
+                                 {"sent_tile", Json::array({paint.sentTile.width, paint.sentTile.height})},
+                                 {"tile", Json::array({paint.tile.width, paint.tile.height})}});
+    }
     return json.dump();
 }
 
@@ -476,10 +504,13 @@ LiveReport runLiveLink(const fs::path& projectFolder, std::string_view linkId, c
         return finish();
     }
     LiveChange change = liveChange(*base, project.plan);
+    livePaint(*base, project, change);
     change.needsBuild = change.needsBuild || base->settings != settingsText(project.settings);
     const fs::path message = liveFolder(projectFolder, linkId) / pathFromUtf8(kLiveMessage);
     if (report.status = fileio::writeAtomic(message, liveChangeJson(change)); !report.status.ok()) return finish();
     report = link->live(*target, message, stop);
+    // What the editor could not show is more than the far version.
+    report.onlyFar = change.onlyFar && !report.needsBuild && !report.skipped && report.status.ok();
     report.needsBuild = report.needsBuild || change.needsBuild;
     return finish();
 }

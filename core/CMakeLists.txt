@@ -221,6 +221,7 @@ add_library(plynth_core STATIC
     src/links/EngineLink.cpp
     src/links/EngineSync.cpp
     src/links/LiveLink.cpp
+    src/links/LivePaint.cpp
     src/links/unreal/UnrealJob.cpp
     src/links/unreal/UnrealLumen.cpp
     src/links/unreal/UnrealPlugin.cpp
