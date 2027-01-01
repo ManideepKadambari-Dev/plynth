@@ -52,6 +52,10 @@ public:
     // Reads the assets of the placements side by side before they are placed one by one.
     void prefetch(const std::vector<AssetPlacement>& placements);
 
+    // Puts the meshes of every asset the placements show into the scene at once. After it only place may be called, for these
+    // placements.
+    void shareAll(const std::vector<AssetPlacement>& placements);
+
     // Why the asset of a placement cannot be read, or empty when it can.
     std::string problemOf(const AssetPlacement& placement);
 

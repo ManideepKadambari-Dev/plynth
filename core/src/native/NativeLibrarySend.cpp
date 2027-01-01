@@ -12,6 +12,8 @@
 #include "plynth/core/native/NativeExport.h"
 #include "plynth/core/native/SceneMaterials.h"
 
+#include <oneapi/tbb/parallel_for.h>
+
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -111,12 +113,21 @@ void breakLinks(const fs::path& folder)
 {
     std::error_code ec;
     if (!fs::is_directory(folder, ec)) return;
-    std::vector<fs::path> linked;
+    std::vector<fs::path> files;
     for (fs::recursive_directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
         std::error_code one;
-        if (it->is_regular_file(one) && fs::hard_link_count(it->path(), one) > 1) linked.push_back(it->path());
+        if (it->is_regular_file(one)) files.push_back(it->path());
     }
-    for (const fs::path& file : linked) {
+    // Asking for the links opens the file, so the many files of a library are asked side by side.
+    std::vector<char> linked(files.size(), 0);
+    tbb::parallel_for(std::size_t(0), files.size(), [&](std::size_t i) {
+        std::error_code one;
+        const auto links = fs::hard_link_count(files[i], one);
+        linked[i] = !one && links > 1 ? 1 : 0;
+    });
+    for (std::size_t i = 0; i < files.size(); ++i) {
+        if (!linked[i]) continue;
+        const fs::path& file = files[i];
         const fs::path copy = fs::path(file).concat(".unlinked");
         std::error_code copying;
         fs::remove(copy, copying);
@@ -164,17 +175,18 @@ NativeLibraryOutcome writeNativeLibrary(const NativeScene& scene, const LinkBund
         catalog = MaterialCatalog::open(library, opened);
     }
 
+    // The instance each mesh of an asset came from, for the materials its slots show.
+    std::map<std::pair<std::string, std::string>, std::map<std::string, const NativeInstance*>> placedOf;
+    for (const NativeInstance& inst : scene.instances) {
+        if (!inst.library || inst.mesh >= scene.meshes.size()) continue;
+        placedOf[{inst.library->asset, inst.library->variant}].emplace(scene.meshes[inst.mesh].hash, &inst);
+    }
+
     std::set<std::string> seenTexture;
     for (auto& [id, group] : groups) {
         const std::string pascal = pascalOf(group.asset);
 
-        // The instance each mesh came from, for the materials its slots show.
-        std::map<std::string, const NativeInstance*> instanceByHash;
-        for (const NativeInstance& inst : scene.instances) {
-            if (!inst.library || inst.library->asset != group.asset || inst.library->variant != group.variant) continue;
-            if (inst.mesh >= scene.meshes.size()) continue;
-            instanceByHash.emplace(scene.meshes[inst.mesh].hash, &inst);
-        }
+        const std::map<std::string, const NativeInstance*>& instanceByHash = placedOf[id];
 
         // Slot name to material, in the order the slots appear.
         struct SlotUse {

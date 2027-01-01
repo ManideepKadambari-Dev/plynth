@@ -1009,7 +1009,9 @@ GlbRead readDoc(Doc& doc, std::span<const std::byte> bin, const GlbReadOptions& 
     return result;
 }
 
-GlbRead readBytes(std::span<const std::byte> bytes, const fs::path& base, const GlbReadOptions& options, const std::string& name)
+// Reads the bytes of a file. The hashes worked out from texture files go into made when it is given.
+GlbRead readBytes(std::span<const std::byte> bytes, const fs::path& base, const GlbReadOptions& options, const std::string& name,
+                  std::map<std::string, std::string>* made = nullptr)
 {
     Doc doc;
     doc.base = base;
@@ -1027,7 +1029,9 @@ GlbRead readBytes(std::span<const std::byte> bytes, const fs::path& base, const 
         result.status = fail(ErrorCode::BadFile, std::string("This file is not a valid glTF: ") + e.what());
         return result;
     }
-    return readDoc(doc, bin, options, name);
+    GlbRead result = readDoc(doc, bin, options, name);
+    if (made) *made = std::move(doc.madeHashes);
+    return result;
 }
 
 }
@@ -1059,7 +1063,10 @@ GlbRead readGlbFromMemory(std::span<const std::byte> bytes, const fs::path& base
     return readBytes(bytes, baseFolder, options, "Building");
 }
 
-GlbRead readGlb(const fs::path& file, const GlbReadOptions& options)
+namespace {
+
+// Reads a GLB file from disk.
+GlbRead readFile(const fs::path& file, const GlbReadOptions& options, std::map<std::string, std::string>* made)
 {
     GlbRead result;
     std::error_code ec;
@@ -1081,7 +1088,19 @@ GlbRead readGlb(const fs::path& file, const GlbReadOptions& options)
         result.status = fail(ErrorCode::CannotRead, "The file " + pathToUtf8(file) + " could not be read.");
         return result;
     }
-    return readBytes({bytes.get(), length}, file.parent_path(), options, pathToUtf8(file.stem()));
+    return readBytes({bytes.get(), length}, file.parent_path(), options, pathToUtf8(file.stem()), made);
+}
+
+}
+
+GlbRead readGlb(const fs::path& file, const GlbReadOptions& options)
+{
+    return readFile(file, options, nullptr);
+}
+
+GlbRead glbi::readGlbNotingHashes(const fs::path& file, const GlbReadOptions& options, std::map<std::string, std::string>& made)
+{
+    return readFile(file, options, &made);
 }
 
 }

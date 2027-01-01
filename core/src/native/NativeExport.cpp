@@ -7,6 +7,7 @@
 #include "ExportChecks.h"
 #include "ExportStamp.h"
 #include "GlbInternal.h"
+#include "KeptWork.h"
 #include "ReplacedFiles.h"
 #include "ReportFacts.h"
 #include "SurfaceNumbers.h"
@@ -338,6 +339,31 @@ const char* stageMessage(ExportStage stage)
     case ExportStage::Done: return "The export is done.";
     }
     return "";
+}
+
+// Reads the built GLB. A texture file keeps the hash an earlier export worked out for as long as the file stays the same, so
+// only new and changed textures are read.
+GlbRead readBuiltGlb(const fs::path& file, GlbReadOptions options, const fs::path& recordFile)
+{
+    const auto started = fs::file_time_type::clock::now().time_since_epoch().count();
+    keptwork::Records records(recordFile);
+    std::map<std::string, std::string> known;
+    for (const auto& [name, record] : records.all()) {
+        if (keptwork::markText(keptwork::markOf(pathFromUtf8(name))) != record.first) continue;
+        const auto hash = records.find(name, record.first);
+        if (hash && hash->is_string()) known[name] = hash->get<std::string>();
+    }
+    options.textureHashes = &known;
+    std::map<std::string, std::string> made;
+    GlbRead read = glbi::readGlbNotingHashes(file, options, made);
+    for (const auto& [name, hash] : made) {
+        // A file written since the reading began may not be the one the hash is of.
+        const std::optional<keptwork::FileMark> mark = keptwork::markOf(pathFromUtf8(name));
+        if (hash.empty() || !mark || mark->time >= started) continue;
+        records.put(name, keptwork::markText(mark), hash);
+    }
+    records.save();
+    return read;
 }
 
 // The rooms and lights of the built plan and the light plan an Unreal send follows: which lights are real, which
@@ -802,7 +828,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
 
     GlbReadOptions readOptions;
     readOptions.imageFolder = build / "export_work" / "images";
-    GlbRead read = readGlb(glbFile, readOptions);
+    GlbRead read = readBuiltGlb(glbFile, readOptions, state.work / "texture_hashes.bin");
     if (!read.status.ok()) {
         report.status = read.status;
         finish(true);
