@@ -159,7 +159,9 @@ public:
     // The same question for a viewer who may stand anywhere, not only straight in front: true when a ray in any of many
     // directions gets away from some point of the triangle. It also finds the walls of a courtyard and the underside of a
     // balcony, which sees misses.
-    bool seesFromAnywhere(const std::array<Float3, 3>& triangle) const;
+    // alsoBlocked may stop more rays, each given by its start and its direction.
+    using Stops = std::function<bool(const std::array<double, 3>& from, const std::array<double, 3>& way)>;
+    bool seesFromAnywhere(const std::array<Float3, 3>& triangle, const Stops& alsoBlocked = {}) const;
 
     // Whether nothing is in the way from a point along a direction of length 1, for a length in metres.
     bool open(const std::array<double, 3>& from, const std::array<double, 3>& way, double length) const;

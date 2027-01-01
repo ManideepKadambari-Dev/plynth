@@ -38,6 +38,7 @@ constexpr std::size_t kLibrarySamples = 256; // the triangles of a library asset
 constexpr double kUndersideHeight = 0.05;  // metres above the lowest point where a face looking down stands on the ground
 constexpr double kUndersideNormal = -0.9;
 constexpr double kBehind = 0.02;           // metres between a door or window and its back plane
+constexpr double kPastEdge = 0.1;          // metres a closed opening reaches past its leaves, over the gaps round and under them
 constexpr double kSameWay = 0.85;          // the cosine between normals that look the same way
 constexpr double kSmallPart = 0.25;        // a way with less than this share of the largest one's area gets no plane
 constexpr double kCellEdge = 0.004;        // the share of a picture left out at its edges, so no neighbour shows
@@ -204,8 +205,9 @@ void addOtherHalves(const NativeMesh& mesh, std::vector<char>& seen)
 }
 
 // Looks at every triangle of a placement, or at some of them for a library asset. closed marks the panes already known to
-// face outside and may be empty.
-Seen lookAt(const nativefar::OpenView& view, const NativeMesh& mesh, const NativeInstance& inst, double lowest, const std::vector<char>& closed)
+// face outside and may be empty. alsoBlocked may stop more rays.
+Seen lookAt(const nativefar::OpenView& view, const NativeMesh& mesh, const NativeInstance& inst, double lowest, const std::vector<char>& closed,
+            const nativefar::OpenView::Stops& alsoBlocked = {})
 {
     Seen out;
     const std::size_t count = mesh.indices.size() / 3;
@@ -223,8 +225,8 @@ Seen lookAt(const nativefar::OpenView& view, const NativeMesh& mesh, const Nativ
             if (length < 1e-14) continue;
             // What the building stands on is never seen.
             const bool grounded = top < lowest + kUndersideHeight;
-            if (!(grounded && normal[2] / length < kUndersideNormal) && view.seesFromAnywhere(p)) seen[t] = 1;
-            else if (bothSides && !(grounded && normal[2] / length > -kUndersideNormal) && view.seesFromAnywhere({p[0], p[2], p[1]})) seen[t] = 1;
+            if (!(grounded && normal[2] / length < kUndersideNormal) && view.seesFromAnywhere(p, alsoBlocked)) seen[t] = 1;
+            else if (bothSides && !(grounded && normal[2] / length > -kUndersideNormal) && view.seesFromAnywhere({p[0], p[2], p[1]}, alsoBlocked)) seen[t] = 1;
         }
     });
     for (std::size_t t = 0; t < closed.size(); ++t) {
@@ -609,6 +611,74 @@ FixedGlass fixedGlass(const NativeScene& scene, bool link, double lowest)
     return out;
 }
 
+// The opening a part of a door or window belongs to.
+std::pair<Id, std::string> openingOf(const NativeInstance& inst)
+{
+    return {inst.floor, inst.id.empty() ? inst.object : inst.id};
+}
+
+// The faces seen of the doors and windows, by opening.
+FacesByPart openingFaces(const NativeScene& scene, const std::vector<Seen>& seen)
+{
+    FacesByPart out;
+    for (std::size_t i = 0; i < scene.instances.size(); ++i) {
+        if (!seen[i].any || seen[i].faces.empty()) continue;
+        std::vector<OutsideFace>& faces = out[openingOf(scene.instances[i])];
+        faces.insert(faces.end(), seen[i].faces.begin(), seen[i].faces.end());
+    }
+    return out;
+}
+
+// A back plane that closes an opening in the view test.
+struct Closure {
+    std::pair<Id, std::string> opening;
+    Backing plane;
+};
+
+// The closures of the openings, a little larger than their back planes, so no ray slips through a gap round a leaf or under it.
+std::vector<Closure> closuresOf(const FacesByPart& openings)
+{
+    std::vector<Closure> out;
+    for (const auto& [key, faces] : openings) {
+        for (Backing plane : backingsOf(faces)) {
+            plane.left -= kPastEdge;
+            plane.right += kPastEdge;
+            plane.bottom -= kPastEdge;
+            plane.top += kPastEdge;
+            out.push_back({key, plane});
+        }
+    }
+    return out;
+}
+
+// The two triangles of a closure.
+std::array<std::array<Float3, 3>, 2> trianglesOf(const Backing& plane)
+{
+    const auto corner = [&](double u, double v) {
+        Point p{};
+        for (std::size_t a = 0; a < 3; ++a) p[a] = plane.normal[a] * plane.depth + plane.across[a] * u + plane.up[a] * v;
+        return Float3{static_cast<float>(p[0]), static_cast<float>(p[1]), static_cast<float>(p[2])};
+    };
+    const Float3 a = corner(plane.left, plane.bottom);
+    const Float3 b = corner(plane.right, plane.bottom);
+    const Float3 c = corner(plane.right, plane.top);
+    const Float3 d = corner(plane.left, plane.top);
+    return {std::array<Float3, 3>{a, b, c}, std::array<Float3, 3>{a, c, d}};
+}
+
+// Whether a ray meets a closure.
+bool meets(const Backing& plane, const Point& from, const Point& way)
+{
+    const double slope = dotOf(way, plane.normal);
+    if (std::fabs(slope) < 1e-9) return false;
+    const double t = (plane.depth - dotOf(from, plane.normal)) / slope;
+    if (t <= 0.0) return false;
+    const Point p{from[0] + way[0] * t, from[1] + way[1] * t, from[2] + way[2] * t};
+    const double u = dotOf(p, plane.across);
+    const double v = dotOf(p, plane.up);
+    return u >= plane.left && u <= plane.right && v >= plane.bottom && v <= plane.top;
+}
+
 // Adds the back planes of the doors, windows and fixed glass, one mesh for each floor.
 long long addBackings(NativeScene& scene, const FacesByPart& openings, const FacesByPart& panes, bool link,
                       const std::optional<ExportInteriors>& rooms)
@@ -753,12 +823,38 @@ ShellMade keepShell(NativeScene& scene, bool link, const std::optional<ExportInt
         places.push_back({&scene.meshes[inst.mesh], inst.transform});
     }
     places.insert(places.end(), glass.parts.begin(), glass.parts.end());
+    const auto isOpening = [&](std::size_t i) { return scene.instances[i].kind == "door" || scene.instances[i].kind == "window"; };
     std::vector<Seen> seen(scene.instances.size());
+    std::vector<Closure> closures;
     {
+        // The doors and windows are looked at as they stand first. Then each that shows is closed over its whole opening, and
+        // one seen only through the gaps of another goes. Its own closure never hides an opening.
         const nativefar::OpenView view(places, glass.blocking, {});
         tbb::parallel_for(std::size_t(0), scene.instances.size(), [&](std::size_t i) {
             const NativeInstance& inst = scene.instances[i];
-            if (inst.mesh >= scene.meshes.size() || inst.kind == "item" || inst.kind == "dressing" || inst.kind == "far" || inst.group == "far") return;
+            if (inst.mesh >= scene.meshes.size() || !isOpening(i) || inst.group == "far") return;
+            seen[i] = lookAt(view, scene.meshes[inst.mesh], inst, lowest, glass.closed[i]);
+        });
+        closures = closuresOf(openingFaces(scene, seen));
+        tbb::parallel_for(std::size_t(0), scene.instances.size(), [&](std::size_t i) {
+            if (!seen[i].any) return;
+            const NativeInstance& inst = scene.instances[i];
+            const std::pair<Id, std::string> own = openingOf(inst);
+            const auto closedOff = [&](const Point& from, const Point& way) {
+                return std::any_of(closures.begin(), closures.end(), [&](const Closure& c) { return c.opening != own && meets(c.plane, from, way); });
+            };
+            if (!lookAt(view, scene.meshes[inst.mesh], inst, lowest, glass.closed[i], closedOff).any) seen[i] = Seen{};
+        });
+    }
+    {
+        std::vector<std::array<Float3, 3>> blocking = glass.blocking;
+        for (const Closure& closure : closures) {
+            for (const std::array<Float3, 3>& triangle : trianglesOf(closure.plane)) blocking.push_back(triangle);
+        }
+        const nativefar::OpenView view(places, blocking, {});
+        tbb::parallel_for(std::size_t(0), scene.instances.size(), [&](std::size_t i) {
+            const NativeInstance& inst = scene.instances[i];
+            if (inst.mesh >= scene.meshes.size() || isOpening(i) || inst.kind == "item" || inst.kind == "dressing" || inst.kind == "far" || inst.group == "far") return;
             seen[i] = lookAt(view, scene.meshes[inst.mesh], inst, lowest, glass.closed[i]);
         });
     }
@@ -766,7 +862,7 @@ ShellMade keepShell(NativeScene& scene, bool link, const std::optional<ExportInt
     // A mesh placed more than once loses only what no placement shows, so it stays shared.
     std::vector<std::vector<char>> wanted(scene.meshes.size());
     std::vector<char> whole(scene.meshes.size(), 0);
-    FacesByPart openings;
+    const FacesByPart openings = openingFaces(scene, seen);
     for (std::size_t i = 0; i < scene.instances.size(); ++i) {
         if (!seen[i].any) continue;
         const NativeInstance& inst = scene.instances[i];
@@ -776,10 +872,6 @@ ShellMade keepShell(NativeScene& scene, bool link, const std::optional<ExportInt
             std::vector<char>& all = wanted[inst.mesh];
             if (all.empty()) all = seen[i].triangles;
             else std::transform(all.begin(), all.end(), seen[i].triangles.begin(), all.begin(), [](char a, char b) { return static_cast<char>(a || b); });
-        }
-        if (!seen[i].faces.empty()) {
-            std::vector<OutsideFace>& faces = openings[{inst.floor, inst.id.empty() ? inst.object : inst.id}];
-            faces.insert(faces.end(), seen[i].faces.begin(), seen[i].faces.end());
         }
     }
     std::vector<std::optional<NativeMesh>> cut(scene.meshes.size());

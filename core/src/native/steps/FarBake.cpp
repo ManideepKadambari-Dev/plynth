@@ -776,7 +776,7 @@ std::array<V3, kViewDirections> halfSphere() {
 
 }
 
-bool OpenView::seesFromAnywhere(const std::array<Float3, 3>& p) const {
+bool OpenView::seesFromAnywhere(const std::array<Float3, 3>& p, const Stops& alsoBlocked) const {
     static const std::array<V3, kViewDirections> directions = halfSphere();
     const V3 a = fromFloat3(p[0]);
     const V3 b = fromFloat3(p[1]);
@@ -802,7 +802,7 @@ bool OpenView::seesFromAnywhere(const std::array<Float3, 3>& p) const {
             const V3 dir{t.x * d.x + s.x * d.y + n.x * d.z, t.y * d.x + s.y * d.y + n.y * d.z, t.z * d.x + s.z * d.y + n.z * d.z};
             const bool blocked = impl_->loose->meets(origin, dir, 1e5f, [](std::uint32_t) { return true; }) ||
                                  (!impl_->nodes.empty() && impl_->blocked(0, origin, dir));
-            if (!blocked) return true;
+            if (!blocked && !(alsoBlocked && alsoBlocked({origin.x, origin.y, origin.z}, {dir.x, dir.y, dir.z}))) return true;
         }
         return false;
     };
