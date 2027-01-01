@@ -12,6 +12,7 @@
 #include <plynth/core/Build.h>
 #include <plynth/core/ProjectFiles.h>
 #include <plynth/core/ProjectJson.h>
+#include <plynth/core/QualityTargets.h>
 #include <plynth/core/native/GlbReader.h>
 #include <plynth/core/native/LinkBundle.h>
 #include <plynth/core/native/SceneMaterials.h>
@@ -760,7 +761,8 @@ void liveFloors(const LiveBase& base, const fs::path& projectFolder, std::string
         request.projectFolder = projectFolder;
         request.library = library;
         applyLinkOptions(request, *link, engineLinkOptions(options.options, std::string(linkId)), options.options.shared);
-        const ExportShaping& shaping = request.settings.shaping;
+        ExportShaping shaping = request.settings.shaping;
+        applyProjectQualityTarget(shaping, project.settings);
         if (shaping.atlas || shaping.trimSheet || shaping.bakeWear || shaping.splitInterior || shaping.exteriorOnly) throw Waits{std::string(kWaitsExport)};
 
         Window window = windowOf(was.plan, now.plan);

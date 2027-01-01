@@ -1172,7 +1172,8 @@ void addSetOptions(CLI::App& sub, LinkArgs& args) {
     sub.add_option("--auto-sync", args.autoSync, "Sync the linked editor after every good build.")
         ->check(CLI::IsMember({"on", "off"}));
     sub.add_option("--live-sync", args.liveSync,
-                   "Show furniture, light and paint changes made in the app in the linked editor at once, without a build.")
+                   "Show furniture, light, paint, wall, door and window changes made in the app in the linked editor, without a "
+                   "build.")
         ->check(CLI::IsMember({"on", "off"}));
     sub.add_option("--sync", args.sync, "The older form of --auto-sync, kept for one more release.")
         ->check(CLI::IsMember({"on", "off"}));
