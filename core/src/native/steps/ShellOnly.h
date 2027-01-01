@@ -10,10 +10,11 @@
 
 // Making a building into nothing but its outside, for games whose buildings are never entered. What a viewer outside can
 // see from any place stays; furniture and everything else goes, and a back plane behind each door and window hides the
-// empty inside.
+// empty inside. Fixed glass in front of an inside, such as a curtain wall or a glazed roof, counts as closed like a window.
+// Glass with nothing but air behind it, such as a railing or a canopy, stays clear.
 namespace plynth::nativeshell {
 
-// A flat plane behind a door or window. across runs to the right and up runs up for a viewer outside.
+// A flat plane behind a door, a window or fixed glass. across runs to the right and up runs up for a viewer outside.
 struct Backing {
     std::array<double, 3> normal{}; // points out of the building
     std::array<double, 3> across{};
@@ -39,7 +40,9 @@ struct ShellMade {
 };
 
 // Takes everything out of the scene that cannot be seen from outside, closes every door and window that faces outside
-// with a back plane, and drops the meshes, materials, lights and glow nothing shows any more. A library asset is kept whole or
+// with a back plane, and drops the meshes, materials, lights and glow nothing shows any more. Fixed glass in front of an
+// inside gets back planes too, shared by neighbouring panes; in a link only the glass of an all glass library asset needs them,
+// as the link shows rooms in all other glass. A library asset is kept whole or
 // dropped whole. rooms says how the room pictures lie in their picture; with it each back plane shows a part of one, without
 // it the back planes keep UVs in metres. link is true for an engine link.
 ShellMade keepShell(NativeScene& scene, bool link, const std::optional<ExportInteriors>& rooms);

@@ -652,17 +652,17 @@ struct OpenView::Impl {
         split(children + 1);
     }
 
-    // Says whether a copy in or under a node is in the way of a ray.
-    bool blocked(std::size_t at, V3 origin, V3 dir) const {
+    // Says whether a copy in or under a node is in the way of a ray of a length.
+    bool blocked(std::size_t at, V3 origin, V3 dir, float length = 1e5f) const {
         const Node& node = nodes[at];
         if (!node.box.meets(origin, dir)) return false;
-        if (node.children != 0) return blocked(node.children, origin, dir) || blocked(node.children + 1, origin, dir);
+        if (node.children != 0) return blocked(node.children, origin, dir, length) || blocked(node.children + 1, origin, dir, length);
         for (std::size_t i = node.first; i < node.last; ++i) {
             const Copy& copy = copies[i];
             if (!copy.box.meets(origin, dir)) continue;
             const Shared& own = shared[copy.shared];
             const auto blocks = [&](std::uint32_t t) { return !ignored || !ignored(placed(*own.mesh, copy.toWorld, t)); };
-            if (own.tree->meets(turned(copy.toMesh, origin, true), turned(copy.toMesh, dir, false), 1e5f, blocks)) return true;
+            if (own.tree->meets(turned(copy.toMesh, origin, true), turned(copy.toMesh, dir, false), length, blocks)) return true;
         }
         return false;
     }
@@ -740,6 +740,14 @@ OpenView::OpenView(const std::vector<Place>& places, const std::vector<std::arra
 }
 
 OpenView::~OpenView() = default;
+
+bool OpenView::open(const std::array<double, 3>& from, const std::array<double, 3>& way, double length) const {
+    const V3 origin{static_cast<float>(from[0]), static_cast<float>(from[1]), static_cast<float>(from[2])};
+    const V3 dir{static_cast<float>(way[0]), static_cast<float>(way[1]), static_cast<float>(way[2])};
+    const float most = static_cast<float>(length);
+    if (impl_->loose->meets(origin, dir, most, [](std::uint32_t) { return true; })) return false;
+    return impl_->nodes.empty() || !impl_->blocked(0, origin, dir, most);
+}
 
 bool OpenView::sees(const std::array<Float3, 3>& p) const {
     return looksOut(p[0], p[1], p[2], [&](V3 origin, V3 dir) {

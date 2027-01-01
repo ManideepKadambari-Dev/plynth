@@ -265,7 +265,7 @@ struct ExportShellOnly {
     long long triangles = 0;        // for every placement
     long long meshes = 0;           // different meshes
     long long textures = 0;         // pictures in the export's Textures folder
-    long long backPlanes = 0;       // doors and windows closed with a back plane
+    long long backPlanes = 0;       // the planes behind doors, windows and fixed glass
     long long leftOutTriangles = 0; // what cannot be seen from outside, for every placement
 
     bool operator==(const ExportShellOnly&) const = default;

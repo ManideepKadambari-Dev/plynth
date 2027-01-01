@@ -41,6 +41,13 @@ constexpr double kBehind = 0.02;           // metres between a door or window an
 constexpr double kSameWay = 0.85;          // the cosine between normals that look the same way
 constexpr double kSmallPart = 0.25;        // a way with less than this share of the largest one's area gets no plane
 constexpr double kCellEdge = 0.004;        // the share of a picture left out at its edges, so no neighbour shows
+constexpr double kPaneEdge = 0.04;         // metres: a narrower glass triangle is the edge of a pane
+constexpr double kClearBehind = 0.4;       // metres without anything solid behind a pane that has a room behind it
+constexpr double kPastPane = 0.2;          // metres behind the front of a pane where the air behind it starts
+constexpr double kDeepest = 12.0;          // metres looked into the space behind a pane
+constexpr double kMostOpen = 0.06;         // the share of ways out of a space that still counts as an inside
+constexpr double kMullionGap = 0.3;        // metres between panes that share a back plane
+constexpr double kPictureWidth = 4.0;      // metres of glass behind one plane when no room pictures say how wide a room is
 
 Point minus(const Point& a, const Point& b)
 {
@@ -196,8 +203,9 @@ void addOtherHalves(const NativeMesh& mesh, std::vector<char>& seen)
     seen = std::move(more);
 }
 
-// Looks at every triangle of a placement, or at some of them for a library asset.
-Seen lookAt(const nativefar::OpenView& view, const NativeMesh& mesh, const NativeInstance& inst, double lowest)
+// Looks at every triangle of a placement, or at some of them for a library asset. closed marks the panes already known to
+// face outside and may be empty.
+Seen lookAt(const nativefar::OpenView& view, const NativeMesh& mesh, const NativeInstance& inst, double lowest, const std::vector<char>& closed)
 {
     Seen out;
     const std::size_t count = mesh.indices.size() / 3;
@@ -219,6 +227,9 @@ Seen lookAt(const nativefar::OpenView& view, const NativeMesh& mesh, const Nativ
             else if (bothSides && !(grounded && normal[2] / length > -kUndersideNormal) && view.seesFromAnywhere({p[0], p[2], p[1]})) seen[t] = 1;
         }
     });
+    for (std::size_t t = 0; t < closed.size(); ++t) {
+        if (closed[t]) seen[t] = 1;
+    }
     out.any = std::any_of(seen.begin(), seen.end(), [](char c) { return c != 0; });
     if (!out.any) return out;
     if (!inst.library) addOtherHalves(mesh, seen);
@@ -283,21 +294,337 @@ std::string wordOf(const Id& id)
     return out;
 }
 
-// Adds the back planes of the doors and windows, one mesh for each floor.
-long long addBackings(NativeScene& scene, const std::map<std::pair<Id, std::string>, std::vector<OutsideFace>>& openings, bool link,
+using FacesByPart = std::map<std::pair<Id, std::string>, std::vector<OutsideFace>>;
+
+// The normal of a face with a length of 1.
+Point normalOf(const OutsideFace& face)
+{
+    const Point n = crossOf(minus(face[1], face[0]), minus(face[2], face[0]));
+    return scaled(n, 1.0 / std::max(lengthOf(n), 1e-14));
+}
+
+// A back plane of fixed glass: the whole rectangle, or only the faces given when the pane has another shape.
+struct PanePlane {
+    Backing plane;
+    std::vector<OutsideFace> faces;
+};
+
+// Puts the faces that share a corner together.
+std::vector<std::vector<const OutsideFace*>> panesOf(const std::vector<const OutsideFace*>& faces)
+{
+    std::map<std::tuple<long long, long long, long long>, std::size_t> byCorner;
+    std::vector<std::size_t> parent(faces.size());
+    for (std::size_t i = 0; i < parent.size(); ++i) parent[i] = i;
+    const auto rootOf = [&](std::size_t i) {
+        while (parent[i] != i) i = parent[i] = parent[parent[i]];
+        return i;
+    };
+    for (std::size_t i = 0; i < faces.size(); ++i) {
+        for (const Point& p : *faces[i]) {
+            const auto key = std::make_tuple(std::llround(p[0] * 1e3), std::llround(p[1] * 1e3), std::llround(p[2] * 1e3));
+            const auto [found, fresh] = byCorner.emplace(key, i);
+            if (!fresh) parent[rootOf(i)] = rootOf(found->second);
+        }
+    }
+    std::map<std::size_t, std::vector<const OutsideFace*>> groups;
+    for (std::size_t i = 0; i < faces.size(); ++i) groups[rootOf(i)].push_back(faces[i]);
+    std::vector<std::vector<const OutsideFace*>> out;
+    for (auto& [root, group] : groups) out.push_back(std::move(group));
+    return out;
+}
+
+// Joins rectangles that lie beside each other, first up and then across, until they are as wide as a room. A wider one is
+// cut into pieces, so the picture on it is not stretched.
+void joinPanes(std::vector<Backing>& panes, double widest)
+{
+    constexpr double same = 0.01;
+    const auto match = [](double a, double b) { return std::fabs(a - b) < same; };
+    std::vector<Backing> columns;
+    std::sort(panes.begin(), panes.end(), [](const Backing& a, const Backing& b) { return std::tie(a.bottom, a.left) < std::tie(b.bottom, b.left); });
+    for (const Backing& pane : panes) {
+        const auto under = std::find_if(columns.begin(), columns.end(), [&](const Backing& c) {
+            return match(c.left, pane.left) && match(c.right, pane.right) && pane.bottom > c.top - same && pane.bottom - c.top < kMullionGap &&
+                   pane.top - c.bottom < widest;
+        });
+        if (under == columns.end()) columns.push_back(pane);
+        else under->top = std::max(under->top, pane.top);
+    }
+    std::vector<Backing> rows;
+    std::sort(columns.begin(), columns.end(), [](const Backing& a, const Backing& b) { return std::tie(a.left, a.bottom) < std::tie(b.left, b.bottom); });
+    for (const Backing& column : columns) {
+        const auto beside = std::find_if(rows.begin(), rows.end(), [&](const Backing& r) {
+            return match(r.bottom, column.bottom) && match(r.top, column.top) && column.left > r.right - same && column.left - r.right < kMullionGap &&
+                   column.right - r.left <= widest + same;
+        });
+        if (beside == rows.end()) rows.push_back(column);
+        else beside->right = std::max(beside->right, column.right);
+    }
+    panes.clear();
+    for (const Backing& row : rows) {
+        const int pieces = std::max(1, static_cast<int>(std::ceil((row.right - row.left) / widest - same)));
+        const double step = (row.right - row.left) / pieces;
+        for (int i = 0; i < pieces; ++i) {
+            Backing piece = row;
+            piece.left = row.left + step * i;
+            piece.right = row.left + step * (i + 1);
+            panes.push_back(piece);
+        }
+    }
+}
+
+// The planes behind the outside faces of the fixed glass of one part. Nothing but glass is covered, as a door beside it may
+// stand farther back.
+std::vector<PanePlane> planesBehind(const std::vector<OutsideFace>& faces, double widest)
+{
+    struct Sheet {
+        Point normal{};
+        double depth = 0.0;
+        std::vector<const OutsideFace*> faces;
+    };
+    std::vector<Sheet> sheets;
+    for (const OutsideFace& face : faces) {
+        const Point normal = normalOf(face);
+        const double depth = dotOf(face[0], normal);
+        auto sheet = std::find_if(sheets.begin(), sheets.end(), [&](const Sheet& s) { return dotOf(s.normal, normal) > 0.9999 && std::fabs(s.depth - depth) < 0.01; });
+        if (sheet == sheets.end()) sheet = sheets.insert(sheets.end(), Sheet{normal, depth, {}});
+        sheet->faces.push_back(&face);
+    }
+    std::vector<PanePlane> out;
+    for (const Sheet& sheet : sheets) {
+        std::vector<Backing> whole;
+        for (const std::vector<const OutsideFace*>& pane : panesOf(sheet.faces)) {
+            double thickness = 0.0;
+            const Backing plane = backingFor(pane, sheet.normal, thickness);
+            double area = 0.0;
+            for (const OutsideFace* face : pane) area += lengthOf(crossOf(minus((*face)[1], (*face)[0]), minus((*face)[2], (*face)[0]))) / 2.0;
+            if (area > 0.98 * (plane.right - plane.left) * (plane.top - plane.bottom)) {
+                whole.push_back(plane);
+                continue;
+            }
+            PanePlane shaped{plane, {}};
+            for (const OutsideFace* face : pane) shaped.faces.push_back(*face);
+            out.push_back(std::move(shaped));
+        }
+        joinPanes(whole, widest);
+        for (const Backing& plane : whole) out.push_back({plane, {}});
+    }
+    return out;
+}
+
+// Fixed glass of the building: which triangles of each placement close an inside, and what else of it blocks the view.
+struct FixedGlass {
+    std::vector<std::vector<char>> closed;         // by placement; empty for one without such a pane
+    std::vector<char> apart;                       // by placement: 1 when only some of its faces block the view
+    std::vector<std::array<Float3, 3>> blocking;   // the faces of those that do
+    std::vector<nativefar::OpenView::Place> parts; // what belongs to such glass and blocks whole, such as the mullions
+    FacesByPart behind;                            // the panes that need a back plane, looking out
+};
+
+// True for something that may hold fixed glass. Doors and windows have a rule of their own.
+bool mayBeGlazed(const NativeInstance& inst)
+{
+    for (const char* other : {"door", "window", "item", "dressing", "far", "decal", "light", "light_fixture", "ceiling_fixture"}) {
+        if (inst.kind == other) return false;
+    }
+    return inst.group != "far";
+}
+
+// Directions spread evenly over the whole sphere.
+const std::vector<Point>& allWays()
+{
+    static const std::vector<Point> ways = [] {
+        constexpr int count = 48;
+        const double golden = 3.14159265358979323846 * (3.0 - std::sqrt(5.0));
+        std::vector<Point> out;
+        for (int i = 0; i < count; ++i) {
+            const double z = 1.0 - (2.0 * i + 1.0) / count;
+            const double r = std::sqrt(1.0 - z * z);
+            out.push_back({r * std::cos(golden * i), r * std::sin(golden * i), z});
+        }
+        return out;
+    }();
+    return ways;
+}
+
+// Whether the space behind a pane is an inside: nothing solid stands right behind the glass, and from points in that space
+// hardly any way leads out. Behind a railing, a canopy or a garden screen many do. The ground closes the space below.
+bool closesInside(const nativefar::OpenView& solid, const nativefar::OpenView& all, const OutsideFace& face, double lowest)
+{
+    const Point normal = normalOf(face);
+    const Point back = scaled(normal, -1.0);
+    const auto along = [](const Point& p, const Point& way, double by) { return Point{p[0] + way[0] * by, p[1] + way[1] * by, p[2] + way[2] * by}; };
+    int asked = 0;
+    int out = 0;
+    for (const std::array<double, 3>& w : {std::array<double, 3>{0.34, 0.33, 0.33}, std::array<double, 3>{0.7, 0.15, 0.15}, std::array<double, 3>{0.15, 0.15, 0.7}}) {
+        Point p{};
+        for (std::size_t a = 0; a < 3; ++a) p[a] = w[0] * face[0][a] + w[1] * face[1][a] + w[2] * face[2][a];
+        if (!solid.open(along(p, back, 0.002), back, kClearBehind)) continue;
+        const Point start = along(p, back, kPastPane);
+        for (const Point& way : allWays()) {
+            if (dotOf(way, back) < 0.3) continue;
+            double reach = kDeepest;
+            if (way[2] < -1e-3) reach = std::min(reach, std::max(0.0, (start[2] - lowest) / -way[2]));
+            if (!all.open(start, way, reach)) {
+                double free = 0.0;
+                for (int i = 0; i < 6; ++i) {
+                    const double middle = (free + reach) / 2.0;
+                    (all.open(start, way, middle) ? free : reach) = middle;
+                }
+                reach = free;
+            }
+            const Point from = along(start, way, reach / 2.0);
+            for (const Point& leave : allWays()) {
+                if (leave[2] < -0.05) continue;
+                ++asked;
+                if (all.open(from, leave, 1e5)) ++out;
+            }
+        }
+    }
+    return asked > 0 && out <= kMostOpen * asked;
+}
+
+// Finds the fixed glass that stands between the outside and an inside.
+FixedGlass fixedGlass(const NativeScene& scene, bool link, double lowest)
+{
+    FixedGlass out;
+    out.closed.resize(scene.instances.size());
+    out.apart.resize(scene.instances.size(), 0);
+    const SceneMaterials shown(scene);
+    // By placement, for one that has glass: 1 for a glass triangle, 2 for the edge of a pane.
+    std::vector<std::vector<char>> clear(scene.instances.size());
+    std::set<std::pair<Id, std::string>> glazed;
+    for (std::size_t i = 0; i < scene.instances.size(); ++i) {
+        const NativeInstance& inst = scene.instances[i];
+        if (inst.mesh >= scene.meshes.size() || !mayBeGlazed(inst)) continue;
+        const NativeMesh& mesh = scene.meshes[inst.mesh];
+        for (std::size_t s = 0; s < mesh.submeshes.size(); ++s) {
+            if (!shown.seesThrough(shown.ofInstance(inst, mesh, s))) continue;
+            clear[i].resize(mesh.indices.size() / 3, 0);
+            const NativeSubmesh& sub = mesh.submeshes[s];
+            for (std::uint32_t at = sub.firstIndex; at + 2 < sub.firstIndex + sub.indexCount; at += 3) clear[i][at / 3] = 1;
+        }
+        if (clear[i].empty()) continue;
+        if (!inst.library) out.apart[i] = 1;
+        if (!inst.id.empty()) glazed.insert({inst.floor, inst.id});
+    }
+    if (std::all_of(clear.begin(), clear.end(), [](const std::vector<char>& c) { return c.empty(); })) return out;
+
+    // What is solid, and the same with every pane closed.
+    std::vector<nativefar::OpenView::Place> solidPlaces;
+    std::vector<nativefar::OpenView::Place> allPlaces;
+    std::vector<std::array<Float3, 3>> opaque;
+    std::vector<std::array<Float3, 3>> every;
+    const auto belongs = [&](const NativeInstance& inst) { return mayBeGlazed(inst) && !inst.id.empty() && glazed.count({inst.floor, inst.id}) != 0; };
+    for (std::size_t i = 0; i < scene.instances.size(); ++i) {
+        const NativeInstance& inst = scene.instances[i];
+        if (inst.mesh >= scene.meshes.size() || inst.group == "far") continue;
+        const NativeMesh& mesh = scene.meshes[inst.mesh];
+        if (out.apart[i]) {
+            for (std::size_t t = 0; t < clear[i].size(); ++t) {
+                every.push_back(nativefar::OpenView::placed(mesh, inst.transform, t));
+                if (!clear[i][t]) opaque.push_back(every.back());
+            }
+            continue;
+        }
+        const bool always = nativezone::blocksView(inst.kind);
+        if (!always && clear[i].empty() && !belongs(inst)) continue;
+        allPlaces.push_back({&mesh, inst.transform});
+        if (always || clear[i].empty()) solidPlaces.push_back(allPlaces.back());
+    }
+    const nativefar::OpenView solid(solidPlaces, opaque, {});
+    const nativefar::OpenView all(allPlaces, every, {});
+    std::vector<std::vector<OutsideFace>> faces(scene.instances.size());
+    tbb::parallel_for(std::size_t(0), scene.instances.size(), [&](std::size_t i) {
+        if (clear[i].empty()) return;
+        const NativeInstance& inst = scene.instances[i];
+        const NativeMesh& mesh = scene.meshes[inst.mesh];
+        std::vector<char> closes(clear[i].size(), 0);
+        std::vector<OutsideFace> looking(clear[i].size());
+        tbb::parallel_for(std::size_t(0), clear[i].size(), [&](std::size_t t) {
+            if (!clear[i][t]) return;
+            const std::array<Float3, 3> p = nativefar::OpenView::placed(mesh, inst.transform, t);
+            // A pane without thickness may look either way.
+            for (const std::array<Float3, 3>& q : {p, std::array<Float3, 3>{p[0], p[2], p[1]}}) {
+                const OutsideFace face{Point{q[0].x, q[0].y, q[0].z}, Point{q[1].x, q[1].y, q[1].z}, Point{q[2].x, q[2].y, q[2].z}};
+                const double longest = std::max({lengthOf(minus(face[1], face[0])), lengthOf(minus(face[2], face[1])), lengthOf(minus(face[0], face[2]))});
+                const double twice = lengthOf(crossOf(minus(face[1], face[0]), minus(face[2], face[0])));
+                if (longest < 1e-9 || twice / longest < kPaneEdge) {
+                    clear[i][t] = 2;
+                    return;
+                }
+                if (!all.seesFromAnywhere(q) || !closesInside(solid, all, face, lowest)) continue;
+                closes[t] = 1;
+                looking[t] = face;
+                return;
+            }
+        });
+        if (std::none_of(closes.begin(), closes.end(), [](char c) { return c != 0; })) return;
+        // The other half of a pane goes with the half that was found.
+        std::vector<char> both = closes;
+        addOtherHalves(mesh, both);
+        const std::size_t found = static_cast<std::size_t>(std::find(closes.begin(), closes.end(), 1) - closes.begin());
+        const std::array<Float3, 3> first = nativefar::OpenView::placed(mesh, inst.transform, found);
+        const OutsideFace asDrawn{Point{first[0].x, first[0].y, first[0].z}, Point{first[1].x, first[1].y, first[1].z}, Point{first[2].x, first[2].y, first[2].z}};
+        const bool turned = dotOf(normalOf(asDrawn), normalOf(looking[found])) < 0.0;
+        for (std::size_t t = 0; t < closes.size(); ++t) {
+            if (!closes[t] && both[t] && clear[i][t] == 1) {
+                const std::array<Float3, 3> p = nativefar::OpenView::placed(mesh, inst.transform, t);
+                const Float3& b = p[turned ? 2 : 1];
+                const Float3& c = p[turned ? 1 : 2];
+                looking[t] = OutsideFace{Point{p[0].x, p[0].y, p[0].z}, Point{b.x, b.y, b.z}, Point{c.x, c.y, c.z}};
+                closes[t] = 1;
+            }
+            if (closes[t]) faces[i].push_back(looking[t]);
+        }
+        out.closed[i] = std::move(closes);
+    });
+
+    std::set<std::pair<Id, std::string>> closing;
+    for (std::size_t i = 0; i < scene.instances.size(); ++i) {
+        const NativeInstance& inst = scene.instances[i];
+        if (!out.closed[i].empty() && !inst.id.empty()) closing.insert({inst.floor, inst.id});
+    }
+    for (std::size_t i = 0; i < scene.instances.size(); ++i) {
+        const NativeInstance& inst = scene.instances[i];
+        if (inst.mesh >= scene.meshes.size() || inst.group == "far") continue;
+        const NativeMesh& mesh = scene.meshes[inst.mesh];
+        const bool closes = !out.closed[i].empty();
+        const bool always = nativezone::blocksView(inst.kind);
+        if (out.apart[i]) {
+            if (!closes && !always) continue;
+            for (std::size_t t = 0; t < clear[i].size(); ++t) {
+                if (clear[i][t] != 1 || (closes && out.closed[i][t])) out.blocking.push_back(nativefar::OpenView::placed(mesh, inst.transform, t));
+            }
+        } else if (!always && (closes || (clear[i].empty() && mayBeGlazed(inst) && !inst.id.empty() && closing.count({inst.floor, inst.id}) != 0))) {
+            out.parts.push_back({&mesh, inst.transform});
+        }
+        if (!closes) continue;
+        // An engine link shows rooms in the glass of the building itself and in glass cut from an asset. An asset that is
+        // nothing but glass keeps its own material there.
+        const bool onlyGlass = std::all_of(clear[i].begin(), clear[i].end(), [](char c) { return c != 0; });
+        if (link && !(inst.library && onlyGlass)) continue;
+        std::vector<OutsideFace>& list = out.behind[{inst.floor, inst.id.empty() ? inst.object : inst.id}];
+        list.insert(list.end(), faces[i].begin(), faces[i].end());
+    }
+    return out;
+}
+
+// Adds the back planes of the doors, windows and fixed glass, one mesh for each floor.
+long long addBackings(NativeScene& scene, const FacesByPart& openings, const FacesByPart& panes, bool link,
                       const std::optional<ExportInteriors>& rooms)
 {
     const bool pictures = rooms && rooms->rooms > 0 && rooms->columns > 0 && rooms->rows > 0;
     std::map<Id, nativecut::MeshJoin> joins;
     long long count = 0;
-    for (const auto& [key, faces] : openings) {
+    const auto add = [&](const std::pair<Id, std::string>& key, const std::vector<PanePlane>& planes, bool roomEach) {
         double level = 0.0;
         for (const NativeFloor& floor : scene.floors) {
             if (floor.id == key.first) level = floor.elevation;
         }
         std::size_t number = 0;
         for (const char c : key.second) number = number * 31 + static_cast<unsigned char>(c);
-        for (const Backing& plane : backingsOf(faces)) {
+        for (const PanePlane& pane : planes) {
+            const Backing& plane = pane.plane;
             const auto corner = [&](double u, double v) {
                 Float3 p;
                 p.x = static_cast<float>(plane.normal[0] * plane.depth + plane.across[0] * u + plane.up[0] * v);
@@ -314,15 +641,37 @@ long long addBackings(NativeScene& scene, const std::map<std::pair<Id, std::stri
                 const auto metres = [](double u, double v) { return Float2{static_cast<float>(u), static_cast<float>(v)}; };
                 uv = {metres(plane.left, plane.bottom), metres(plane.right, plane.bottom), metres(plane.right, plane.top), metres(plane.left, plane.top)};
             }
+            if (roomEach) ++number; // the rooms along a glass wall differ
             const Float3 normal{static_cast<float>(plane.normal[0]), static_cast<float>(plane.normal[1]), static_cast<float>(plane.normal[2])};
+            for (const OutsideFace& face : pane.faces) {
+                Float3 points[3];
+                Float2 uvs[3];
+                for (std::size_t k = 0; k < 3; ++k) {
+                    const double u = dotOf(face[k], plane.across);
+                    const double v = dotOf(face[k], plane.up);
+                    points[k] = corner(u, v);
+                    const float s = static_cast<float>((u - plane.left) / std::max(plane.right - plane.left, 1e-6));
+                    const float r = static_cast<float>((v - plane.bottom) / std::max(plane.top - plane.bottom, 1e-6));
+                    uvs[k] = Float2{uv[0].x + (uv[2].x - uv[0].x) * s, uv[0].y + (uv[2].y - uv[0].y) * r};
+                }
+                joins[key.first].addTriangle(std::string(nativezone::kBackSlot), points, normal, uvs);
+            }
+            ++count;
+            if (!pane.faces.empty()) continue;
             for (const std::array<std::size_t, 3>& t : {std::array<std::size_t, 3>{0, 1, 2}, std::array<std::size_t, 3>{0, 2, 3}}) {
                 const Float3 points[3] = {q[t[0]], q[t[1]], q[t[2]]};
                 const Float2 uvs[3] = {uv[t[0]], uv[t[1]], uv[t[2]]};
                 joins[key.first].addTriangle(std::string(nativezone::kBackSlot), points, normal, uvs);
             }
-            ++count;
         }
+    };
+    for (const auto& [key, faces] : openings) {
+        std::vector<PanePlane> planes;
+        for (const Backing& plane : backingsOf(faces)) planes.push_back({plane, {}});
+        add(key, planes, false);
     }
+    const double widest = pictures ? std::max(rooms->roomSize[0], 1.0) : kPictureWidth;
+    for (const auto& [key, faces] : panes) add(key, planesBehind(faces, widest), true);
     for (const auto& [floor, join] : joins) {
         NativeInstance inst;
         inst.object = scene.building + (floor.empty() ? std::string() : "_" + wordOf(floor)) + "_Window_Backs";
@@ -395,23 +744,29 @@ ShellMade keepShell(NativeScene& scene, bool link, const std::optional<ExportInt
     for (const NativeInstance& inst : scene.instances) {
         if (inst.mesh >= scene.meshes.size() || !nativezone::blocksView(inst.kind) || inst.group == "far") continue;
         const NativeMesh& mesh = scene.meshes[inst.mesh];
-        places.push_back({&mesh, inst.transform});
         for (const Float3& p : mesh.positions) lowest = std::min(lowest, static_cast<double>(nativecut::moved(inst.transform, p).z));
     }
+    const FixedGlass glass = fixedGlass(scene, link, lowest);
+    for (std::size_t i = 0; i < scene.instances.size(); ++i) {
+        const NativeInstance& inst = scene.instances[i];
+        if (inst.mesh >= scene.meshes.size() || !nativezone::blocksView(inst.kind) || inst.group == "far" || glass.apart[i]) continue;
+        places.push_back({&scene.meshes[inst.mesh], inst.transform});
+    }
+    places.insert(places.end(), glass.parts.begin(), glass.parts.end());
     std::vector<Seen> seen(scene.instances.size());
     {
-        const nativefar::OpenView view(places, {}, {});
+        const nativefar::OpenView view(places, glass.blocking, {});
         tbb::parallel_for(std::size_t(0), scene.instances.size(), [&](std::size_t i) {
             const NativeInstance& inst = scene.instances[i];
             if (inst.mesh >= scene.meshes.size() || inst.kind == "item" || inst.kind == "dressing" || inst.kind == "far" || inst.group == "far") return;
-            seen[i] = lookAt(view, scene.meshes[inst.mesh], inst, lowest);
+            seen[i] = lookAt(view, scene.meshes[inst.mesh], inst, lowest, glass.closed[i]);
         });
     }
 
     // A mesh placed more than once loses only what no placement shows, so it stays shared.
     std::vector<std::vector<char>> wanted(scene.meshes.size());
     std::vector<char> whole(scene.meshes.size(), 0);
-    std::map<std::pair<Id, std::string>, std::vector<OutsideFace>> openings;
+    FacesByPart openings;
     for (std::size_t i = 0; i < scene.instances.size(); ++i) {
         if (!seen[i].any) continue;
         const NativeInstance& inst = scene.instances[i];
@@ -450,7 +805,7 @@ ShellMade keepShell(NativeScene& scene, bool link, const std::optional<ExportInt
     tidyMeshes(scene);
     const long long stays = sceneTriangles(scene);
     made.leftOut = before - stays;
-    made.backPlanes = addBackings(scene, openings, link, rooms);
+    made.backPlanes = addBackings(scene, openings, glass.behind, link, rooms);
     made.triangles = sceneTriangles(scene);
     std::set<std::string> lamps;
     for (const AssemblyComponent& other : scene.others) {

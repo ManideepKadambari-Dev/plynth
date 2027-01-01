@@ -161,6 +161,9 @@ public:
     // balcony, which sees misses.
     bool seesFromAnywhere(const std::array<Float3, 3>& triangle) const;
 
+    // Whether nothing is in the way from a point along a direction of length 1, for a length in metres.
+    bool open(const std::array<double, 3>& from, const std::array<double, 3>& way, double length) const;
+
     // A triangle of a mesh where its place puts it.
     static std::array<Float3, 3> placed(const NativeMesh& mesh, const NativeMatrix& transform, std::size_t triangle);
 

@@ -3,6 +3,7 @@
 #include "../SchemaSupport.h"
 
 #include "native/steps/FarBake.h"
+#include "native/steps/MeshCut.h"
 #include "native/steps/ShellOnly.h"
 #include "native/steps/Zones.h"
 
@@ -114,6 +115,32 @@ bool facesAt(const NativeMesh& mesh, int axis, float place)
         if (all) return true;
     }
     return false;
+}
+
+// The house with a curtain wall for its front: two panes in a frame, as one object. withGlass off leaves the panes out.
+NativeScene glassHouse(bool withGlass = true)
+{
+    NativeScene scene = house();
+    scene.instances.erase(scene.instances.begin() + 5, scene.instances.begin() + 10);
+    nativecut::MeshJoin join;
+    join.add(boxMesh({0, -0.1, -0.2}, {4, 0, 0.05}, "Wall"), kNativeIdentity);
+    join.add(boxMesh({0, -0.1, 2.6}, {4, 0, 2.7}, "Wall"), kNativeIdentity);
+    join.add(boxMesh({0, -0.1, 0.05}, {0.05, 0, 2.6}, "Wall"), kNativeIdentity);
+    join.add(boxMesh({1.95, -0.1, 0.05}, {2.05, 0, 2.6}, "Wall"), kNativeIdentity);
+    join.add(boxMesh({3.95, -0.1, 0.05}, {4, 0, 2.6}, "Wall"), kNativeIdentity);
+    if (withGlass) {
+        join.add(boxMesh({0.05, -0.06, 0.05}, {1.95, -0.048, 2.6}, "Glass"), kNativeIdentity);
+        join.add(boxMesh({2.05, -0.06, 0.05}, {3.95, -0.048, 2.6}, "Glass"), kNativeIdentity);
+    }
+    NativeInstance inst;
+    inst.mesh = addSceneMesh(scene, join.finish("SM_Sample_f1_cw_Curtain"));
+    inst.object = "f1_cw_Curtain";
+    inst.kind = "curtain_wall";
+    inst.id = "cw";
+    inst.floor = "f1";
+    inst.group = "props";
+    scene.instances.push_back(inst);
+    return scene;
 }
 
 // A project folder whose native build is the house.
@@ -246,6 +273,88 @@ TEST_CASE("a face in a courtyard or under a balcony is seen from some way", "[co
     // Inside the slab nothing gets out.
     const std::array<Float3, 3> buried{Float3{-0.5f, -0.5f, -0.1f}, Float3{-0.5f, 0.5f, -0.1f}, Float3{0.5f, -0.5f, -0.1f}};
     CHECK_FALSE(view.seesFromAnywhere(buried));
+}
+
+TEST_CASE("nothing behind a curtain wall stays in a shell", "[core][native][shellonly]") {
+    for (const bool link : {false, true}) {
+        INFO(link);
+        NativeScene scene = glassHouse();
+        // The detailed door of a library stands in the inside wall.
+        for (NativeInstance& inst : scene.instances) inst.library = inst.library || inst.object == "f1_o2";
+        const nativeshell::ShellMade made = nativeshell::keepShell(scene, link, std::nullopt);
+        for (const char* gone : {"f1_i1", "f1_inner", "f1_o2", "f1_r1"}) {
+            INFO(gone);
+            CHECK(named(scene, gone) == nullptr);
+        }
+        CHECK_FALSE(facesAt(scene.meshes[named(scene, "f1_back")->mesh], 1, 3.0f));
+        // The glass keeps the side that looks out.
+        const NativeInstance* curtain = named(scene, "f1_cw_Curtain");
+        REQUIRE(curtain != nullptr);
+        CHECK(facesAt(scene.meshes[curtain->mesh], 1, -0.06f));
+        CHECK_FALSE(facesAt(scene.meshes[curtain->mesh], 1, -0.048f));
+
+        // A link shows the rooms in the glass itself. A plain file gets one plane for both panes.
+        CHECK(made.backPlanes == (link ? 0 : 1));
+        const NativeInstance* planes = named(scene, "Sample_f1_Window_Backs");
+        REQUIRE((planes != nullptr) == !link);
+        if (!planes) continue;
+        const NativeMesh& plane = scene.meshes[planes->mesh];
+        CHECK(meshTriangles(plane) == 2);
+        CHECK(plane.boundsMin.x == Approx(0.05f).margin(1e-4));
+        CHECK(plane.boundsMax.x == Approx(3.95f).margin(1e-4));
+        for (const Float3& p : plane.positions) CHECK(p.y == Approx(-0.04f).margin(1e-4));
+        CHECK(plane.normals[0].y == Approx(-1.0f));
+    }
+}
+
+TEST_CASE("an all glass library panel gets a back plane in a link too", "[core][native][shellonly]") {
+    NativeScene scene = glassHouse(false);
+    addBox(scene, {0.05, -0.06, 0.05}, {1.95, -0.048, 2.6}, "Glass", "curtain_wall", "cw");
+    addBox(scene, {2.05, -0.06, 0.05}, {3.95, -0.048, 2.6}, "Glass", "curtain_wall", "cw");
+    for (NativeInstance& inst : scene.instances) inst.library = inst.object == "f1_cw";
+    const nativeshell::ShellMade made = nativeshell::keepShell(scene, true, std::nullopt);
+    CHECK(made.backPlanes == 1);
+    CHECK(named(scene, "f1_cw") != nullptr);
+    CHECK(named(scene, "f1_o2") == nullptr);
+    CHECK(named(scene, "f1_inner") == nullptr);
+}
+
+TEST_CASE("a glass roof over a room closes it", "[core][native][shellonly]") {
+    NativeScene scene = house();
+    scene.instances.erase(scene.instances.begin() + 1);
+    addBox(scene, {-0.2, -0.2, 2.7}, {4.2, 3.2, 2.72}, "Glass", "roof", "glassroof");
+    const nativeshell::ShellMade made = nativeshell::keepShell(scene, false, std::nullopt);
+    for (const char* gone : {"f1_i1", "f1_inner", "f1_o2", "f1_r1"}) {
+        INFO(gone);
+        CHECK(named(scene, gone) == nullptr);
+    }
+    // One for the window and two for the roof, which is wider than one picture.
+    CHECK(made.backPlanes == 3);
+}
+
+TEST_CASE("glass without an inside behind it stays clear and hides nothing", "[core][native][shellonly]") {
+    struct Pane {
+        const char* kind;
+        Vec3 lo;
+        Vec3 hi;
+    };
+    NativeScene bare = house();
+    const nativeshell::ShellMade without = nativeshell::keepShell(bare, false, std::nullopt);
+    for (const Pane& pane : {Pane{"railing", {0, -1.5, 0}, {4, -1.488, 1.1}},       // round a terrace
+                             Pane{"railing", {1.4, -0.36, 1}, {2.6, -0.348, 2}},    // close in front of the window
+                             Pane{"canopy", {0, -1.5, 2.5}, {4, -0.25, 2.512}},      // over the front
+                             Pane{"site", {-2, -3, 0}, {6, -2.988, 2}}}) {          // a screen in the garden
+        INFO(pane.kind << " at " << pane.lo.y);
+        NativeScene scene = house();
+        addBox(scene, pane.lo, pane.hi, "Glass", pane.kind, "pane");
+        const nativeshell::ShellMade made = nativeshell::keepShell(scene, false, std::nullopt);
+        const NativeInstance* glass = named(scene, "f1_pane");
+        REQUIRE(glass != nullptr);
+        CHECK(facesAt(scene.meshes[glass->mesh], 1, static_cast<float>(pane.lo.y)));
+        CHECK(facesAt(scene.meshes[glass->mesh], 1, static_cast<float>(pane.hi.y)));
+        CHECK(made.backPlanes == without.backPlanes);
+        CHECK(made.triangles - meshTriangles(scene.meshes[glass->mesh]) == without.triangles);
+    }
 }
 
 TEST_CASE("a shell only export writes the outside with the rooms in its windows and reports it", "[core][native][export][shellonly]") {
