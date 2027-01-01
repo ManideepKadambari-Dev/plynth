@@ -217,8 +217,7 @@ def update(ctx, blueprint, planned=None, static=None):
             "%s (%s)" % (item["name"], item["kind"]) for item in plan["change"][:12]))
     link_bundle.hold_blueprint(blueprint, True)
     try:
-        with ue.changing_template(quiet=True):
-            kept = write_parts(ctx, blueprint, actor_root, root, found, plan)
+        kept = write_parts(ctx, blueprint, actor_root, root, found, plan)
     finally:
         link_bundle.hold_blueprint(blueprint, False, bool(plan["add"] or plan["remove"]))
     plan["kept"] = kept
@@ -273,7 +272,8 @@ def write_live(blueprint, actor_root, found, plan, static):
     ctx = LiveContext(found, plan)
     link_bundle.hold_blueprint(blueprint, True)
     try:
-        kept = write_parts(ctx, blueprint, actor_root, root, found, plan)
+        with ue.changing_template(quiet=True):
+            kept = write_parts(ctx, blueprint, actor_root, root, found, plan)
     finally:
         link_bundle.hold_blueprint(blueprint, False, bool(plan["add"] or plan["remove"]))
     unreal.BlueprintEditorLibrary.compile_blueprint(blueprint)
