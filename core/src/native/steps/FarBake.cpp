@@ -870,8 +870,10 @@ BakeResult bakeFar(const BakeRequest& request) {
     const float cage = static_cast<float>(request.cage);
     const std::size_t triangles = result.indices.size() / 3;
 
-    tbb::parallel_for(tbb::blocked_range<std::size_t>(0, triangles, 8), [&](const tbb::blocked_range<std::size_t>& range) {
-        for (std::size_t k = range.begin(); k < range.end(); ++k) {
+    // Triangles that share an edge paint the same pixels, so each thread takes whole rows and goes through the triangles
+    // in their order. The last one always wins and the picture is the same every time.
+    tbb::parallel_for(tbb::blocked_range<int>(0, size, 8), [&](const tbb::blocked_range<int>& rows) {
+        for (std::size_t k = 0; k < triangles; ++k) {
             const std::uint32_t i0 = result.indices[3 * k];
             const std::uint32_t i1 = result.indices[3 * k + 1];
             const std::uint32_t i2 = result.indices[3 * k + 2];
@@ -891,8 +893,8 @@ BakeResult bakeFar(const BakeRequest& request) {
             const float texelWorld = std::sqrt(std::max(0.5f * faceLength / uvArea, 1e-12f));
             const int x0 = std::max(0, static_cast<int>(std::floor(std::min({a.x, b.x, c.x}))));
             const int x1 = std::min(size - 1, static_cast<int>(std::ceil(std::max({a.x, b.x, c.x}))));
-            const int y0 = std::max(0, static_cast<int>(std::floor(std::min({a.y, b.y, c.y}))));
-            const int y1 = std::min(size - 1, static_cast<int>(std::ceil(std::max({a.y, b.y, c.y}))));
+            const int y0 = std::max(rows.begin(), static_cast<int>(std::floor(std::min({a.y, b.y, c.y}))));
+            const int y1 = std::min(rows.end() - 1, static_cast<int>(std::ceil(std::max({a.y, b.y, c.y}))));
             for (int y = y0; y <= y1; ++y) {
                 for (int x = x0; x <= x1; ++x) {
                     const double px = x + 0.5;
