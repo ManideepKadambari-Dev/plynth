@@ -418,6 +418,11 @@ std::shared_ptr<const LiveBase> readLiveBase(const fs::path& projectFolder, std:
     base->settings = head.value("settings", std::string());
     base->parts = partsOf(readJson(folder / pathFromUtf8(kLiveParts)));
     base->lights = lightsOf(assembly.assembly, base->plan);
+    base->meshes = assembly.assembly.meshes;
+    for (const AssemblyComponent& c : assembly.assembly.components) {
+        if (c.kind != AssemblyComponentKind::Light) base->components.push_back(c);
+    }
+    for (const AssemblyMaterial& m : assembly.assembly.materials) base->materials.insert(m.key);
     const Json paint = readJson(folder / pathFromUtf8(kLivePaint));
     if (paint.is_object() && paint.value("job_id", std::string()) == job) base->paint = livePaintFromJson(paint);
     keptFolder = folder;
@@ -450,6 +455,43 @@ LiveChange liveChange(const LiveBase& base, const Plan& plan)
     return out;
 }
 
+namespace {
+
+// The changed meshes of the building, as the message holds them.
+Json floorsJson(const LiveFloors& floors)
+{
+    Json json = Json::object();
+    json["bundle"] = pathToUtf8(floors.bundle);
+    json["meshes"] = Json::array();
+    for (const LiveMesh& m : floors.meshes) {
+        json["meshes"].push_back({{"asset", m.asset}, {"hash", m.hash}, {"slot_names", m.slotNames}, {"translucent", m.translucent}, {"panes", m.panes}});
+    }
+    json["swaps"] = Json::array();
+    for (const LiveSwap& s : floors.swaps) {
+        json["swaps"].push_back({{"mesh", s.mesh}, {"from", transformJson(s.from)}, {"to", transformJson(s.to)}, {"new", s.made}, {"keys", s.keys}});
+    }
+    json["added"] = Json::array();
+    for (const LiveAdded& a : floors.added) {
+        json["added"].push_back({{"name", a.name}, {"like_mesh", a.likeMesh}, {"like", transformJson(a.like)}, {"to", transformJson(a.to)}, {"new", a.made}, {"keys", a.keys}});
+    }
+    json["leaves"] = Json::array();
+    for (const LiveLeaf& l : floors.leaves) {
+        json["leaves"].push_back({{"name", l.name}, {"like", l.like}, {"from", l.from ? transformJson(*l.from) : Json()}, {"to", l.to ? transformJson(*l.to) : Json()},
+                                  {"new", l.made}, {"glass_only", l.glassOnly}, {"keys", l.keys}});
+    }
+    return json;
+}
+
+// One painted slot or new slot, as the message holds it.
+Json paintJson(const LivePaint& paint)
+{
+    return {{"slot", paint.slot}, {"material", paint.material}, {"entry", Json::parse(paint.entry, nullptr, false)},
+            {"sent_tile", Json::array({paint.sentTile.width, paint.sentTile.height})},
+            {"tile", Json::array({paint.tile.width, paint.tile.height})}};
+}
+
+}
+
 // Writes a change as the JSON the engine's script reads.
 std::string liveChangeJson(const LiveChange& change)
 {
@@ -471,16 +513,18 @@ std::string liveChangeJson(const LiveChange& change)
         json["lights"].push_back({{"name", light.name}, {"to", light.to ? transformJson(*light.to) : Json()}});
     }
     json["paint"] = Json::array();
-    for (const LivePaint& paint : change.paint) {
-        json["paint"].push_back({{"slot", paint.slot}, {"material", paint.material}, {"entry", Json::parse(paint.entry, nullptr, false)},
-                                 {"sent_tile", Json::array({paint.sentTile.width, paint.sentTile.height})},
-                                 {"tile", Json::array({paint.tile.width, paint.tile.height})}});
+    for (const LivePaint& paint : change.paint) json["paint"].push_back(paintJson(paint));
+    if (!change.floors.empty()) {
+        json["floors"] = floorsJson(change.floors);
+        json["floors"]["looks"] = Json::array();
+        for (const LivePaint& look : change.floors.looks) json["floors"]["looks"].push_back(paintJson(look));
     }
     return json.dump();
 }
 
 // Works the change out, writes it beside the last full send and hands it to the linked editor.
-LiveReport runLiveLink(const fs::path& projectFolder, std::string_view linkId, const Project& project, std::stop_token stop)
+LiveReport runLiveLink(const fs::path& projectFolder, std::string_view linkId, const Project& project, std::stop_token stop,
+                       const std::optional<LibraryPaths>& library)
 {
     const auto started = std::chrono::steady_clock::now();
     LiveReport report;
@@ -506,12 +550,21 @@ LiveReport runLiveLink(const fs::path& projectFolder, std::string_view linkId, c
     LiveChange change = liveChange(*base, project.plan);
     livePaint(*base, project, change);
     change.needsBuild = change.needsBuild || base->settings != settingsText(project.settings);
+    if (change.needsBuild) liveFloors(*base, projectFolder, linkId, project, library, change, stop);
+    if (stop.stop_requested()) {
+        report.status = fail(ErrorCode::Cancelled, "The live change was stopped.");
+        return finish();
+    }
     const fs::path message = liveFolder(projectFolder, linkId) / pathFromUtf8(kLiveMessage);
     if (report.status = fileio::writeAtomic(message, liveChangeJson(change)); !report.status.ok()) return finish();
     report = link->live(*target, message, stop);
     // What the editor could not show is more than the far version.
     report.onlyFar = change.onlyFar && !report.needsBuild && !report.skipped && report.status.ok();
     report.needsBuild = report.needsBuild || change.needsBuild;
+    report.waits = change.waits;
+    if (report.status.ok() && !report.skipped && !change.waits.empty()) {
+        report.message += (report.message.empty() ? "" : " ") + change.waits;
+    }
     return finish();
 }
 

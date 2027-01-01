@@ -1777,7 +1777,7 @@ void UnrealLinkSection::sendLive()
         if (read.status.ok()) {
             const plynth::EngineLinkOptions options = plynth::engineLinkOptions(read.options, plynth::kUnrealLinkId);
             if (options.liveSync && options.target)
-                report = plynth::runLiveLink(context.projectFolder, plynth::kUnrealLinkId, context.project, stop);
+                report = plynth::runLiveLink(context.projectFolder, plynth::kUnrealLinkId, context.project, stop, context.library);
         }
         QMetaObject::invokeMethod(this, [this, report]() { liveDone(report); }, Qt::QueuedConnection);
     });
@@ -1791,6 +1791,8 @@ void UnrealLinkSection::liveDone(const plynth::LiveReport& report)
         QString text;
         if (!report.status.ok())
             text = tr("Not shown in Unreal yet: %1").arg(fromCore(report.status.message));
+        else if (!report.waits.empty())
+            text = fromCore(report.waits);
         else if (report.onlyFar)
             text = tr("Unreal shows your latest changes. Build to update the view from far away too.");
         else if (report.needsBuild)

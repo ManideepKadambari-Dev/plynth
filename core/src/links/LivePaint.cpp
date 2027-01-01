@@ -41,12 +41,6 @@ std::string sourceText(std::string_view kind, std::string_view id)
     return std::string(kind) + ":" + std::string(id);
 }
 
-// Says whether the build itself picks materials, so what the plan names is not what it shows.
-bool picksMaterials(const VariationSettings& variation)
-{
-    return variation.seed != 0 && variation.materials;
-}
-
 // Gives every surface that can be painted a made up material of its own, and keeps what each one stands for.
 Project withMarks(Project project, std::map<std::string, std::string>& sources)
 {
@@ -186,14 +180,6 @@ std::set<std::string> unsureSlots(const Plan& was, const Plan& now)
     return out;
 }
 
-// Says whether the pictures of a material are the files they were at the send.
-bool sameFiles(const LiveLook& look)
-{
-    return std::all_of(look.files.begin(), look.files.end(), [](const auto& file) {
-        return keptwork::markText(keptwork::markOf(pathFromUtf8(file.first))) == file.second;
-    });
-}
-
 // Says whether two tile sizes are the same.
 bool sameTile(const TileSize& a, const TileSize& b)
 {
@@ -211,7 +197,29 @@ bool canRetile(const LiveLook& from, const LiveLook& to, const Plan& plan)
     return std::none_of(plan.surfaceUvs.begin(), plan.surfaceUvs.end(), [](const SurfaceUv& uv) { return uv.tileSize.has_value(); });
 }
 
-// The entry of a material as a full send writes it for another slot. Null when it cannot go live.
+// Says whether a key of the materials file is that of a wall, floor or ceiling slot, or of one shared by materials.
+bool isSurfaceKey(const std::string& key, const std::vector<LiveSlot>& slots)
+{
+    return std::any_of(slots.begin(), slots.end(), [&](const LiveSlot& slot) { return key == slot.key || key.starts_with(slot.key + "_"); });
+}
+
+}
+
+// The seed only counts when it may change materials.
+bool picksMaterials(const VariationSettings& variation)
+{
+    return variation.seed != 0 && variation.materials;
+}
+
+// Compares the size and time of each file.
+bool sameFiles(const LiveLook& look)
+{
+    return std::all_of(look.files.begin(), look.files.end(), [](const auto& file) {
+        return keptwork::markText(keptwork::markOf(pathFromUtf8(file.first))) == file.second;
+    });
+}
+
+// Only an opaque material may go live.
 Json entryFor(const LiveLook& look, const std::string& slot)
 {
     Json entry = Json::parse(look.entry, nullptr, false);
@@ -219,14 +227,6 @@ Json entryFor(const LiveLook& look, const std::string& slot)
     entry["key"] = slot;
     entry["name"] = slot;
     return entry;
-}
-
-// Says whether a key of the materials file is that of a wall, floor or ceiling slot, or of one shared by materials.
-bool isSurfaceKey(const std::string& key, const std::vector<LiveSlot>& slots)
-{
-    return std::any_of(slots.begin(), slots.end(), [&](const LiveSlot& slot) { return key == slot.key || key.starts_with(slot.key + "_"); });
-}
-
 }
 
 // Builds the plan once with the made up materials, and reads from its slot table which of them meet in each slot.
@@ -346,6 +346,62 @@ LivePaintFacts livePaintFromJson(const Json& json)
         return {};
     }
     return out;
+}
+
+// Gives each source of a painted slot the material it had. A wall or room that followed the project default then may follow
+// another one now, so the looks are compared after and named outright where they still differ.
+std::optional<Project> withoutShownPaint(const LiveBase& base, const Project& sent, Project project, const LiveChange& change)
+{
+    std::set<std::string> sources;
+    for (const LivePaint& paint : change.paint) {
+        for (const LiveSlot& slot : base.paint.slotList) {
+            if (slot.key == paint.slot) sources.insert(slot.sources.begin(), slot.sources.end());
+        }
+    }
+    const Painted before(sent);
+    std::map<Id, const Wall*> walls;
+    std::map<Id, const Room*> rooms;
+    for (const Floor& floor : sent.plan.floors) {
+        for (const Wall& wall : floor.walls) walls.emplace(wall.id, &wall);
+        for (const Room& room : floor.rooms) rooms.emplace(room.id, &room);
+    }
+    for (const Surface surface : kLiveDefaults) {
+        if (!sources.count(sourceText(kDefault, surfaceName(surface)))) continue;
+        setMaterialDefault(project.settings.materials, surface, materialDefault(sent.settings.materials, surface));
+    }
+    for (const bool outright : {false, true}) {
+        const Project now = project;
+        const Painted shown(now);
+        bool same = true;
+        const auto put = [&](std::optional<std::string>& material, const std::optional<std::string>& was, std::string_view kind, const Id& id) {
+            const std::string source = sourceText(kind, id);
+            if (!sources.count(source) || shown.at(source) == before.at(source)) return;
+            same = false;
+            material = outright ? before.at(source) : was;
+        };
+        for (Floor& floor : project.plan.floors) {
+            for (Wall& wall : floor.walls) {
+                const auto was = walls.find(wall.id);
+                if (was == walls.end()) continue;
+                put(wall.materialInside, was->second->materialInside, kWallInside, wall.id);
+                put(wall.materialOutside, was->second->materialOutside, kWallOutside, wall.id);
+            }
+            for (Room& room : floor.rooms) {
+                const auto was = rooms.find(room.id);
+                if (was == rooms.end()) continue;
+                put(room.wallMaterial, was->second->wallMaterial, kRoomWall, room.id);
+                put(room.floorMaterial, was->second->floorMaterial, kRoomFloor, room.id);
+                put(room.ceilingMaterial, was->second->ceilingMaterial, kRoomCeiling, room.id);
+            }
+        }
+        if (same) return project;
+    }
+    const Painted shown(project);
+    for (const std::string& source : sources) {
+        const std::optional<std::string> is = shown.at(source);
+        if (is && is != before.at(source)) return std::nullopt;
+    }
+    return project;
 }
 
 // Compares the one material each slot showed at the send with the one it shows now.

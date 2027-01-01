@@ -10,16 +10,24 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
+#include <stop_token>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // Live changes: a moved, turned, removed or repeated item, a moved light, or other paint on a wall, floor or ceiling
 // goes straight into the building that is open in the editor, with no build, no export and no send. A change always says
 // how the plan differs from the last full send, never from the change before it, so undo needs nothing of its own and a
-// lost change does no harm. What cannot go live (walls, new assets, sizes) is left for the next build and send, and the
-// answer says so. Paint goes live when a whole material slot changes from one library material to another that an earlier
+// lost change does no harm. What cannot go live (new assets, floor heights, roofs) is left for the next build and send, and
+// the answer says so. Paint goes live when a whole material slot changes from one library material to another that an earlier
 // send of the project brought over. It still waits for a send too, because the far version of the building keeps its
 // old look until then.
+//
+// A changed wall, window or door, and paint of one room that shares its slot with others, change the building's own meshes.
+// Then only the floors round the change are made, twice: as they were sent and as they are now. What differs between the
+// two is put into the building in the editor. Every mesh that goes must be one the last full send delivered, or the change
+// waits. Such a change always needs a build and a send as well, for the far version, the gameplay files and the real doors.
 namespace plynth {
 
 // One mesh of an item: the place it was sent at and its new one. No new place takes it out.
@@ -51,6 +59,59 @@ struct LivePaint {
     TileSize tile;        // the tile size of the new material
 };
 
+// A mesh made for a live change. It becomes an asset of its own, so the ones of the last full send stay as they are.
+struct LiveMesh {
+    std::string asset;
+    std::string hash;
+    std::vector<std::string> slotNames;
+    bool translucent = false;
+    bool panes = false; // the building's glass, whose panes carry marks
+};
+
+// One placed mesh of the building that shows another mesh, another place or other materials. keys has the material of each
+// slot, empty for one that stays as it is.
+struct LiveSwap {
+    std::string mesh; // the asset the last full send delivered
+    AssemblyTransform from;
+    AssemblyTransform to;
+    std::string made; // the new asset; empty keeps the mesh
+    std::vector<std::string> keys;
+};
+
+// One more part of the building that shows a new mesh, drawn like a part that was sent.
+struct LiveAdded {
+    std::string name;
+    std::string likeMesh;
+    AssemblyTransform like;
+    AssemblyTransform to;
+    std::string made;
+    std::vector<std::string> keys;
+};
+
+// A door leaf or window sash that swings: its still version, which the editor shows. No place takes it out. A new one is
+// made like the one named in like. An empty mesh keeps the one it has.
+struct LiveLeaf {
+    std::string name; // such as Window_o3
+    std::string like;
+    std::optional<AssemblyTransform> from;
+    std::optional<AssemblyTransform> to;
+    std::string made;
+    bool glassOnly = false; // it has nothing but panes, which the building's glass shows
+    std::vector<std::string> keys;
+};
+
+// The changed meshes of the building.
+struct LiveFloors {
+    std::filesystem::path bundle; // the link bundle with the new meshes; empty without any
+    std::vector<LiveMesh> meshes;
+    std::vector<LiveSwap> swaps;
+    std::vector<LiveAdded> added;
+    std::vector<LiveLeaf> leaves;
+    std::vector<LivePaint> looks; // the materials of new slots, each known from an earlier send
+
+    bool empty() const { return swaps.empty() && added.empty() && leaves.empty(); }
+};
+
 // What differs between the plan and the last full send.
 struct LiveChange {
     std::string baseJob;     // the job id of the full send it starts from
@@ -59,10 +120,12 @@ struct LiveChange {
     std::vector<LiveCopy> copies;
     std::vector<LiveLight> lights;
     std::vector<LivePaint> paint;
+    LiveFloors floors;
+    std::string waits;       // why a change of the building itself waits for a build, as a sentence; empty when it does not
     bool needsBuild = false; // something else changed too, which only a build and a send bring over
-    bool onlyFar = false;    // the build is needed only because the far version of the building keeps its old paint
+    bool onlyFar = false;    // the build is needed only because the far version of the building keeps its old look
 
-    bool empty() const { return parts.empty() && copies.empty() && lights.empty() && paint.empty(); }
+    bool empty() const { return parts.empty() && copies.empty() && lights.empty() && paint.empty() && floors.empty(); }
 };
 
 // A material slot of a wall, floor or ceiling and every place of the plan it takes its material from.
@@ -100,6 +163,9 @@ struct LiveBase {
     std::map<Id, std::vector<Part>> parts;              // by item or light id
     std::map<Id, std::vector<LiveLight>> lights;        // by the id of the item or light marker, each with its place
     LivePaintFacts paint;
+    std::vector<AssemblyMesh> meshes;          // every mesh of the building as it was sent
+    std::vector<AssemblyComponent> components; // what shows them, without the lights
+    std::set<std::string> materials;           // the keys of the materials that were sent
 };
 
 // The folder of a link that keeps the last full send for live changes, inside build/links/<id>/.
@@ -130,6 +196,12 @@ LiveChange liveChange(const LiveBase& base, const Plan& plan);
 // Adds the slots that show another material than at the last full send to a change, and says what of it needs a build.
 void livePaint(const LiveBase& base, const Project& project, LiveChange& change);
 
+// Makes the floors round a changed wall, window, door or paint again and adds what differs in the building's meshes to a
+// change that liveChange and livePaint have filled. Takes a second or two, and more the first time after a send. What cannot
+// go live leaves the sentence that says why.
+void liveFloors(const LiveBase& base, const std::filesystem::path& projectFolder, std::string_view link, const Project& project,
+                const std::optional<LibraryPaths>& library, LiveChange& change, std::stop_token stop = {});
+
 // The message an engine's script reads.
 std::string liveChangeJson(const LiveChange& change);
 
@@ -141,12 +213,13 @@ struct LiveReport {
     bool onlyFar = false;    // all of them show, and only the far version of the building waits
     int changed = 0;         // parts of the building that changed in the editor
     std::string message;
+    std::string waits;       // why a change of the building itself waits, as a sentence; empty when it does not
     double ms = 0.0;
 };
 
 // Brings the building in the linked editor to the plan as far as that goes live. Blocks, usually well under a tenth of
-// a second.
+// a second, and a few seconds when walls, windows or doors changed. Without the library those wait for a build.
 LiveReport runLiveLink(const std::filesystem::path& projectFolder, std::string_view link, const Project& project,
-                       std::stop_token stop = {});
+                       std::stop_token stop = {}, const std::optional<LibraryPaths>& library = std::nullopt);
 
 }

@@ -418,7 +418,8 @@ Answer linkSync(const EngineLink& link, const RunContext& context, const LinkArg
     return sendOrSync(link, context, args, true);
 }
 
-// Brings moved, turned, removed and repeated items, moved lights and new paint straight into the open editor, with no build.
+// Brings moved, turned, removed and repeated items, moved lights, new paint and changed walls, windows and doors straight into
+// the open editor, with no build.
 Answer linkLive(const EngineLink& link, const RunContext& context, const LinkArgs& args) {
     const std::string id(link.id());
     const std::string command = "link " + id + " live";
@@ -428,7 +429,11 @@ Answer linkLive(const EngineLink& link, const RunContext& context, const LinkArg
     if (!openProject(command, folder, document, failed, true)) {
         return failed;
     }
-    const LiveReport report = runLiveLink(folder, id, document.project(), stopToken(context));
+    std::optional<LibraryPaths> library;
+    if (!linkLibrary(command, context, args.library, library, failed)) {
+        return failed;
+    }
+    const LiveReport report = runLiveLink(folder, id, document.project(), stopToken(context), library);
     if (!report.status.ok()) {
         return failure(command, report.status);
     }
@@ -444,8 +449,8 @@ Answer linkLive(const EngineLink& link, const RunContext& context, const LinkArg
         const std::string run = " Run \"plynth build\" and \"plynth link " + id + " sync\" to bring ";
         answer.warnings.push_back(
             {"needs_build", report.onlyFar
-                                ? "The new paint shows, but the building seen from far away keeps its old one." + run + "it up to date."
-                                : "Some changes do not go live." + run + "them to " + std::string(link.name()) + "."});
+                                ? "The change shows, but the building seen from far away keeps its old look." + run + "it up to date."
+                                : (report.waits.empty() ? std::string("Some changes do not go live.") : report.waits) + run + "them to " + std::string(link.name()) + "."});
     }
     return answer;
 }
@@ -1276,8 +1281,8 @@ std::vector<CommandSpec> linkCommands() {
                                  "It sends the parts stored with 'set --send'. Needs a send first.",
                                  &linkSync, &addSyncOptions));
         specs.push_back(linkSpec(link, "live",
-                                 "Show moved, turned, removed and repeated items, moved lights and new paint on walls, "
-                                 "floors and ceilings in " + name +
+                                 "Show moved, turned, removed and repeated items, moved lights, changed walls, doors and "
+                                 "windows, and new paint on walls, floors and ceilings in " + name +
                                      " at once, with no build. Everything else waits for a build and a sync. Needs a "
                                      "send first.",
                                  &linkLive));

@@ -220,6 +220,7 @@ add_library(plynth_core STATIC
     src/VariationCopies.cpp
     src/links/EngineLink.cpp
     src/links/EngineSync.cpp
+    src/links/LiveFloors.cpp
     src/links/LiveLink.cpp
     src/links/LivePaint.cpp
     src/links/unreal/UnrealJob.cpp
