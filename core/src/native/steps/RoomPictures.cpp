@@ -1,6 +1,7 @@
 #include "RoomPictures.h"
 
 #include "ExportState.h"
+#include "FarBake.h"
 
 #include "plynth/core/Exporter.h"
 #include "plynth/core/ProjectFiles.h"
@@ -276,6 +277,21 @@ Status writePicture(const fs::path& file, const Picture& picture)
     return {};
 }
 
+// The mean linear colour of some room pictures, which is how a window with rooms behind it looks from far away.
+std::array<float, 3> meanColour(const std::vector<Picture>& pictures)
+{
+    std::array<double, 3> sum{};
+    std::size_t count = 0;
+    for (const Picture& picture : pictures) {
+        for (std::size_t i = 0; i + 2 < picture.rgb.size(); i += 3) {
+            for (std::size_t c = 0; c < 3; ++c) sum[c] += nativefar::decodeSrgb(static_cast<std::uint8_t>(std::clamp(std::nearbyint(picture.rgb[i + c] * 255.0f), 0.0f, 255.0f)));
+            ++count;
+        }
+    }
+    if (count == 0) return {};
+    return {static_cast<float>(sum[0] / count), static_cast<float>(sum[1] / count), static_cast<float>(sum[2] / count)};
+}
+
 // Makes the fake interiors when the export asks for them: a one point picture of each of the largest rooms, seen from
 // outside its long wall with that wall left out, or the pictures of a library folder, side by side in one atlas
 // T_<Stem>_Interiors.png in the Textures folder, with <Stem>_interiors.json saying how the engine reads it. It runs on the
@@ -330,6 +346,7 @@ public:
         std::error_code ec;
         fs::create_directories(textures, ec);
         if (const Status written = writePicture(textures / pathFromUtf8(atlasName), atlasOf(cells, cell)); !written.ok()) return written;
+        state->roomColour = meanColour(cells);
         const auto [columns, rows] = gridOf(static_cast<int>(cells.size()));
         made.rooms = static_cast<int>(cells.size());
         made.atlas = std::string(kExportTexturesFolder) + "/" + atlasName;

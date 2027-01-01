@@ -156,6 +156,14 @@ bool hasGlassWord(const std::string& text) {
     return lower.find("glass") != std::string::npos;
 }
 
+// The colour see-through glass shows from far away: the rooms of the pictures behind it when it shows those, else as dark as
+// a window looks by day. The dark one is that of the opaque glass Unreal shows before the far version takes over
+// (opaque_glass_plan in instance_plan.py), so the front does not change colour between the two.
+std::array<float, 3> seenFromFar(const std::array<float, 3>& colour) {
+    if (nativeexport::g_state != nullptr && nativeexport::g_state->roomColour) return *nativeexport::g_state->roomColour;
+    return {0.05f * colour[0] + 0.01f, 0.05f * colour[1] + 0.012f, 0.05f * colour[2] + 0.016f};
+}
+
 // The materials the bake reads: the scene's own, then the dark back of an opening and a neutral grey.
 struct BakeMaterials {
     std::vector<nativefar::BakeMaterial> list;
@@ -172,6 +180,10 @@ struct BakeMaterials {
             b.colour = {m.baseColour[0], m.baseColour[1], m.baseColour[2]};
             for (const LibraryTexture& t : m.textures) {
                 if (t.role == "base_color" && !t.file.empty()) b.texture = t.file;
+            }
+            if (m.alpha == NativeAlpha::Blend) {
+                b.colour = seenFromFar(b.colour);
+                b.texture.clear();
             }
             const auto index = static_cast<std::int32_t>(list.size());
             list.push_back(std::move(b));

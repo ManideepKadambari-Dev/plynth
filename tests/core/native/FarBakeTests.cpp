@@ -264,6 +264,35 @@ TEST_CASE("the far version of a tower of many panes leaves no side open") {
     }
 }
 
+TEST_CASE("see-through glass is dark in the far version, or shows its rooms when it has their pictures") {
+    // The brightest pixel of the glass, which is the only blue in the picture.
+    const auto glassOf = [](const NativeFarImage& image) {
+        Pixel found{0, 0, 0};
+        for (int y = 0; y < image.size; ++y) {
+            for (int x = 0; x < image.size; ++x) {
+                const Pixel p = at(image, x, y);
+                if (p.b > p.r && p.b > found.b) found = p;
+            }
+        }
+        return found;
+    };
+    const auto make = [](bool seeThrough) {
+        NativeScene scene = boxWithWindow();
+        if (seeThrough) scene.materials[1].alpha = NativeAlpha::Blend;
+        NativeFarBake bake;
+        makeNativeFarMesh(scene, nullptr, shapingOf(256), &bake);
+        REQUIRE(bake.done);
+        return bake.colour;
+    };
+    CHECK(near(glassOf(make(false)), 89, 124, 243, 4));
+    // 0.05 of the glass colour and the dark shade, as the opaque glass Unreal shows nearer by.
+    CHECK(near(glassOf(make(true)), 35, 43, 66, 4));
+    nativeexport::State state;
+    state.roomColour = std::array<float, 3>{0.2f, 0.3f, 0.5f};
+    const nativeexport::Scope scope(state);
+    CHECK(near(glassOf(make(true)), 124, 149, 188, 4));
+}
+
 TEST_CASE("the kept list of seen triangles gives the same far version after new paint and a new shape") {
     const fs::path file = scratch("seen") / "far_seen.bin";
     const auto repainted = [] {
