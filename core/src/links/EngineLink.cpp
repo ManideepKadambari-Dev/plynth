@@ -2,6 +2,7 @@
 
 #include "BuildLockFiles.h"
 #include "FileIo.h"
+#include "links/LinkShaping.h"
 
 #include "plynth/core/BlenderJob.h"
 #include "plynth/core/Build.h"
@@ -572,22 +573,9 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
     prepare.projectFolder = request.projectFolder;
     prepare.project = project;
     prepare.settings = request.settings;
-    prepare.settings.profile = link->profile();
-    prepare.settings.shaping = link->shaping();
-    prepare.settings.shaping.mergeParts = prepare.settings.shaping.mergeParts && options.mergeParts;
-    prepare.settings.shaping.atlas = read.options.shared.atlas;
-    prepare.settings.shaping.trimSheet = read.options.shared.trimSheets;
-    prepare.settings.shaping.bakeWear = read.options.shared.bakeWear;
-    prepare.settings.shaping.splitInterior = read.options.shared.splitInterior;
-    prepare.settings.shaping.exteriorOnly = read.options.shared.exteriorVersion;
-    prepare.settings.shaping.fakeInteriors = options.fakeInteriors;
-    prepare.settings.shaping.fakeInteriorsFolder = options.interiorsFolder;
-    prepare.settings.shaping.fakeInteriorsCell = kInteriorPictureSize;
     prepare.library = request.library;
     prepare.outputFolder = work / pathFromUtf8(kLinkOutputFolder);
-    prepare.kit = options.kit;
-    prepare.gameplay = options.gameplay;
-    prepare.lightRules = LightRules{true, options.shadowsPerRoom, options.allShadows};
+    applyLinkOptions(prepare, *link, options, read.options.shared);
     prepare.reuse = request.reuse;
     report.reportFile = work / pathFromUtf8(kLinkReportFileName);
     const auto exportStart = std::chrono::steady_clock::now();
