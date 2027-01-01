@@ -82,6 +82,22 @@ NativeMesh pickTriangles(const NativeMesh& mesh, const std::vector<char>& chosen
     return out;
 }
 
+// The materials of an instance for a piece cut from its mesh: each slot of the piece keeps the material the whole mesh had
+// for it.
+std::vector<std::string> materialsFor(const NativeMesh& whole, const std::vector<std::string>& materials, const NativeMesh& piece)
+{
+    if (materials.empty()) return {};
+    std::vector<std::string> out;
+    for (const NativeSubmesh& sub : piece.submeshes) {
+        std::string chosen;
+        for (std::size_t s = 0; s < whole.submeshes.size() && s < materials.size(); ++s) {
+            if (whole.submeshes[s].slot == sub.slot) chosen = materials[s];
+        }
+        out.push_back(chosen);
+    }
+    return out;
+}
+
 MeshJoin::Run& MeshJoin::run(const std::string& slot)
 {
     for (Run& r : slots_) {
@@ -168,22 +184,6 @@ NativeMesh MeshJoin::finish(const std::string& name) const
     }
     out.collision = AssemblyCollision::None;
     setMeshHash(out);
-    return out;
-}
-
-// The materials of an instance for a piece cut from its mesh: each slot of the piece keeps the material the whole mesh had
-// for it.
-std::vector<std::string> materialsFor(const NativeMesh& whole, const std::vector<std::string>& materials, const NativeMesh& piece)
-{
-    if (materials.empty()) return {};
-    std::vector<std::string> out;
-    for (const NativeSubmesh& sub : piece.submeshes) {
-        std::string chosen;
-        for (std::size_t s = 0; s < whole.submeshes.size() && s < materials.size(); ++s) {
-            if (whole.submeshes[s].slot == sub.slot) chosen = materials[s];
-        }
-        out.push_back(chosen);
-    }
     return out;
 }
 

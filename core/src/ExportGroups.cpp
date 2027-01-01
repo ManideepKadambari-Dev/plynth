@@ -623,14 +623,18 @@ Status readSharedFlags(const Json& json, const std::string& where, SharedExportO
     return {};
 }
 
+// Shell only came with version 7, so a version 6 link never has it.
+constexpr const char* kShellOnlyKey = "shell_only";
+
 // Reads the version 7 "shared" object.
 Status readShared(const Json& json, SharedExportOptions& out)
 {
     const std::string where = "/shared";
     if (!json.is_object()) return fail(ErrorCode::BadFile, "\"shared\" must be an object.", where);
-    if (Status s = checkFields(json, {"atlas", "trim_sheets", "bake_wear", "split_interior", "exterior_version"}, where); !s.ok()) return s;
+    if (Status s = checkFields(json, {"atlas", "trim_sheets", "bake_wear", "split_interior", "exterior_version", kShellOnlyKey}, where); !s.ok()) return s;
     SharedExportOptions shared;
     if (Status s = readSharedFlags(json, where, shared); !s.ok()) return s;
+    if (Status s = readFlag(json, kShellOnlyKey, where, shared.shellOnly); !s.ok()) return s;
     out = shared;
     return {};
 }
@@ -960,6 +964,7 @@ void applySharedExportOptions(ExportShaping& shaping, const SharedExportOptions&
     shaping.bakeWear = shaping.bakeWear || shared.bakeWear;
     shaping.splitInterior = shaping.splitInterior || shared.splitInterior;
     shaping.exteriorOnly = shaping.exteriorOnly || shared.exteriorVersion;
+    shaping.shellOnly = shaping.shellOnly || shared.shellOnly;
 }
 
 // Whether a link sends the grouped export.
@@ -1009,6 +1014,7 @@ Json exportOptionsToJson(const ExportOptions& options)
         for (const SharedKey& entry : kSharedKeys) {
             if (options.shared.*entry.member) shared[entry.key] = true;
         }
+        if (options.shared.shellOnly) shared[kShellOnlyKey] = true;
         json["shared"] = std::move(shared);
     }
     if (options.plain != PlainExportOptions{}) {

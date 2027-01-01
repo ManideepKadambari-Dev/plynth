@@ -9,7 +9,6 @@
 #include "plynth/core/native/NativeBuild.h"
 
 #include "../../FileIo.h"
-#include "Sha1.h"
 
 #include <algorithm>
 #include <nlohmann/json.hpp>
@@ -31,24 +30,6 @@ bool isShellKind(const std::string& kind)
 void addTag(NativeInstance& inst, const std::string& tag)
 {
     if (std::find(inst.tags.begin(), inst.tags.end(), tag) == inst.tags.end()) inst.tags.push_back(tag);
-}
-
-// The material of the back planes: dark and rough, left free for a fake interior to take over.
-NativeMaterial backMaterial()
-{
-    NativeMaterial m;
-    m.key = std::string(nativezone::kBackSlot);
-    m.slot = m.key;
-    m.baseColour = {0.03f, 0.03f, 0.035f, 1.0f};
-    m.roughness = 0.9f;
-    m.metallic = 0.0f;
-    m.tileSize = 1.0;
-    Sha1 sha;
-    sha.add(m.key);
-    sha.add(m.baseColour.data(), sizeof(float) * 4);
-    sha.add(&m.roughness, sizeof(float));
-    m.hash = sha.finish();
-    return m;
 }
 
 // Tells the inside of the building from its outside. With the rooms apart switch each mesh that has both kinds of faces is
@@ -119,7 +100,7 @@ public:
             state->exteriorBackPlanes = static_cast<long long>(planes.size());
             if (!planes.empty() &&
                 std::none_of(scene.materials.begin(), scene.materials.end(), [](const NativeMaterial& m) { return m.slot == nativezone::kBackSlot; })) {
-                scene.materials.push_back(backMaterial());
+                scene.materials.push_back(nativezone::backMaterial());
             }
             if (state->link) {
                 NativeInstance inst;

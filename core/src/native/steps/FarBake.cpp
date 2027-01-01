@@ -748,6 +748,67 @@ bool OpenView::sees(const std::array<Float3, 3>& p) const {
     });
 }
 
+namespace {
+
+constexpr int kViewDirections = 32;
+constexpr double kViewSampleSpacing = 0.75; // metres between the points looked from
+constexpr int kViewMostSteps = 8;
+
+// Directions spread evenly over the half sphere round the z axis, the straight one first.
+std::array<V3, kViewDirections> halfSphere() {
+    std::array<V3, kViewDirections> out{};
+    const double golden = 3.14159265358979323846 * (3.0 - std::sqrt(5.0));
+    for (int i = 0; i < kViewDirections; ++i) {
+        const double z = 1.0 - 0.95 * i / (kViewDirections - 1);
+        const double r = std::sqrt(std::max(0.0, 1.0 - z * z));
+        out[static_cast<std::size_t>(i)] = {static_cast<float>(r * std::cos(golden * i)), static_cast<float>(r * std::sin(golden * i)), static_cast<float>(z)};
+    }
+    return out;
+}
+
+}
+
+bool OpenView::seesFromAnywhere(const std::array<Float3, 3>& p) const {
+    static const std::array<V3, kViewDirections> directions = halfSphere();
+    const V3 a = fromFloat3(p[0]);
+    const V3 b = fromFloat3(p[1]);
+    const V3 c = fromFloat3(p[2]);
+    const V3 ab = sub(b, a);
+    const V3 ac = sub(c, a);
+    const V3 bc = sub(c, b);
+    const V3 cr = cross3(ab, ac);
+    const float length = std::sqrt(dot3(cr, cr));
+    if (length < 1e-12f) return false;
+    const V3 n{cr.x / length, cr.y / length, cr.z / length};
+    // Two directions along the triangle, whichever axis the normal is farthest from.
+    const V3 helper = std::abs(n.z) < 0.9f ? V3{0.0f, 0.0f, 1.0f} : V3{1.0f, 0.0f, 0.0f};
+    V3 t = cross3(helper, n);
+    const float size = std::sqrt(dot3(t, t));
+    t = {t.x / size, t.y / size, t.z / size};
+    const V3 s = cross3(n, t);
+    const double side = std::sqrt(static_cast<double>(std::max({dot3(ab, ab), dot3(ac, ac), dot3(bc, bc)})));
+    const int steps = std::clamp(static_cast<int>(std::ceil(side / kViewSampleSpacing)), 2, kViewMostSteps);
+    const auto looks = [&](float u, float v) {
+        const V3 origin{a.x + ab.x * u + ac.x * v + n.x * 1e-3f, a.y + ab.y * u + ac.y * v + n.y * 1e-3f, a.z + ab.z * u + ac.z * v + n.z * 1e-3f};
+        for (const V3& d : directions) {
+            const V3 dir{t.x * d.x + s.x * d.y + n.x * d.z, t.y * d.x + s.y * d.y + n.y * d.z, t.z * d.x + s.z * d.y + n.z * d.z};
+            const bool blocked = impl_->loose->meets(origin, dir, 1e5f, [](std::uint32_t) { return true; }) ||
+                                 (!impl_->nodes.empty() && impl_->blocked(0, origin, dir));
+            if (!blocked) return true;
+        }
+        return false;
+    };
+    // The points run close to the edges, where a narrow strip beside a window frame shows.
+    for (int i = 0; i <= steps; ++i) {
+        for (int j = 0; i + j <= steps; ++j) {
+            const float u = 0.02f + 0.94f * static_cast<float>(i) / static_cast<float>(steps);
+            const float v = 0.02f + 0.94f * static_cast<float>(j) / static_cast<float>(steps);
+            if (looks(u, v)) return true;
+        }
+    }
+    return false;
+}
+
 BakeResult bakeFar(const BakeRequest& request) {
     BakeResult result;
     if (request.sources == nullptr || request.sources->empty() || request.indices.size() < 3) {

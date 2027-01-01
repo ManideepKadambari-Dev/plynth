@@ -39,7 +39,7 @@ TOP_KEYS = ("format", "version", "action", "job_id", "plynth_version", "building
             "materials_file", "world", "data_files", "level", "checks", "result_file")
 OPTIONAL_KEYS = ("quality", "reuse", "export_choices", "changed", "meshes", "instances", "parts", "remove", "clean", "looks",
                  "nanite", "lods", "light_distance", "openings", "openings_radius",
-                 "cheap_small_props", "packed_level", "light_scale", "merge_parts")
+                 "cheap_small_props", "packed_level", "light_scale", "merge_parts", "shell_only")
 FAR_FILE = re.compile(r"^[A-Za-z0-9_-]+_link\.json$")
 FAR_TEXTURE = re.compile(r"^[A-Za-z0-9_-]+_Far_BaseColor\.png$")
 TEXTURE_FILE = re.compile(r"^[A-Za-z0-9_.-]+$")
@@ -216,6 +216,8 @@ def validate(job):
         boolean(job["cheap_small_props"], "cheap_small_props")
     if "merge_parts" in optional:
         boolean(job["merge_parts"], "merge_parts")
+    if "shell_only" in optional:
+        boolean(job["shell_only"], "shell_only")
     if "packed_level" in optional:
         boolean(job["packed_level"], "packed_level")
     if "light_distance" in optional:

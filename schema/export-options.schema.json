@@ -98,7 +98,8 @@
         "trim_sheets": { "description": "Put the pictures of trims on shared trim sheets in every export and send.", "const": true },
         "bake_wear": { "description": "Write the vertex colour layer Plynth_Shape in every export and send.", "const": true },
         "split_interior": { "description": "Rooms as separate meshes: cut the building into the faces that look into rooms and the rest, so the engine can hide the rooms while the player is outside.", "const": true },
-        "exterior_version": { "description": "Also make an outside only version of the building with every opening closed by a back plane.", "const": true }
+        "exterior_version": { "description": "Also make an outside only version of the building with every opening closed by a back plane.", "const": true },
+        "shell_only": { "description": "0.7.0. Make nothing but the outside of the building, with pictures of its rooms behind the windows, in every export and send.", "const": true }
       },
       "default": {}
     },

@@ -807,8 +807,8 @@ void ExportPanel::setSharedOptions(const plynth::SharedExportOptions& shared)
     afterWrite();
 }
 
-// Adds the five boxes both targets use: texture atlas, trim sheets, wear from the shape, rooms apart and the outside
-// only version. They are saved with the project. A quality target whose extras name one shows it ticked and cannot
+// Adds the six boxes both targets use: texture atlas, trim sheets, wear from the shape, rooms apart, the outside only
+// version and shell only. They are saved with the project. A quality target whose extras name one shows it ticked and cannot
 // clear it.
 void ExportPanel::addSharedSwitches(QVBoxLayout* layout, QWidget* parent, const ExportPanelState& state)
 {
@@ -855,6 +855,12 @@ void ExportPanel::addSharedSwitches(QVBoxLayout* layout, QWidget* parent, const 
         tr("Also write the outside faces of the building as one mesh with every window closed by a flat back, for "
            "buildings that are never entered. The full building is not changed. Used by every export and every send"),
         nullptr, &plynth::SharedExportOptions::exteriorVersion);
+    add(tr("Shell only, for buildings nobody enters"),
+        tr("Make nothing but the outside of the building, with pictures of its rooms behind the windows. No furniture, "
+           "inside walls or inside lights are written or sent, and the two choices above do nothing. Switch it off and "
+           "export or send again to get the whole building back. Used by every export and every send. The same as "
+           "\"plynth export options set --shell-only on\""),
+        nullptr, &plynth::SharedExportOptions::shellOnly);
     if (!sharedError_.isEmpty()) {
         auto* error = new QLabel(sharedError_, parent);
         error->setWordWrap(true);
@@ -1546,6 +1552,14 @@ void ExportPanel::addDetails(const plynth::ExportReport* report, const ExportPan
     }
     if (report->exported)
         addRow(summary, tr("Texture files"), locale.toString(report->textureCount), true);
+    if (report->shellOnly) {
+        addRow(summary, tr("Shell only"),
+               tr("%1 triangles in %2 meshes with %3 textures")
+                   .arg(locale.toString(report->shellOnly->triangles), locale.toString(report->shellOnly->meshes),
+                        locale.toString(report->shellOnly->textures)),
+               false);
+        addRow(summary, tr("Left out"), tr("%1 triangles nobody outside sees").arg(locale.toString(report->shellOnly->leftOutTriangles)), false);
+    }
     addFormatReport(*report);
     addWeightReport(*report);
 

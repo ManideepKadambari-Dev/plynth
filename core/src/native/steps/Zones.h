@@ -34,6 +34,12 @@ struct Zones {
 
 Zones classifyZones(const NativeScene& scene);
 
+// The material of the back planes: dark and rough, left free for a fake interior to take over.
+NativeMaterial backMaterial();
+
+// True for the kinds that hide what is behind them: walls, floors, ceilings, slabs, roofs, stairs, doors and windows.
+bool blocksView(const std::string& kind);
+
 // A flat plane that closes an opening, four corners in the order that makes its normal point out of the building.
 struct BackPlane {
     std::array<Float3, 4> corner;

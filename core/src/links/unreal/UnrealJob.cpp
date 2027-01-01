@@ -277,7 +277,9 @@ Json unrealLooksJson(const EngineLinkOptions& options, const SharedExportOptions
 {
     const bool varied = options.variation != EngineVariation{};
     const bool farGlass = options.farGlassDistance > 0.0;
-    if (!varied && options.copyVariations.empty() && !shared.bakeWear && !farGlass && !options.fakeInteriors) return nullptr;
+    // A shell has no rooms behind its windows, so the pictures of them are always on.
+    const bool interiors = options.fakeInteriors || shared.shellOnly;
+    if (!varied && options.copyVariations.empty() && !shared.bakeWear && !farGlass && !interiors) return nullptr;
     Json copies = Json::array();
     for (const auto& [label, variation] : options.copyVariations) {
         Json entry = Json::object();
@@ -291,7 +293,7 @@ Json unrealLooksJson(const EngineLinkOptions& options, const SharedExportOptions
     looks["copies"] = std::move(copies);
     looks["shape_wear"] = shared.bakeWear;
     looks["far_glass"] = farGlass ? Json{{"distance", options.farGlassDistance}} : Json(nullptr);
-    looks["fake_interiors"] = options.fakeInteriors;
+    looks["fake_interiors"] = interiors;
     return looks;
 }
 
@@ -414,6 +416,7 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
     }
     if (!choices.empty()) job["export_choices"] = std::move(choices);
     if (Json looks = unrealLooksJson(delivery.options, delivery.shared); !looks.is_null()) job["looks"] = std::move(looks);
+    if (delivery.shared.shellOnly) job["shell_only"] = true;
     if (!delivery.reuse) job["reuse"] = false;
     // The draw cost switches of the link, each written only when it is not the default.
     if (!delivery.options.nanite) job["nanite"] = false;

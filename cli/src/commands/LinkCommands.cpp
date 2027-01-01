@@ -45,6 +45,7 @@ struct LinkArgs {
     std::string liveSync;
     std::string splitInterior;
     std::string exteriorVersion;
+    std::string shellOnly;
     bool force = false;
     bool noReuse = false;
     bool selfCheck = false;
@@ -148,8 +149,8 @@ Json targetJson(const std::optional<EngineTarget>& target) {
     return json;
 }
 
-// A link's settings for a project: the two choices, the kit and gameplay switches, the sync and the target. The five
-// shared export choices (atlas, trim sheets, wear, rooms and outside only version) belong to the project, not to the
+// A link's settings for a project: the two choices, the kit and gameplay switches, the sync and the target. The six
+// shared export choices (atlas, trim sheets, wear, rooms, outside only version and shell only) belong to the project, not to the
 // link, and are shown here so the answer keeps the keys it always had.
 Json settingsJson(const EngineLinkOptions& options, const SharedExportOptions& shared, const Project& project) {
     Json json = Json::object();
@@ -168,6 +169,7 @@ Json settingsJson(const EngineLinkOptions& options, const SharedExportOptions& s
     json["send"] = engineSendSetNames(options.send);
     json["split_interior"] = shared.splitInterior;
     json["exterior_version"] = shared.exteriorVersion;
+    json["shell_only"] = shared.shellOnly;
     const auto textOrNull = [](const std::string& text) { return text.empty() ? Json(nullptr) : Json(text); };
     json["door_class"] = textOrNull(options.doorClass);
     json["window_class"] = textOrNull(options.windowClass);
@@ -302,6 +304,14 @@ std::optional<EngineSendSet> parseSendNames(const std::string& list) {
     return engineSendSetFromNames(splitSendNames(list));
 }
 
+// Reads an on or off value. Empty when the option was not given.
+std::optional<bool> onOff(const std::string& value) {
+    if (value.empty()) {
+        return std::nullopt;
+    }
+    return value == "on";
+}
+
 // Sends the last build to the open editor through the link: the link's export, then the import in the editor. For a
 // sync it is the same run with the stored target and the stored parts, and it needs a send first.
 Answer sendOrSync(const EngineLink& link, const RunContext& context, const LinkArgs& args, bool sync) {
@@ -367,6 +377,7 @@ Answer sendOrSync(const EngineLink& link, const RunContext& context, const LinkA
     request.editor = args.editor;
     request.selfCheck = args.selfCheck;
     request.swapProbe = args.swapProbe;
+    request.shellOnly = onOff(args.shellOnly);
     if (part) {
         request.part = *part;
     }
@@ -457,14 +468,6 @@ Answer linkLive(const EngineLink& link, const RunContext& context, const LinkArg
     return answer;
 }
 
-// Reads an on or off value. Empty when the option was not given.
-std::optional<bool> onOff(const std::string& value) {
-    if (value.empty()) {
-        return std::nullopt;
-    }
-    return value == "on";
-}
-
 // Changes the link's settings that were given and answers with all of them.
 // Reads a plain number from text such as "0.25". Nullopt when it is not one.
 std::optional<double> numberOf(const std::string& text) {
@@ -516,7 +519,7 @@ Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs
                               args.hlodLayer || args.buildingType;
     if (args.packMaterials.empty() && args.grouped.empty() && args.kit.empty() && args.gameplay.empty() &&
         args.starterLevel.empty() && args.sync.empty() && args.autoSync.empty() && args.liveSync.empty() && args.sendSet.empty() && args.atlas.empty() &&
-        args.trimSheets.empty() && args.bakeWear.empty() && args.splitInterior.empty() && args.exteriorVersion.empty() && !gameSettings &&
+        args.trimSheets.empty() && args.bakeWear.empty() && args.splitInterior.empty() && args.exteriorVersion.empty() && args.shellOnly.empty() && !gameSettings &&
         args.tint.empty() && args.wear.empty() && args.dirt.empty() && args.random.empty() && args.copyClear.empty() &&
         args.farGlass.empty() && args.fakeInteriors.empty() && args.interiorsFolder.empty() && args.nanite.empty() &&
         args.lods.empty() && args.cheapSmallProps.empty() && args.mergeParts.empty() && args.lightDistance.empty() && args.openings.empty() &&
@@ -524,7 +527,7 @@ Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs
         args.lightShadows.empty()) {
         return badArguments(command, "bad_arguments",
                             "Give at least one of --pack-materials, --kit, --gameplay, --starter-level, --auto-sync, --live-sync, --send, --atlas, "
-                            "--trim-sheets, --bake-wear, --split-interior, --exterior-version, --door-class, --window-class, "
+                            "--trim-sheets, --bake-wear, --split-interior, --exterior-version, --shell-only, --door-class, --window-class, "
                             "--light-class, --spatially-loaded, --hlod-layer, --building-type, --tint, --wear, --dirt, --random, "
                             "--copy-clear, --far-glass, --fake-interiors, --interiors-folder, --nanite, --lods, "
                             "--cheap-small-props, --merge-parts, --light-distance, --openings, --openings-radius, --packed-level, "
@@ -655,7 +658,7 @@ Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs
         options.syncAfterBuild = *value;
     }
     const bool sharedGiven = !args.atlas.empty() || !args.trimSheets.empty() || !args.bakeWear.empty() ||
-                             !args.splitInterior.empty() || !args.exteriorVersion.empty();
+                             !args.splitInterior.empty() || !args.exteriorVersion.empty() || !args.shellOnly.empty();
     if (const auto value = onOff(args.atlas)) {
         stored.shared.atlas = *value;
     }
@@ -679,6 +682,9 @@ Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs
     }
     if (const auto value = onOff(args.exteriorVersion)) {
         stored.shared.exteriorVersion = *value;
+    }
+    if (const auto value = onOff(args.shellOnly)) {
+        stored.shared.shellOnly = *value;
     }
     const auto chosen = [](const std::optional<std::string>& value, std::string& out) {
         if (value) out = *value == "none" ? std::string() : *value;
@@ -1010,6 +1016,11 @@ void addSendOptions(CLI::App& sub, LinkArgs& args) {
         ->type_name("id");
     sub.add_flag("--force", args.force, "Send even when a check of the link's export failed.");
     sub.add_flag("--no-reuse", args.noReuse, "Export the building again, even when nothing changed since the last send.");
+    sub.add_option("--shell-only", args.shellOnly,
+                   "For this send only. on: nothing but the outside of the building, with pictures of its rooms in the windows. "
+                   "off: the whole building. Default: the choice saved with 'set --shell-only'. A sync after a build uses the "
+                   "saved choice.")
+        ->check(CLI::IsMember({"on", "off"}));
     sub.add_flag("--self-check", args.selfCheck, "Let the editor check the import afterwards. For tests.");
     sub.add_option("--screenshot", args.screenshot, "With --self-check: save a picture of the level to this file.")
         ->type_name("file");
@@ -1204,6 +1215,11 @@ void addSetOptions(CLI::App& sub, LinkArgs& args) {
                    "on: also make BP_<Building>_Exterior, the outside only version of the building for buildings the "
                    "player never enters. Off by default. Saved as a shared export choice of the project.")
         ->check(CLI::IsMember({"on", "off"}));
+    sub.add_option("--shell-only", args.shellOnly,
+                   "on: every send and every export makes nothing but the outside of the building, with pictures of its rooms in "
+                   "the windows, for buildings the player never enters. Off by default. Saved as a shared export choice of the "
+                   "project.")
+        ->check(CLI::IsMember({"on", "off"}));
     sub.add_option("--door-class", args.doorClass,
                    "Your own door Blueprint, placed in place of Plynth's door class with the same mesh, place and "
                    "values, for example /Game/Gameplay/BP_MyDoor. none: Plynth's own.")
@@ -1304,7 +1320,7 @@ std::vector<CommandSpec> linkCommands() {
                                  &linkLive, &addLiveOptions));
         specs.push_back(linkSpec(link, "set",
                                  "Change the " + name + " link's settings: --pack-materials, --kit, --gameplay, "
-                                 "--starter-level, --auto-sync, --live-sync, --send, --atlas, --trim-sheets, --bake-wear, --split-interior, --exterior-version, "
+                                 "--starter-level, --auto-sync, --live-sync, --send, --atlas, --trim-sheets, --bake-wear, --split-interior, --exterior-version, --shell-only, "
                                  "the door, window and light classes, World Partition, the building type, the "
                                  "variation (--tint, --wear, --dirt, --random, --copy, --copy-clear), --far-glass, "
                                  "--fake-interiors, --interiors-folder, --packed-level and --interior-floors.",

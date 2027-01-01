@@ -35,6 +35,7 @@ constexpr std::string_view kLiveParts = "parts.json";
 constexpr std::string_view kLiveBase = "base.json";
 constexpr std::string_view kLivePaint = "paint.json";
 constexpr std::string_view kLiveMessage = "change.json";
+constexpr std::string_view kWaitsShell = "The building in Unreal is a shell only, so this change shows after the next build and sync.";
 
 // Reads a JSON file. Null when it is missing or broken.
 Json readJson(const fs::path& file)
@@ -373,6 +374,7 @@ void keepLiveBase(const fs::path& projectFolder, std::string_view link, const Pr
     base["job_id"] = report.jobId;
     base["content_path"] = report.contentPath;
     base["settings"] = settingsText(project.settings);
+    if (report.exported.shellOnly) base["shell_only"] = true;
     const fs::path paintFile = folder / pathFromUtf8(kLivePaint);
     const std::string looks = looksText(project.settings);
     if (const Json earlier = readJson(paintFile); earlier.is_object() && earlier.value("settings", std::string()) == looks) {
@@ -416,6 +418,7 @@ std::shared_ptr<const LiveBase> readLiveBase(const fs::path& projectFolder, std:
     base->contentPath = head.value("content_path", std::string());
     base->plan = std::move(plan.plan);
     base->settings = head.value("settings", std::string());
+    base->shellOnly = head.value("shell_only", false);
     base->parts = partsOf(readJson(folder / pathFromUtf8(kLiveParts)));
     base->lights = lightsOf(assembly.assembly, base->plan);
     base->meshes = assembly.assembly.meshes;
@@ -528,7 +531,7 @@ std::string liveChangeJson(const LiveChange& change)
 void warmLiveLink(const fs::path& projectFolder, std::string_view linkId, const Project& project, const LibraryPaths& library)
 {
     if (const std::shared_ptr<const LiveBase> base = readLiveBase(projectFolder, linkId)) {
-        warmLiveFloors(*base, projectFolder, linkId, project, library);
+        if (!base->shellOnly) warmLiveFloors(*base, projectFolder, linkId, project, library);
     }
 }
 
@@ -560,7 +563,10 @@ LiveReport runLiveLink(const fs::path& projectFolder, std::string_view linkId, c
     LiveChange change = liveChange(*base, project.plan);
     livePaint(*base, project, change);
     change.needsBuild = change.needsBuild || base->settings != settingsText(project.settings);
-    if (change.needsBuild) liveFloors(*base, projectFolder, linkId, project, library, change, stop);
+    if (change.needsBuild && base->shellOnly) {
+        // The sent building has no inside and its walls are cut, so nothing but paint is known to it piece by piece.
+        change.waits = std::string(kWaitsShell);
+    } else if (change.needsBuild) liveFloors(*base, projectFolder, linkId, project, library, change, stop);
     if (stop.stop_requested()) {
         report.status = fail(ErrorCode::Cancelled, "The live change was stopped.");
         return finish();

@@ -779,6 +779,16 @@ TEST_CASE("the Unreal job carries the looks when one of them is set, and far gla
     CHECK(looks["far_glass"]["distance"] == 45.0);
     CHECK(looks["fake_interiors"] == true);
 
+    // A shell only building always shows pictures of its rooms, and says what it is.
+    JobFixture shell;
+    CHECK_FALSE(shell.job().contains("shell_only"));
+    shell.delivery.shared.shellOnly = true;
+    shell.delivery.options.farGlassDistance = 0.0;
+    const nlohmann::json outside = shell.job();
+    CHECK(outside["shell_only"] == true);
+    CHECK(outside["looks"]["fake_interiors"] == true);
+    CHECK(schemaProblem("unreal-job.schema.json", outside).empty());
+
     // The wear bake alone still sends looks, so the master reads the shape layer; the variation stays null.
     JobFixture shape;
     shape.delivery.shared.bakeWear = true;

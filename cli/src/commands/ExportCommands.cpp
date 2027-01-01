@@ -68,6 +68,7 @@ struct ExportArgs {
     OnOffArg bakeWear;
     OnOffArg splitInterior;
     OnOffArg exteriorVersion;
+    OnOffArg shellOnly;
     bool exteriorOnly = false;
     std::string embedTextures;
     CLI::Option* embedOption = nullptr;
@@ -695,7 +696,8 @@ Answer exportProject(const RunContext& context, const ExportArgs& options) {
     if (!parseThisExport(command, "--atlas", options.atlas, request.settings.shaping.atlas, failed) ||
         !parseThisExport(command, "--trim-sheets", options.trimSheets, request.settings.shaping.trimSheet, failed) ||
         !parseThisExport(command, "--bake-wear", options.bakeWear, request.settings.shaping.bakeWear, failed) ||
-        !parseThisExport(command, "--split-interior", options.splitInterior, request.settings.shaping.splitInterior, failed)) {
+        !parseThisExport(command, "--split-interior", options.splitInterior, request.settings.shaping.splitInterior, failed) ||
+        !parseThisExport(command, "--shell-only", options.shellOnly, request.settings.shaping.shellOnly, failed)) {
         return failed;
     }
     request.settings.shaping.exteriorOnly = options.exteriorOnly;
@@ -1115,10 +1117,11 @@ Json sharedResult(const SharedExportOptions& shared) {
     json["bake_wear"] = shared.bakeWear;
     json["split_interior"] = shared.splitInterior;
     json["exterior_version"] = shared.exteriorVersion;
+    json["shell_only"] = shared.shellOnly;
     return json;
 }
 
-// Reads the value of one of the five choices of 'export options set': on or off, nothing else.
+// Reads the value of one of the six choices of 'export options set': on or off, nothing else.
 bool parseSharedValue(const std::string& command, const char* flag, const OnOffArg& arg, std::optional<bool>& value, Answer& failed) {
     if (!arg.given()) {
         return true;
@@ -1133,7 +1136,7 @@ bool parseSharedValue(const std::string& command, const char* flag, const OnOffA
 
 // Shows the export choices the plain export and the Unreal Engine link share ('export options show'), or changes them
 // ('export options set --atlas on|off --trim-sheets on|off --bake-wear on|off --split-interior on|off
-// --exterior-version on|off'). They are saved with the project as "shared" in export-options.json.
+// --exterior-version on|off --shell-only on|off'). They are saved with the project as "shared" in export-options.json.
 Answer exportOptionsCommand(const std::vector<std::string>& what, const ExportArgs& args, const RunContext& context) {
     const bool set = what.size() == 2 && what[1] == "set";
     const bool show = what.size() == 1 || (what.size() == 2 && what[1] == "show");
@@ -1143,18 +1146,18 @@ Answer exportOptionsCommand(const std::vector<std::string>& what, const ExportAr
     }
     if (args.check || args.force || hasEditOptions(args) || !args.format.empty() || args.exteriorOnly || hasBudgetOptions(args)) {
         return badArguments(command, "bad_arguments",
-                            "'export options' takes only --atlas, --trim-sheets, --bake-wear, --split-interior and "
-                            "--exterior-version, each on or off, and only with 'set'.");
+                            "'export options' takes only --atlas, --trim-sheets, --bake-wear, --split-interior, "
+                            "--exterior-version and --shell-only, each on or off, and only with 'set'.");
     }
     const bool anyGiven = args.atlas.given() || args.trimSheets.given() || args.bakeWear.given() ||
-                          args.splitInterior.given() || args.exteriorVersion.given();
+                          args.splitInterior.given() || args.exteriorVersion.given() || args.shellOnly.given();
     if (show && anyGiven) {
         return badArguments(command, "bad_arguments", "'export options show' takes no choices. Use 'export options set'.");
     }
     if (set && !anyGiven) {
         return badArguments(command, "bad_arguments",
-                            "Give at least one of --atlas, --trim-sheets, --bake-wear, --split-interior or "
-                            "--exterior-version, each on or off.");
+                            "Give at least one of --atlas, --trim-sheets, --bake-wear, --split-interior, "
+                            "--exterior-version or --shell-only, each on or off.");
     }
     Answer failed;
     std::optional<bool> atlas;
@@ -1162,11 +1165,13 @@ Answer exportOptionsCommand(const std::vector<std::string>& what, const ExportAr
     std::optional<bool> bakeWear;
     std::optional<bool> splitInterior;
     std::optional<bool> exteriorVersion;
+    std::optional<bool> shellOnly;
     if (!parseSharedValue(command, "--atlas", args.atlas, atlas, failed) ||
         !parseSharedValue(command, "--trim-sheets", args.trimSheets, trimSheets, failed) ||
         !parseSharedValue(command, "--bake-wear", args.bakeWear, bakeWear, failed) ||
         !parseSharedValue(command, "--split-interior", args.splitInterior, splitInterior, failed) ||
-        !parseSharedValue(command, "--exterior-version", args.exteriorVersion, exteriorVersion, failed)) {
+        !parseSharedValue(command, "--exterior-version", args.exteriorVersion, exteriorVersion, failed) ||
+        !parseSharedValue(command, "--shell-only", args.shellOnly, shellOnly, failed)) {
         return failed;
     }
     const std::filesystem::path folder = resolveProjectFolder(context, args.project);
@@ -1186,6 +1191,7 @@ Answer exportOptionsCommand(const std::vector<std::string>& what, const ExportAr
         shared.bakeWear = bakeWear.value_or(shared.bakeWear);
         shared.splitInterior = splitInterior.value_or(shared.splitInterior);
         shared.exteriorVersion = exteriorVersion.value_or(shared.exteriorVersion);
+        shared.shellOnly = shellOnly.value_or(shared.shellOnly);
         if (const Status written = writeExportOptions(folder, read.options); !written.ok()) {
             return failure(command, written);
         }
@@ -1193,8 +1199,8 @@ Answer exportOptionsCommand(const std::vector<std::string>& what, const ExportAr
     Json result = Json::object();
     result["shared"] = sharedResult(read.options.shared);
     result["note"] = "These choices are saved with the project and apply to every plain export and every send to an engine. "
-                     "One 'export' can still switch a choice on with --atlas, --trim-sheets, --bake-wear, --split-interior "
-                     "or --exterior-only, and the project's quality target can force one on. The old 'link unreal set' "
+                     "One 'export' can still switch a choice on with --atlas, --trim-sheets, --bake-wear, --split-interior, "
+                     "--shell-only or --exterior-only, and the project's quality target can force one on. The old 'link unreal set' "
                      "flags for the same choices write these values.";
     Answer answer = success(command, std::move(result));
     addNewBackups(answer, folder, kept);
@@ -1253,8 +1259,8 @@ Answer exportDispatch(const RunContext& context, const ExportArgs& args) {
     if (!what.empty() && what[0] == "options") {
         return exportOptionsCommand(what, args, context);
     }
-    if ((args.splitInterior.given() || args.exteriorOnly || args.exteriorVersion.given()) && !what.empty()) {
-        return badArguments("export", "bad_arguments", "--split-interior and --exterior-only belong to 'export' itself.");
+    if ((args.splitInterior.given() || args.exteriorOnly || args.exteriorVersion.given() || args.shellOnly.given()) && !what.empty()) {
+        return badArguments("export", "bad_arguments", "--split-interior, --exterior-only and --shell-only belong to 'export' itself.");
     }
     if (args.packOrm && !what.empty()) {
         return badArguments("export", "bad_arguments", "--pack-orm belongs to 'export' itself.");
@@ -1340,9 +1346,9 @@ std::vector<CommandSpec> exportCommands() {
         "'export groups rename <group> --name <text>', 'export groups merge <group> --into <group>', "
         "'export groups move <kind>:<id> --to <group>' (<kind>:* for every object of a kind), "
         "'export groups new --name <text>' and 'export groups reset' edit them. "
-        "'export options show' lists the five choices the plain export and the Unreal Engine link share (texture atlas, trim sheets, "
-        "wear from the building's shape, rooms as separate meshes and the outside only version); 'export options set "
-        "--atlas on|off --trim-sheets on|off --bake-wear on|off --split-interior on|off --exterior-version on|off' saves them "
+        "'export options show' lists the six choices the plain export and the Unreal Engine link share (texture atlas, trim sheets, "
+        "wear from the building's shape, rooms as separate meshes, the outside only version and shell only); 'export options set "
+        "--atlas on|off --trim-sheets on|off --bake-wear on|off --split-interior on|off --exterior-version on|off --shell-only on|off' saves them "
         "with the project, and every export and send then uses them. "
         "'export kit' shows the modular kit switch of the Unreal Engine link, which is on unless the project turned it off; "
         "'export kit on' and 'export kit off' change it. 'export gameplay' shows the gameplay data switch of the Unreal Engine link; 'export gameplay on' "
@@ -1425,6 +1431,12 @@ std::vector<CommandSpec> exportCommands() {
                      "project. One export uses --exterior-only.")
                                            ->expected(0, 1)
                                            ->type_name("on|off");
+        options->shellOnly.option = sub.add_option("--shell-only", options->shellOnly.value, "With 'export': write nothing "
+                     "but the outside of the building, with pictures of its rooms behind the windows, for games whose "
+                     "buildings are never entered. No furniture, inside walls or inside lights are written. The project's "
+                     "saved choice may turn it on too. With 'export options set': on or off, saved with the project.")
+                                     ->expected(0, 1)
+                                     ->type_name("on|off");
         sub.add_flag("--exterior-only", options->exteriorOnly, "Also write <Name>_Exterior, the outside faces of the "
                      "building as one mesh with every opening closed by a back plane, for buildings that are never "
                      "entered. The building's own files are the same as without it.");

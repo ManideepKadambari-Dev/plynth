@@ -3,6 +3,8 @@
 #include "FarBake.h"
 #include "MeshCut.h"
 
+#include "Sha1.h"
+
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -140,6 +142,30 @@ void markReveals(const NativeMesh& mesh, std::vector<char>& outside)
     }
 }
 
+}
+
+// Says which kinds hide what is behind them.
+bool blocksView(const std::string& kind)
+{
+    return blocks(kind);
+}
+
+// The material of the back planes: dark and rough, left free for a fake interior to take over.
+NativeMaterial backMaterial()
+{
+    NativeMaterial m;
+    m.key = std::string(kBackSlot);
+    m.slot = m.key;
+    m.baseColour = {0.03f, 0.03f, 0.035f, 1.0f};
+    m.roughness = 0.9f;
+    m.metallic = 0.0f;
+    m.tileSize = 1.0;
+    Sha1 sha;
+    sha.add(m.key);
+    sha.add(m.baseColour.data(), sizeof(float) * 4);
+    sha.add(&m.roughness, sizeof(float));
+    m.hash = sha.finish();
+    return m;
 }
 
 // Sorts every face of the scene.

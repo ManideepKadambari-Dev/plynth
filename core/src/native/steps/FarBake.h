@@ -156,6 +156,11 @@ public:
     // Whether a triangle, given in the world and anticlockwise seen from its front, can be seen from outside.
     bool sees(const std::array<Float3, 3>& triangle) const;
 
+    // The same question for a viewer who may stand anywhere, not only straight in front: true when a ray in any of many
+    // directions gets away from some point of the triangle. It also finds the walls of a courtyard and the underside of a
+    // balcony, which sees misses.
+    bool seesFromAnywhere(const std::array<Float3, 3>& triangle) const;
+
     // A triangle of a mesh where its place puts it.
     static std::array<Float3, 3> placed(const NativeMesh& mesh, const NativeMatrix& transform, std::size_t triangle);
 
