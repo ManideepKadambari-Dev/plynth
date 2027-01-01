@@ -98,14 +98,24 @@ def package_path(path):
 
 # Returns True when an asset exists at the package path.
 def exists(path):
-    return bool(assets().does_asset_exist(path))
+    return in_memory(path) is not None or bool(assets().does_asset_exist(path))
 
 
 # Loads the asset at the package path, or returns None.
 def load(path):
+    found = in_memory(path)
+    if found is not None:
+        return found
     if not exists(path):
         return None
     return assets().load_asset(path)
+
+
+# Returns the asset at a path when it is in memory and the plugin can say so, or None, which says nothing.
+def in_memory(path):
+    library = getattr(unreal, "PlynthLinkLibrary", None)
+    find = getattr(library, "find_loaded_asset", None)
+    return find(path) if find is not None else None
 
 
 # Returns the asset at a package path when it is loaded already, or None. Never loads anything.

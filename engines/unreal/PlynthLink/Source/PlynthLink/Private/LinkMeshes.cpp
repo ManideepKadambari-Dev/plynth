@@ -5,7 +5,6 @@
 #include "AssetCompilingManager.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/StaticMesh.h"
-#include "FileHelpers.h"
 #include "HAL/PlatformMemory.h"
 #include "DynamicRHI.h"
 #include "RHICommandList.h"
@@ -13,6 +12,7 @@
 #include "PackageTools.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "LinkSave.h"
 #include "MeshDescription.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "StaticMeshAttributes.h"
@@ -799,7 +799,7 @@ void BuildLinkMeshes(const FLinkBundle& Bundle, const TSet<FString>& Wanted, TAr
 				Packages.Add(Package);
 			}
 		}
-		UEditorLoadingAndSavingUtils::SavePackages(Packages, true);
+		SaveLinkPackages(Packages);
 		FreeUnusedAssets(Packages);
 		Done.Report.bReleased = true;
 		Done.Report.Ms = static_cast<int32>((FPlatformTime::Seconds() - Done.Start) * 1000.0);

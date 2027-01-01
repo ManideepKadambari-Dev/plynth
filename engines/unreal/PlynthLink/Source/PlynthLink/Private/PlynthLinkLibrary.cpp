@@ -16,13 +16,13 @@
 #include "Dom/JsonObject.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture.h"
-#include "FileHelpers.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/Kismet2NameValidators.h"
 #include "PackageTools.h"
 #include "StaticMeshResources.h"
 #include "StaticMeshCompiler.h"
 #include "TextureCompiler.h"
+#include "UObject/ObjectRedirector.h"
 #include "UObject/Package.h"
 #include "UObject/ReferenceChainSearch.h"
 #include "UObject/UObjectGlobals.h"
@@ -31,9 +31,11 @@
 #include "HAL/PlatformMemory.h"
 #include "LinkBundle.h"
 #include "LinkMeshes.h"
+#include "LinkSave.h"
 #include "LinkSteps.h"
 #include "LinkTextures.h"
 #include "Misc/FileHelper.h"
+#include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "Runtime/Launch/Resources/Version.h"
@@ -287,12 +289,24 @@ bool UPlynthLinkLibrary::SaveAndFree(const TArray<FString>& PackagePaths)
 			Packages.Add(Package);
 		}
 	}
-	const bool bSaved = Packages.IsEmpty() || UEditorLoadingAndSavingUtils::SavePackages(Packages, true);
+	const bool bSaved = Packages.IsEmpty() || SaveLinkPackages(Packages);
 	if (bSaved)
 	{
 		FreeUnusedAssets(Packages);
 	}
 	return bSaved;
+}
+
+UObject* UPlynthLinkLibrary::FindLoadedAsset(const FString& Path)
+{
+	if (Path.IsEmpty() || IsGarbageCollecting() || (GEditor && GEditor->PlayWorld))
+	{
+		return nullptr;
+	}
+	const FString ObjectPath = Path.Contains(TEXT(".")) ? Path : Path + TEXT(".") + FPackageName::GetShortName(Path);
+	UObject* Found = FindObject<UObject>(nullptr, *ObjectPath);
+	// A deleted asset is no asset any more, and one that was moved away leaves a pointer to its new place: Unreal answers those.
+	return IsValid(Found) && Found->IsAsset() && !Found->IsA<UObjectRedirector>() ? Found : nullptr;
 }
 
 void UPlynthLinkLibrary::HoldBlueprint(UBlueprint* Blueprint, bool bHold, bool bChanged)
@@ -676,7 +690,7 @@ FString UPlynthLinkLibrary::FinishTextureBatch(const TArray<FString>& PackagePat
 	const double Packed = FPlatformTime::Seconds();
 	if (!Packages.IsEmpty())
 	{
-		const bool bSaved = UEditorLoadingAndSavingUtils::SavePackages(Packages, true);
+		const bool bSaved = SaveLinkPackages(Packages);
 		// A saved asset is kept alive by its standalone flag; without it, collecting garbage frees its source data.
 		for (const TWeakObjectPtr<UTexture>& Weak : Watched)
 		{

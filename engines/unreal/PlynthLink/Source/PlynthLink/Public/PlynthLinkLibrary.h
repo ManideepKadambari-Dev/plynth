@@ -93,6 +93,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Plynth Link")
 	static bool HidePattern(UObject* Part, bool bHide);
 
+	// Returns the asset at a content path when it is in memory, or nothing. Unreal's own lookups measure the whole collision of
+	// a mesh each time they are asked for one, which adds up over a big building.
+	UFUNCTION(BlueprintCallable, Category = "Plynth Link")
+	static UObject* FindLoadedAsset(const FString& Path);
+
 	// True when a Blueprint has changes that were not compiled yet.
 	UFUNCTION(BlueprintCallable, Category = "Plynth Link")
 	static bool NeedsCompile(UBlueprint* Blueprint);
