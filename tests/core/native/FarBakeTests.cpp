@@ -159,6 +159,20 @@ TEST_CASE("a window finds the room whose floor lies behind it") {
     CHECK(roomIndex(table, {40.0, 2.0, 1.5}, {1, 0, 0}) == 0);
 }
 
+TEST_CASE("the far picture is the same every time it is made") {
+    NativeScene first = boxWithWindow();
+    NativeFarBake kept;
+    makeNativeFarMesh(first, nullptr, shapingOf(256), &kept);
+    REQUIRE(kept.done);
+    for (int i = 0; i < 8; ++i) {
+        NativeScene again = boxWithWindow();
+        NativeFarBake bake;
+        makeNativeFarMesh(again, nullptr, shapingOf(256), &bake);
+        REQUIRE(bake.colour.rgb == kept.colour.rgb);
+        REQUIRE(bake.glow.rgb == kept.glow.rgb);
+    }
+}
+
 TEST_CASE("the far baker puts the base colour where the surfaces are and glow only on the window") {
     NativeScene scene = boxWithWindow();
     NativeFarBake bake;
