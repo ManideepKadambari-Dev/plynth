@@ -158,6 +158,14 @@ def add_parts(blueprint, parent, names, classes):
     return added if len(added) == len(names) else None
 
 
+# Takes many parts out of a Blueprint at once and returns the names of those that are gone; the caller removes the rest.
+def remove_parts(blueprint, names):
+    library = plugin_library()
+    if library is None or not hasattr(library, "remove_parts") or not names:
+        return set()
+    return set(str(name) for name in library.remove_parts(blueprint, list(names)))
+
+
 # Shows changed, new and removed parts in the placed buildings without compiling the Blueprint. Returns False when the
 # plugin is not there, too old or could not do it, for the caller to compile.
 def update_placed(blueprint, names):

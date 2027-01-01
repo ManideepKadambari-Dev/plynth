@@ -257,7 +257,9 @@ def write_parts(ctx, blueprint, actor_root, root, found, plan):
             entry = set_aside.entry_of(components.snapshot(found[name][1]), record.get(name.lower()))
             if entry is not None:
                 aside[name.lower()] = entry
-        if not components.remove(blueprint, actor_root, found[name][0]):
+    gone = link_bundle.remove_parts(blueprint, plan["remove"])
+    for name in plan["remove"]:
+        if name not in gone and not components.remove(blueprint, actor_root, found[name][0]):
             raise LinkError("level_failed", "The component %s could not be removed from %s." % (name, blueprint.get_name()))
         del found[name]
         if name.lower() not in remade:

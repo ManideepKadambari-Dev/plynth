@@ -18,6 +18,7 @@
 #include "Engine/Texture.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/Kismet2NameValidators.h"
+#include "Kismet2/KismetEditorUtilities.h"
 #include "PackageTools.h"
 #include "StaticMeshResources.h"
 #include "StaticMeshCompiler.h"
@@ -357,6 +358,79 @@ TArray<UActorComponent*> UPlynthLinkLibrary::AddParts(UBlueprint* Blueprint, con
 	}
 	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
 	return Added;
+}
+
+TArray<FString> UPlynthLinkLibrary::RemoveParts(UBlueprint* Blueprint, const TArray<FString>& Names)
+{
+	TArray<FString> Removed;
+	USimpleConstructionScript* Parts = Blueprint ? Blueprint->SimpleConstructionScript.Get() : nullptr;
+	if (!Parts || !Blueprint->GeneratedClass)
+	{
+		return Removed;
+	}
+	TMap<FName, USCS_Node*> Nodes;
+	for (USCS_Node* Node : Parts->GetAllNodes())
+	{
+		if (Node && Node->ComponentTemplate)
+		{
+			Nodes.Add(Node->GetVariableName(), Node);
+		}
+	}
+	// The parts that follow each one are looked for once, while every part still has its name.
+	TArray<FString> Followed;
+	TArray<UActorComponent*> Followers;
+	FindFollowers(Blueprint, Followed, Followers);
+	TMap<FName, TArray<UActorComponent*>> FollowersOf;
+	for (int32 Index = 0; Index < Followers.Num(); ++Index)
+	{
+		FollowersOf.FindOrAdd(FName(*Followed[Index])).Add(Followers[Index]);
+	}
+	Blueprint->Modify();
+	Parts->SaveToTransactionBuffer();
+	for (const FString& Text : Names)
+	{
+		const FName Name(*Text);
+		USCS_Node* Node = Nodes.FindRef(Name);
+		if (!Node || !Node->GetChildNodes().IsEmpty() || Parts->GetRootNodes().Contains(Node) || Node == Parts->GetDefaultSceneRootNode())
+		{
+			continue;
+		}
+		TArray<UK2Node_ComponentBoundEvent*> Events;
+		FKismetEditorUtilities::FindAllBoundEventsForComponent(Blueprint, Name, Events);
+		if (!Events.IsEmpty())
+		{
+			continue;
+		}
+		FBlueprintEditorUtils::RemoveVariableNodes(Blueprint, Name);
+		Parts->RemoveNodeAndPromoteChildren(Node);
+		Node->SetOnNameChanged(FSCSNodeNameChanged());
+		// The old parts make way for a new one of the same name, as in Unreal's own removal.
+		const FString Gone = Name.ToString() + TEXT("_REMOVED_") + FGuid::NewGuid().ToString();
+		Node->ComponentTemplate->Modify();
+		Node->ComponentTemplate->Rename(*Gone, nullptr, REN_DontCreateRedirectors);
+		if (const TArray<UActorComponent*>* Found = FollowersOf.Find(Name))
+		{
+			for (UActorComponent* Follower : *Found)
+			{
+				if (Cast<UClass>(Follower->GetOuter()))
+				{
+					Follower->Modify();
+				}
+				else
+				{
+					Follower->DestroyComponent();
+				}
+				Follower->Rename(*Gone, nullptr, REN_DontCreateRedirectors);
+			}
+		}
+		Nodes.Remove(Name);
+		Removed.Add(Text);
+	}
+	if (!Removed.IsEmpty())
+	{
+		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
+	}
+	return Removed;
 }
 
 bool UPlynthLinkLibrary::UpdatePlacedParts(UBlueprint* Blueprint, const TArray<FString>& Names)

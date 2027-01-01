@@ -22,13 +22,16 @@ def run(ctx):
         for path in old:
             ctx.expected.add(path)
         return
+    replaced = {}
     for path in old:
         asset = ue.load(path)
         if asset is None or ue.get_tag(asset, ue.TAG_BUILDING) != ctx.building:
             continue
-        kind = ue.kind_of(asset)
-        del asset
-        if ue.delete(path):
+        replaced[path] = ue.kind_of(asset)
+    asset = None
+    gone = ue.delete_all(sorted(replaced))
+    for path, kind in sorted(replaced.items()):
+        if path in gone:
             ctx.result.asset(path, kind, "removed")
         else:
             ue.warn("could not delete %s, which the master material replaced" % path)

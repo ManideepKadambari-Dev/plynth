@@ -76,6 +76,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Plynth Link")
 	static TArray<UActorComponent*> AddParts(UBlueprint* Blueprint, const FString& Parent, const TArray<FString>& Names, const TArray<UClass*>& Classes);
 
+	// Takes many parts out of a Blueprint, its placed copies and the Blueprints made from it at once, and returns the names of
+	// those it took out. Unreal's own way looks through every loaded part again for each one. A part that holds others, or
+	// that the Blueprint's own graph listens to, is left for Unreal's way.
+	UFUNCTION(BlueprintCallable, Category = "Plynth Link")
+	static TArray<FString> RemoveParts(UBlueprint* Blueprint, const TArray<FString>& Names);
+
 	// Brings parts of the placed copies of a Blueprint in line with the Blueprint's own, by name, without compiling it: a new
 	// part is made, one that is gone is taken out and any other is drawn again. Compiling makes the whole building again,
 	// which takes seconds for a tower. Returns false when a part could not be placed, for the caller to compile.

@@ -10,6 +10,7 @@ from ..registry import step
 # the building's folder uses, is kept too, and those levels are listed in the result.
 @step("cleanup", 110, "import_failed")
 def run(ctx):
+    unused = {}
     for path in ue.list_folder(ctx.content_path):
         if path in ctx.expected or kept_for_parts(ctx, path):
             continue
@@ -25,9 +26,11 @@ def run(ctx):
         if used_elsewhere(ctx, path):
             ctx.result.asset(path, ue.kind_of(asset), "unchanged")
             continue
-        kind = ue.kind_of(asset)
-        del asset
-        if ue.delete(path):
+        unused[path] = ue.kind_of(asset)
+    asset = None
+    gone = ue.delete_all(sorted(unused))
+    for path, kind in sorted(unused.items()):
+        if path in gone:
             ctx.result.asset(path, kind, "removed")
         else:
             ue.warn("could not delete %s, which this building no longer uses" % path)

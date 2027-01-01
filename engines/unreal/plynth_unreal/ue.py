@@ -149,6 +149,20 @@ def delete(path):
     return bool(assets().delete_asset(path))
 
 
+# Deletes the assets at many package paths and returns the paths that are gone. Unreal looks through everything loaded for
+# what uses an asset, and for a list it does so once.
+def delete_all(paths):
+    paths = list(paths)
+    found = [asset for asset in (load(path) for path in paths) if asset is not None] if len(paths) > 1 else []
+    if len(found) > 1:
+        try:
+            assets().delete_loaded_assets(found)
+        except Exception as error:
+            warn("could not delete %d assets at once: %s" % (len(found), error))
+    del found
+    return set(path for path in paths if delete(path))
+
+
 # Moves an asset to another package path. Returns True when it is there afterwards.
 def rename(old, new):
     return bool(assets().rename_asset(old, new))
