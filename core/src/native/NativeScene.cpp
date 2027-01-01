@@ -1,5 +1,7 @@
 #include "plynth/core/native/NativeScene.h"
 
+#include "steps/InteriorFloors.h"
+
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -214,8 +216,16 @@ ExportAssembly nativeSceneToAssembly(const NativeScene& scene, const std::functi
         }
         if (!entry) continue;
         AssemblyComponent component;
-        component.name = uniqueName(entry->role == AssemblyMeshRole::Kit ? "Kit_" + first.id + "_" + std::to_string(kitSets[first.id]++)
-                                                                          : componentName(*entry, first));
+        // A repeated piece of an inside sent floor by floor is named after its floor, so a change on one floor renames nothing
+        // on another.
+        const std::string floorTag = nativefloors::floorTagOf(first);
+        const std::string floor = floorTag.empty() ? std::string() : floorTag.substr(nativefloors::kFloorTag.size());
+        const bool repeats = entry->role == AssemblyMeshRole::Part || entry->role == AssemblyMeshRole::Library;
+        if (entry->role == AssemblyMeshRole::Kit) {
+            component.name = uniqueName("Kit_" + first.id + "_" + (floor.empty() ? std::to_string(kitSets[first.id]++) : floor));
+        } else {
+            component.name = uniqueName(componentName(*entry, first) + (repeats && !floor.empty() ? "_" + floor : std::string()));
+        }
         component.group = first.group;
         component.tags = first.tags;
         component.mesh = entry->id;

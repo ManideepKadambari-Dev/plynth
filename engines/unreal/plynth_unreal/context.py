@@ -87,6 +87,7 @@ class Context:
         self.glow = []             # the assembly's glow only strips, {"light", "material", "nits"} each
         self.components = []       # the planned components of the building's Blueprint (blueprint_plan specs)
         self.exterior_components = []  # the planned components of the outside only Blueprint, empty when there is none
+        self.interior_parts = None  # the same as (part, components) by floor, None before the split (interior_floors.py)
         self.interior_components = []  # the planned components of the inside Blueprint, empty when the inside is not set apart
         self.piece_specs = []      # the moving pieces that each get a Blueprint of their own
         self.piece_blueprints = {} # a moving piece's label to the package path of its Blueprint

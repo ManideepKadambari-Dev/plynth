@@ -46,9 +46,10 @@ def exterior_blueprint_name(building):
     return "BP_%s_%s" % (building, EXTERIOR_BLUEPRINT)
 
 
-# Returns the name of the Blueprint of a building's inside.
-def interior_blueprint_name(building):
-    return "BP_%s_%s" % (building, INTERIOR_BLUEPRINT)
+# Returns the name of the Blueprint of a building's inside, or of one part of an inside sent by floor.
+def interior_blueprint_name(building, part=""):
+    name = "BP_%s_%s" % (building, INTERIOR_BLUEPRINT)
+    return name + "_" + part if part else name
 
 
 # Returns the send group (shell, openings or props) a component group is sent with.

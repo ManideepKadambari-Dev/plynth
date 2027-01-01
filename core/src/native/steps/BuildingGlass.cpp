@@ -1,6 +1,7 @@
 #include "BuildingGlass.h"
 
 #include "ExportState.h"
+#include "InteriorFloors.h"
 #include "StepKit.h"
 
 #include "../KeptWork.h"
@@ -407,8 +408,15 @@ NativeOpeningsGlass joinBuildingGlass(NativeScene& scene, const nativefar::RoomT
     const nativefar::P3 middle = whole ? nativefar::P3{whole->middle[0], whole->middle[1], whole->middle[2]} : middleOf(scene);
     if (used) *used = nativeexport::GlassFrame{{middle.x, middle.y, middle.z}, rooms.order};
     const SceneMaterials shown(scene);
-    std::array<Glass, 2> glass; // the outside or the whole building, then the inside
-    for (Glass& g : glass) g.mesh.uvs.emplace_back();
+    // With the inside told apart by floor the panes of each floor are a mesh of their own, on both sides of the building, so
+    // far glass can close a floor's windows before its rooms stop drawing. What spans several floors comes first.
+    const bool byFloor = nativefloors::floorsApart(scene);
+    const nativefloors::FloorParts parts(scene.floors);
+    struct Side {
+        Glass glass;
+        std::string tag;
+    };
+    std::map<std::pair<std::size_t, std::size_t>, Side> sides; // by 0 for the outside or the whole building, 1 for the inside
 
     std::set<std::size_t> gone;
     std::vector<NativeInstance> kept;
@@ -424,11 +432,18 @@ NativeOpeningsGlass joinBuildingGlass(NativeScene& scene, const nativefar::RoomT
                 (seesThrough(materialOf(scene, shown, inst, s, mesh.submeshes[s].slot)) ? clear : solid).push_back(s);
             }
         }
-        Glass& into = glass[halves && isInside(inst) ? 1 : 0];
         if (clear.empty() || (!inst.opening && !solid.empty())) {
             kept.push_back(inst);
             continue;
         }
+        const bool inside = halves && isInside(inst);
+        const std::string tag = !byFloor ? std::string() : (inside ? nativefloors::floorTagOf(inst) : parts.tagFor(scene, inst));
+        const std::size_t half = inside ? 1 : 0;
+        const std::size_t place = tag.empty() ? 0 : parts.placeOf(tag) + 1;
+        Side& side = sides[{half, place}];
+        side.tag = tag;
+        Glass& into = side.glass;
+        if (into.mesh.uvs.empty()) into.mesh.uvs.emplace_back();
         addGlass(into, scene, shown, inst, clear, inst.opening.has_value());
         if (!inst.opening) {
             addCollision(into, scene.meshes[inst.mesh], inst.transform);
@@ -447,8 +462,10 @@ NativeOpeningsGlass joinBuildingGlass(NativeScene& scene, const nativefar::RoomT
     }
     scene.instances = std::move(kept);
 
-    for (std::size_t half = 0; half < glass.size(); ++half) {
-        Glass& g = glass[half];
+    std::array<std::size_t, 2> made{};
+    for (auto& [place, side] : sides) {
+        const std::size_t half = place.first;
+        Glass& g = side.glass;
         if (g.runs.empty()) continue;
         NativeMesh& mesh = g.mesh;
         NativeInstance inst;
@@ -463,7 +480,9 @@ NativeOpeningsGlass joinBuildingGlass(NativeScene& scene, const nativefar::RoomT
         mesh.translucent = true;
         mesh.collision = mesh.hulls.empty() ? AssemblyCollision::None : AssemblyCollision::Ucx;
         markWindows(g, middle, rooms);
-        const std::string object = scene.building + std::string(kGlassWord) + (half == 1 ? std::string(kInsideWord) : std::string());
+        ++made[half];
+        const std::string object = scene.building + std::string(kGlassWord) + (half == 1 ? std::string(kInsideWord) : std::string()) +
+                                   (made[half] > 1 ? "_" + std::to_string(made[half]) : std::string());
         mesh.name = freeName(scene, "SM_" + object);
         setMeshHash(mesh);
         inst.mesh = addSceneMesh(scene, std::move(mesh));
@@ -471,6 +490,7 @@ NativeOpeningsGlass joinBuildingGlass(NativeScene& scene, const nativefar::RoomT
         inst.kind = "glass";
         inst.group = !halves ? "shell" : (half == 1 ? "shell_inside" : "shell_outside");
         inst.interior = half == 1;
+        if (!side.tag.empty()) inst.tags.push_back(side.tag);
         scene.instances.push_back(std::move(inst));
     }
     dropMeshes(scene, gone, out);

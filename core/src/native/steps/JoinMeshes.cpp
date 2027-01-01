@@ -1,6 +1,7 @@
 #include "JoinMeshes.h"
 
 #include "ExportState.h"
+#include "InteriorFloors.h"
 #include "MeshCut.h"
 #include "SlotLook.h"
 
@@ -255,7 +256,8 @@ void dropUnused(NativeScene& scene)
     }
 }
 
-using BucketKey = std::tuple<std::size_t, std::string, std::string, int>;
+// The floor's place, the floor, the surface, 1 for the rooms' side and the floor tag (InteriorFloors.h).
+using BucketKey = std::tuple<std::size_t, std::string, std::string, int, std::string>;
 
 // Puts the joined meshes of the buckets in place of what they are made of.
 void joinBuckets(NativeScene& scene, std::map<BucketKey, Bucket>& buckets, int mostSlots)
@@ -301,6 +303,14 @@ bool inHalves(const NativeScene& scene)
     return std::any_of(scene.instances.begin(), scene.instances.end(), [](const NativeInstance& i) { return i.group == "shell_inside"; });
 }
 
+// The name ending of a joined mesh of the rooms' side. When the inside is told apart by floor, what runs through several
+// floors has a word of its own, so no mesh of a floor ever takes its name.
+std::string insideWord(bool inside, bool apart, const std::string& tag)
+{
+    if (!inside) return {};
+    return apart && tag.empty() ? "_Through_Inside" : "_Inside";
+}
+
 }
 
 bool joinsParts(const std::string& kind, Vec3 size, bool glowing)
@@ -326,16 +336,18 @@ std::string surfaceOf(const std::string& kind)
 void joinPartsByFloor(NativeScene& scene)
 {
     const bool halves = inHalves(scene);
+    const bool apart = nativefloors::floorsApart(scene);
     const SlotLook look(scene);
     std::map<BucketKey, Bucket> buckets;
     for (std::size_t i = 0; i < scene.instances.size(); ++i) {
         const NativeInstance& inst = scene.instances[i];
         if (!isPlain(scene, look, inst) || !joinsParts(inst.kind, placedSize(scene.meshes[inst.mesh], inst.transform), glows(scene, look, inst))) continue;
         const bool inside = halves && !hasTag(inst, "Plynth.Outside") && (inst.interior || hasTag(inst, "Plynth.Inside"));
-        Bucket& bucket = buckets[{floorPlace(scene, inst.floor), inst.floor, std::string(), inside ? 1 : 0}];
+        const std::string tag = inside ? nativefloors::floorTagOf(inst) : std::string();
+        Bucket& bucket = buckets[{floorPlace(scene, inst.floor), inst.floor, std::string(), inside ? 1 : 0, tag}];
         if (bucket.instances.empty()) {
             const std::string floor = wordOf(inst.floor);
-            bucket.object = scene.building + "_Merged_" + (floor.empty() ? std::string(kNoFloor) : floor) + (inside ? "_Inside" : "");
+            bucket.object = scene.building + "_Merged_" + (floor.empty() ? std::string(kNoFloor) : floor) + insideWord(inside, apart, tag);
             bucket.placement.kind = "merged";
             bucket.placement.id = inst.floor;
             bucket.placement.floor = inst.floor;
@@ -343,6 +355,7 @@ void joinPartsByFloor(NativeScene& scene)
             bucket.placement.interior = inside;
             bucket.placement.tags = {"Plynth.Part", "Part.Kind:merged"};
             if (halves && !inside) bucket.placement.tags.push_back("Plynth.Outside");
+            if (!tag.empty()) bucket.placement.tags.push_back(tag);
         }
         bucket.instances.push_back(i);
     }
@@ -351,6 +364,7 @@ void joinPartsByFloor(NativeScene& scene)
 
 void joinShell(NativeScene& scene, bool byFloor, int mostSlots)
 {
+    const bool apart = nativefloors::floorsApart(scene);
     const SlotLook look(scene);
     std::map<BucketKey, Bucket> buckets;
     for (std::size_t i = 0; i < scene.instances.size(); ++i) {
@@ -359,15 +373,17 @@ void joinShell(NativeScene& scene, bool byFloor, int mostSlots)
         if (surface.empty() || (inst.group != "shell" && inst.group != "shell_inside" && inst.group != "shell_outside") || !isPlain(scene, look, inst)) continue;
         const bool inside = inst.group == "shell_inside";
         const Id floor = byFloor ? inst.floor : Id();
-        Bucket& bucket = buckets[{byFloor ? floorPlace(scene, floor) : 0, floor, surface, inside ? 1 : 0}];
+        const std::string tag = nativefloors::floorTagOf(inst);
+        Bucket& bucket = buckets[{byFloor ? floorPlace(scene, floor) : 0, floor, surface, inside ? 1 : 0, tag}];
         if (bucket.instances.empty()) {
-            bucket.object = scene.building + (floor.empty() ? std::string() : "_" + wordOf(floor)) + "_" + surface + (inside ? "_Inside" : "");
+            bucket.object = scene.building + (floor.empty() ? std::string() : "_" + wordOf(floor)) + "_" + surface + insideWord(inside, apart, tag);
             // The kind the checks and the reports read: walls are measured against the plan.
             bucket.placement.kind = surface == "Walls" ? "walls" : (surface == "Floors" ? "floor" : "ceiling");
             bucket.placement.id = floor;
             bucket.placement.floor = floor;
             bucket.placement.group = inst.group;
             bucket.placement.interior = inside;
+            if (!tag.empty()) bucket.placement.tags.push_back(tag);
         }
         bucket.instances.push_back(i);
     }

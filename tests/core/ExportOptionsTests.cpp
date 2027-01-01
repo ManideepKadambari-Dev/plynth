@@ -1000,6 +1000,35 @@ TEST_CASE("the packed level switch stays in version 6, is written only when on a
     CHECK(bad.status.where == "/links/unreal/packed_level");
 }
 
+TEST_CASE("the rooms floor by floor switch stays in version 7, is written only when on and must be a boolean", "[core][exportoptions][floors]") {
+    CHECK_FALSE(EngineLinkOptions{}.interiorFloors);
+    ExportOptions off;
+    off.links[std::string(kUnrealLinkId)].nanite = false;
+    CHECK_FALSE(exportOptionsToJson(off)["links"]["unreal"].contains("interior_floors"));
+
+    ExportOptions options;
+    options.links[std::string(kUnrealLinkId)].interiorFloors = true;
+    const Json json = exportOptionsToJson(options);
+    CHECK(json["version"] == kExportOptionsVersion);
+    CHECK(json["links"]["unreal"]["interior_floors"] == true);
+    CHECK(schemaProblem("export-options.schema.json", plain(json)).empty());
+    const ExportOptionsRead back = exportOptionsFromJson(json);
+    REQUIRE(back.status.ok());
+    CHECK(back.options == options);
+
+    const auto bad = exportOptionsFromJson(
+        Json::parse(R"({"format": "plynth-export-options", "version": 7, "links": {"unreal": {"interior_floors": "yes"}}})"));
+    CHECK(bad.status.code == ErrorCode::BadFile);
+    CHECK(bad.status.where == "/links/unreal/interior_floors");
+
+    // A building needs enough floors for it.
+    ExportShaping shaping;
+    CHECK_FALSE(setsFloorsApart(shaping, 40));
+    shaping.interiorFloors = true;
+    CHECK_FALSE(setsFloorsApart(shaping, kInteriorFloorsLeast - 1));
+    CHECK(setsFloorsApart(shaping, kInteriorFloorsLeast));
+}
+
 TEST_CASE("the light scale stays in version 6, is written only when set and must be auto or a number up to 100", "[core][exportoptions][lights]") {
     CHECK_FALSE(EngineLinkOptions{}.lightScale.has_value());
     ExportOptions other;

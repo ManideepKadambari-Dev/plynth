@@ -4,6 +4,7 @@
 #include "Status.h"
 
 #include <array>
+#include <cstddef>
 #include <map>
 #include <optional>
 #include <string>
@@ -140,9 +141,23 @@ struct ExportShaping {
     // stairs, gates, glowing parts and lights keep components of their own. The Unreal link sets it; plain never
     // does. Job shaping "merge_parts", written only when true.
     bool mergeParts = false;
+    // 0.7.0. The inside of a tall building is set apart as with splitInterior and told apart by floor: everything inside
+    // that stays on one floor is tagged "Plynth.Floor:<floor>" (native/steps/InteriorFloors.h), no mesh joins two floors
+    // and the glass is cut by floor. Nothing changes for a building with fewer than kInteriorFloorsLeast floors. The
+    // Unreal link sets it when the user asks for it; plain never does.
+    bool interiorFloors = false;
 
     bool operator==(const ExportShaping&) const = default;
 };
+
+// The fewest floors of a building whose inside is sent floor by floor. Below it one Blueprint holds the whole inside.
+inline constexpr std::size_t kInteriorFloorsLeast = 4;
+
+// Says whether an export with these choices tells the inside of a building with that many floors apart by floor.
+inline bool setsFloorsApart(const ExportShaping& shaping, std::size_t floors)
+{
+    return shaping.interiorFloors && floors >= kInteriorFloorsLeast;
+}
 
 // Issue 182. What an export costs an engine. The worker counts "after" on what it wrote and "before" as it would
 // have been without the lossless cuts, so the report shows both; core adds fileBytes over the moved files. The

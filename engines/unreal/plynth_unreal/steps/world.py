@@ -1,6 +1,6 @@
 import unreal
 
-from .. import assembly, night, ue
+from .. import assembly, interior_floors, night, ue
 from ..errors import LinkError
 from ..registry import step
 from . import blueprint, hlod_material
@@ -313,9 +313,12 @@ def apply(ctx):
     if set_world(blueprint.blueprint_path(ctx), loaded, layer):
         unreal.BlueprintEditorLibrary.compile_blueprint(made)
         ctx.touched(made, blueprint.blueprint_path(ctx))
-    inside = ue.load(interior_path(ctx)) if getattr(ctx, "interior_components", None) else None
-    if inside is not None and set_world(interior_path(ctx), loaded, None):
-        unreal.BlueprintEditorLibrary.compile_blueprint(inside)
-        ctx.touched(inside, interior_path(ctx))
+    for part, _ in interior_floors.parts(ctx):
+        # The floors of an inside always stream: that is what they are apart for.
+        path = interior_path(ctx, part)
+        inside = ue.load(path)
+        if inside is not None and set_world(path, loaded or part != interior_floors.SHARED, None):
+            unreal.BlueprintEditorLibrary.compile_blueprint(inside)
+            ctx.touched(inside, path)
     ctx.result.note("World Partition: copies %s, HLOD layer %s." % (
         "stream in and out with the grid" if loaded else "always loaded", layer_path or "none"))

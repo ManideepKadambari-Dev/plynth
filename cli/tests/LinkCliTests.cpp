@@ -1359,6 +1359,24 @@ TEST_CASE("link unreal set stores the packed level switch, shows it, and a send 
     CHECK_FALSE(flat.options().at("links").at("unreal").contains("packed_level"));
 }
 
+TEST_CASE("link unreal set stores the rooms floor by floor switch and shows it", "[cli][link][floors]") {
+    LinkSample flat("link-interior-floors", 7243);
+    const auto before = flat.link({"status"});
+    REQUIRE(before.exitCode == kExitOk);
+    CHECK(before.answer.at("result").at("settings").at("interior_floors") == false);
+
+    const auto on = flat.link({"set", "--interior-floors", "on"});
+    REQUIRE(on.exitCode == kExitOk);
+    CHECK(on.answer.at("result").at("settings").at("interior_floors") == true);
+    const nlohmann::json saved = flat.options();
+    requireSchema("export-options.schema.json", saved);
+    CHECK(saved.at("links").at("unreal").at("interior_floors") == true);
+
+    CHECK(flat.link({"set", "--interior-floors", "maybe"}).exitCode != kExitOk);
+    REQUIRE(flat.link({"set", "--interior-floors", "off"}).exitCode == kExitOk);
+    CHECK(flat.options().dump().find("interior_floors") == std::string::npos);
+}
+
 TEST_CASE("link unreal set stores a light scale, shows it, a send carries it, and auto puts the sun rule back", "[cli][link][lights]") {
     LinkSample flat("link-light-scale", 7189);
     const auto before = flat.link({"status"});

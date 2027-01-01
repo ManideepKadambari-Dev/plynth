@@ -583,10 +583,18 @@ void UnrealLinkSection::addSwitches()
                             "so many buildings cost less and look the same. Turn it off for games that look up trims or "
                             "kit pieces one by one. On by default"),
                          [this](bool on) { saveLink([on](plynth::EngineLinkOptions& link) { link.mergeParts = on; }); }));
+    more->addWide(addBox(more, tr("Rooms floor by floor"), options_.interiorFloors,
+                         tr("For buildings with %1 floors or more: send the rooms of each floor as a Blueprint of their own, so "
+                            "a game can load and draw them floor by floor while the outside always shows. Stairs stay with "
+                            "the building. Walls, windows and doors then show after a build and sync, not live. Off by "
+                            "default")
+                             .arg(plynth::kInteriorFloorsLeast),
+                         [this](bool on) { saveLink([on](plynth::EngineLinkOptions& link) { link.interiorFloors = on; }); }));
     more->setAdvanced(true);
     const plynth::EngineLinkOptions plain;
     showChanged(more, {options_.send != plain.send, options_.gameplay != plain.gameplay,
-                       options_.starterLevel != plain.starterLevel, options_.mergeParts != plain.mergeParts});
+                       options_.starterLevel != plain.starterLevel, options_.mergeParts != plain.mergeParts,
+                       options_.interiorFloors != plain.interiorFloors});
     column_->addWidget(more);
     addGameSettings(addBox);
 }

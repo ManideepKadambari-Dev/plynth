@@ -290,6 +290,20 @@ TEST_CASE("The pattern on the faces of a few floors starts where it does in the 
     CHECK(FaceLineScope::known() == &lines);
 }
 
+TEST_CASE("A building whose rooms are sent floor by floor waits for a build", "[live][floors]")
+{
+    TempDir dir("liveapart");
+    const LibraryPaths library = libraryPaths(dir.path() / "library");
+    const Project project = tower();
+    const LiveBase base = sentBase(project, dir.path(), library);
+    ExportOptions options;
+    options.links[std::string(kUnrealLinkId)].interiorFloors = true;
+    requireOk(writeExportOptions(dir.path(), options));
+    Project moved = project;
+    moved.plan.floors[0].walls[0].thickness += 0.02;
+    CHECK(changeOf(base, dir.path(), moved, library).waits.find("split the building") != std::string::npos);
+}
+
 TEST_CASE("What floors made alone cannot show waits with a reason", "[live][floors]")
 {
     TempDir dir("livefloorswait");

@@ -103,11 +103,12 @@ def blueprint_class(ctx):
 # Returns the package paths of every Blueprint Plynth makes for the building.
 def building_blueprint_paths(ctx):
     from .. import blueprint_plan as bp
-    from . import packed_level
+    from . import interior_blueprint, packed_level
     return [ctx.content_path + "/" + bp.blueprint_name(ctx.building),
             ctx.content_path + "/" + bp.exterior_blueprint_name(ctx.building),
             ctx.content_path + "/" + bp.interior_blueprint_name(ctx.building),
-            packed_level.blueprint_path(ctx)]
+            packed_level.blueprint_path(ctx)] + [interior_blueprint.interior_path(ctx, part)
+                                                 for part in interior_blueprint.made_parts(ctx) if part]
 
 
 # Returns the classes of the building's Blueprints that are there, None for each one that is not.

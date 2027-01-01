@@ -28,22 +28,6 @@ bool isShellKind(const std::string& kind)
     return kind == "walls" || kind == "floor" || kind == "ceiling" || kind == "slab" || kind == "roof" || kind == "stair";
 }
 
-// The materials of an instance for a piece cut from its mesh: each slot of the piece keeps the material the whole mesh had
-// for it.
-std::vector<std::string> materialsFor(const NativeMesh& whole, const std::vector<std::string>& materials, const NativeMesh& piece)
-{
-    if (materials.empty()) return {};
-    std::vector<std::string> out;
-    for (const NativeSubmesh& sub : piece.submeshes) {
-        std::string chosen;
-        for (std::size_t s = 0; s < whole.submeshes.size() && s < materials.size(); ++s) {
-            if (whole.submeshes[s].slot == sub.slot) chosen = materials[s];
-        }
-        out.push_back(chosen);
-    }
-    return out;
-}
-
 void addTag(NativeInstance& inst, const std::string& tag)
 {
     if (std::find(inst.tags.begin(), inst.tags.end(), tag) == inst.tags.end()) inst.tags.push_back(tag);
@@ -171,8 +155,8 @@ public:
                 insidePart.name = whole.name + std::string(kInsideWord);
                 setMeshHash(insidePart);
                 NativeInstance twin = inst;
-                twin.materials = materialsFor(whole, inst.materials, insidePart);
-                inst.materials = materialsFor(whole, inst.materials, outsidePart);
+                twin.materials = nativecut::materialsFor(whole, inst.materials, insidePart);
+                inst.materials = nativecut::materialsFor(whole, inst.materials, outsidePart);
                 inst.mesh = addSceneMesh(scene, std::move(outsidePart));
                 twin.mesh = addSceneMesh(scene, std::move(insidePart));
                 twin.object += std::string(kInsideWord);
@@ -191,7 +175,9 @@ public:
             NativeInstance& inst = scene.instances[i];
             if (!zone.sorted) continue;
             if ((inst.kind == "door" || inst.kind == "window") && zone.allInside()) addTag(inst, "Plynth.Inside");
-            if (inst.group == "props" && inst.kind != "item") addTag(inst, "Plynth.Outside");
+            // With the inside sent by floor, set dressing goes with the floor it stands on, as furniture does.
+            const bool dressing = state->interiorFloors && zone.allInside();
+            if (inst.group == "props" && inst.kind != "item" && !dressing) addTag(inst, "Plynth.Outside");
         }
         state->interiorSplit = std::move(stats);
         return {};

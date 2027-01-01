@@ -356,6 +356,10 @@ struct EngineLinkOptions {
     // buildings nobody enters. It holds no lights, no real doors or windows and no interior Blueprint. BP_<Building> is
     // sent as always. File key "packed_level", written only when on; stays in file version 6.
     bool packedLevel = false;
+    // 0.7.0, off by default. interiorFloors: the inside of a building with kInteriorFloorsLeast floors or more is sent
+    // apart, one Blueprint for each floor, so a game can load and draw it floor by floor (ExportShaping interiorFloors).
+    // File key "interior_floors", written only when on; stays in file version 7.
+    bool interiorFloors = false;
     // 0.6.0, auto by default. lightScale: a fixed multiplier on the real lumens of every light the link sends, above 0
     // and up to kMaxLightScale, in place of the rule that scales lights to the level's sun or moon; empty is that rule.
     // File key "light_scale", written only when set; stays in file version 6.
@@ -397,7 +401,8 @@ inline constexpr std::string_view kExportOptionsFormat = "plynth-export-options"
 // "cheap_small_props" (0.5.5), "light_scale" and "merge_parts" (0.6.0), "shadows_per_room" and "light_shadows" (0.6.1).
 // Version 7 (0.6.2, issue 307) adds "shared" and moves atlas, trim_sheets, bake_wear, split_interior and exterior_version out
 // of links.unreal into it. A version 6 file reads them from links.unreal into shared and is written as version 7. In a
-// version 7 file those keys under links.unreal are refused as BadFile.
+// version 7 file those keys under links.unreal are refused as BadFile. Later additions stay in version 7 the same way:
+// "interior_floors" (0.7.0).
 inline constexpr int kExportOptionsVersion = 7;
 
 // Issue 307 (0.6.2): the export choices the plain export and the Unreal Engine link share, saved with the project.
