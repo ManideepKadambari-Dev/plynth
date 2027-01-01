@@ -322,7 +322,8 @@ std::string farInputs(const NativeScene& scene, const BuildPlan* plan, const Nat
         const nativefar::BakeMaterial& m = materials.list[static_cast<std::size_t>(index)];
         for (const float c : m.colour) key.value(c);
         const auto content = contentOf.find(m.texture);
-        key.text(m.texture.empty() ? std::string() : (content != contentOf.end() ? content->second : keptwork::fileText(m.texture)));
+        key.text(m.texture.empty() ? std::string() : keptwork::fileText(m.texture));
+        key.text(content != contentOf.end() ? content->second : std::string());
         key.value(materials.glass[static_cast<std::size_t>(index)]);
         key.value(static_cast<char>(index == materials.back ? 1 : 0));
     };
@@ -338,7 +339,10 @@ std::string farInputs(const NativeScene& scene, const BuildPlan* plan, const Nat
         key.text(room ? instance.id : Id());
         key.text(mesh.hash);
         key.value(instance.transform);
-        for (std::size_t s = 0; source && s < mesh.submeshes.size(); ++s) look(materials.of(instance, s, mesh.submeshes[s].slot));
+        for (std::size_t s = 0; source && s < mesh.submeshes.size(); ++s) {
+            key.text(mesh.submeshes[s].slot);
+            look(materials.of(instance, s, mesh.submeshes[s].slot));
+        }
     }
     key.value(static_cast<char>(plan != nullptr ? 1 : 0));
     if (plan != nullptr) {
@@ -965,7 +969,7 @@ std::optional<KeptFar> keptFar(const std::filesystem::path& file, const std::str
     far.hasGlow = in.value<char>() != 0;
     far.colour = in.text();
     far.glow = in.text();
-    if (!in.finished() || far.colour.empty() || far.mesh.indices.empty()) return std::nullopt;
+    if (!in.finished() || far.colour.empty() || (far.hasGlow && far.glow.empty()) || far.mesh.indices.empty()) return std::nullopt;
     NativeSubmesh sub;
     sub.slot = farMaterialKey(shaping.stem);
     sub.indexCount = static_cast<std::uint32_t>(far.mesh.indices.size());
@@ -996,7 +1000,7 @@ public:
         NativeFarBake bake;
         const std::size_t before = context.scene.instances.size();
         const std::size_t meshesBefore = context.scene.meshes.size();
-        const std::filesystem::path keptFile = state->work.empty() ? std::filesystem::path() : state->work / "far_version.bin";
+        const std::filesystem::path keptFile = state->work.empty() ? std::filesystem::path() : state->work / "kept" / "far_version.bin";
         const std::string inputs = keptFile.empty() ? std::string() : farInputs(context.scene, plan, shaping);
         std::optional<KeptFar> kept = keptFar(keptFile, inputs, shaping);
         const bool again = kept.has_value();

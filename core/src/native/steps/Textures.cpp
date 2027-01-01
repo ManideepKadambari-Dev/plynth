@@ -98,7 +98,7 @@ Status packOrmTextures(NativeScene& scene, const fs::path& work, nativeexport::S
     std::vector<LibraryTexture> made(jobs.size());
     std::vector<long long> saved(jobs.size(), 0);
     std::vector<long long> sourcePixels(jobs.size(), 0);
-    keptwork::Records records(state.work.empty() ? fs::path() : state.work / "orm_made.bin");
+    keptwork::Records records(state.work.empty() ? fs::path() : state.work / "kept" / "orm_made.bin");
     tbb::parallel_for(std::size_t(0), jobs.size(), [&](std::size_t k) {
         const Job& job = jobs[k];
         const NativeMaterial& material = scene.materials[job.material];

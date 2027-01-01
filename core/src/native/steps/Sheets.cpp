@@ -756,7 +756,7 @@ Status runSheets(NativeBuildContext& context, bool atlasMode)
     }
     std::vector<PictureCheck> checks(candidates.size());
     // The atlas and the trim sheets each have their own record, since a record drops what its step did not ask for.
-    const fs::path recordStem = state->work.empty() ? fs::path() : state->work / (atlasMode ? "atlas" : "trim");
+    const fs::path recordStem = state->work.empty() ? fs::path() : state->work / "kept" / (atlasMode ? "atlas" : "trim");
     const auto recordFile = [&](const char* ending) { return recordStem.empty() ? fs::path() : fs::path(recordStem).concat(ending); };
     keptwork::Records pictureFacts(recordFile("_pictures.bin"));
     tbb::parallel_for(std::size_t(0), candidates.size(), [&](std::size_t k) { checks[k] = checkPictures(scene.materials[candidates[k]], pictureFacts); });

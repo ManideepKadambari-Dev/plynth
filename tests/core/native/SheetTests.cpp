@@ -11,6 +11,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
+#include <opencv2/core.hpp>
 #include <opencv2/imgcodecs.hpp>
 
 #include <fstream>
@@ -400,6 +401,49 @@ TEST_CASE("trim sheets stack the rows of trims of one width and keep U as it was
     CHECK(a->uvs[0][2].y != b->uvs[0][2].y);
     CHECK(a->submeshes[0].slot == b->submeshes[0].slot);
     CHECK(fs::exists(report.texturesFolder / "wide.png"));
+}
+
+TEST_CASE("an atlas page is made again only when a picture or the members of the page changed", "[core][native][sheets][export][kept]") {
+    Fixture f("sheets-kept");
+    f.addPart("chair_a", 0.4f, cv::Scalar(0, 0, 200));
+    f.addPart("chair_b", 0.4f, cv::Scalar(200, 0, 0));
+    f.write();
+    const fs::path work = buildFolder(f.dir.path()) / std::string(kExportWorkFolder);
+    const fs::path page = work / "sheets" / "atlas1_base_color.png";
+    const auto run = [&] {
+        fs::remove(buildFolder(f.dir.path()) / "export_stamp.txt");
+        ExportRequest r = f.request();
+        r.settings.shaping.atlas = true;
+        const ExportReport report = runExport(r);
+        requireOk(report.status);
+    };
+    run();
+    REQUIRE(fs::exists(page));
+    const auto written = fs::last_write_time(page);
+    run();
+    CHECK(fs::last_write_time(page) == written);
+    const cv::Mat before = readPicture(page);
+
+    SECTION("a changed picture") {
+        picture(f.dir.path() / "pictures", "chair_b", "base_color", 60, 60, cv::Scalar(0, 200, 0));
+        run();
+        CHECK(cv::norm(readPicture(page), before, cv::NORM_INF) > 0.0);
+    }
+    SECTION("more members") {
+        f.addPart("chair_c", 0.4f, cv::Scalar(0, 90, 90));
+        f.addPart("chair_d", 0.4f, cv::Scalar(90, 90, 0));
+        f.write();
+        run();
+        CHECK(fs::last_write_time(page) != written);
+    }
+    SECTION("damaged records") {
+        for (const char* name : {"atlas_pages.bin", "atlas_pictures.bin"}) {
+            REQUIRE(fs::exists(work / "kept" / name));
+            std::ofstream(work / "kept" / name, std::ios::binary) << "broken";
+        }
+        run();
+        CHECK(cv::norm(readPicture(page), before, cv::NORM_INF) == 0.0);
+    }
 }
 
 TEST_CASE("the shared options file switches the atlas and the trim sheets on", "[core][native][sheets][export][nx339]") {

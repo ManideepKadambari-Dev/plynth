@@ -442,7 +442,7 @@ public:
         long long rays = 0;
         long long vertices = 0;
         const bool empty = triangles.empty();
-        const fs::path keptFile = state->work.empty() || !hashed ? fs::path() : state->work / (state->link ? "wear_link.bin" : "wear_plain.bin");
+        const fs::path keptFile = state->work.empty() || !hashed ? fs::path() : state->work / "kept" / (state->link ? "wear_link.bin" : "wear_plain.bin");
         if (!takeKept(scene, baked, keptFile, inputs.bytes)) {
             const nativewear::Tree tree(std::move(triangles));
             for (std::size_t m = 0; m < scene.meshes.size(); ++m) {

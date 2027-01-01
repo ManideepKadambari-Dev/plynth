@@ -794,6 +794,8 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     }
     state.staging = staging;
     state.work = build / pathFromUtf8(kExportWorkFolder);
+    // An export asked to reuse nothing forgets the work earlier ones kept.
+    if (!request.reuse) fs::remove_all(state.work / "kept", ec);
     state.outputRoot = exportDir;
     state.library = request.library;
     std::optional<Project> builtProject;
@@ -828,7 +830,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
 
     GlbReadOptions readOptions;
     readOptions.imageFolder = build / "export_work" / "images";
-    GlbRead read = readBuiltGlb(glbFile, readOptions, state.work / "texture_hashes.bin");
+    GlbRead read = readBuiltGlb(glbFile, readOptions, state.work / "kept" / "texture_hashes.bin");
     if (!read.status.ok()) {
         report.status = read.status;
         finish(true);

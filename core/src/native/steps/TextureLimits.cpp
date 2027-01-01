@@ -345,7 +345,7 @@ public:
         if (jobs.empty()) return {};
 
         const fs::path work = (state->work.empty() ? state->staging : state->work) / "limits";
-        keptwork::Records hashes(state->work.empty() ? fs::path() : state->work / "limit_hashes.bin");
+        keptwork::Records hashes(state->work.empty() ? fs::path() : state->work / "kept" / "limit_hashes.bin");
         for (std::size_t first = 0; first < jobs.size();) {
             std::size_t last = first;
             long long pixels = 0;
