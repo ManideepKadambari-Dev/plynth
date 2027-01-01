@@ -500,7 +500,9 @@ TEST_CASE("the windows of a plain shell glow with the picture of a room", "[core
     const ExportReport report = runExport(f.request(ExportProfile::Plain, true));
     requireOk(report.status);
     REQUIRE(report.files.size() == 1);
-    const GlbRead read = readGlb(report.files[0]);
+    GlbReadOptions options;
+    options.imageFolder = f.dir.path() / "images";
+    const GlbRead read = readGlb(report.files[0], options);
     requireOk(read.status);
     const auto back = std::find_if(read.scene.materials.begin(), read.scene.materials.end(), [](const NativeMaterial& m) { return m.slot == nativezone::kBackSlot; });
     REQUIRE(back != read.scene.materials.end());
