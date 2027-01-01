@@ -173,6 +173,45 @@ TEST_CASE("the far picture is the same every time it is made") {
     }
 }
 
+TEST_CASE("the kept list of seen triangles gives the same far version after new paint and a new shape") {
+    const fs::path file = scratch("seen") / "far_seen.bin";
+    const auto repainted = [] {
+        NativeScene scene = boxWithWindow();
+        // Two sides of the box get a slot of their own, which puts the triangles in another order.
+        NativeMesh& box = scene.meshes[0];
+        std::rotate(box.indices.begin(), box.indices.begin() + 12, box.indices.end());
+        const auto count = static_cast<std::uint32_t>(box.indices.size());
+        NativeSubmesh painted = box.submeshes[0];
+        painted.slot = "Glass";
+        painted.firstIndex = count - 12;
+        painted.indexCount = 12;
+        box.submeshes[0].indexCount = count - 12;
+        box.submeshes.push_back(painted);
+        return scene;
+    };
+    const auto taller = [] {
+        NativeScene scene = boxWithWindow();
+        for (Float3& p : scene.meshes[0].positions) p.z *= 1.5f;
+        return scene;
+    };
+    const auto same = [&](NativeScene with, NativeScene without) {
+        NativeFarBake kept;
+        kept.seenFile = file;
+        NativeFarBake plain;
+        REQUIRE(makeNativeFarMesh(with, nullptr, shapingOf(128), &kept) == makeNativeFarMesh(without, nullptr, shapingOf(128), &plain));
+        REQUIRE(kept.done);
+        REQUIRE(kept.colour.rgb == plain.colour.rgb);
+        REQUIRE(kept.glow.rgb == plain.glow.rgb);
+    };
+    same(boxWithWindow(), boxWithWindow());
+    REQUIRE(fs::exists(file));
+    const auto written = fs::last_write_time(file);
+    same(repainted(), repainted());
+    REQUIRE(fs::last_write_time(file) == written);
+    same(taller(), taller());
+    REQUIRE(fs::last_write_time(file) != written);
+}
+
 TEST_CASE("the far baker puts the base colour where the surfaces are and glow only on the window") {
     NativeScene scene = boxWithWindow();
     NativeFarBake bake;

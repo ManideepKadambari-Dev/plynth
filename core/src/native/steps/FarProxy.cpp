@@ -19,6 +19,7 @@
 #include <oneapi/tbb/blocked_range.h>
 #include <oneapi/tbb/parallel_for.h>
 #include <oneapi/tbb/parallel_invoke.h>
+#include <oneapi/tbb/parallel_sort.h>
 
 #include <map>
 #include <tuple>
@@ -27,6 +28,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <optional>
 #include <set>
@@ -362,9 +364,85 @@ std::string farInputs(const NativeScene& scene, const BuildPlan* plan, const Nat
     return std::move(key.bytes);
 }
 
+// A number for a triangle by where it stands, so the same triangle is known again whatever list it is in.
+std::uint64_t placeHash(const std::array<Float3, 3>& p, bool repeated) {
+    std::array<std::uint32_t, 9> words;
+    static_assert(sizeof(words) == sizeof(p));
+    std::memcpy(words.data(), p.data(), sizeof(words));
+    std::uint64_t h = repeated ? 0x9e3779b97f4a7c15ull : 0xc2b2ae3d27d4eb4full;
+    for (const std::uint32_t word : words) {
+        h = (h ^ word) * 0xff51afd7ed558ccdull;
+        h ^= h >> 32;
+    }
+    return h;
+}
+
+// Which triangles of a building can be seen from outside, kept between exports. Paint changes no shape, so after new paint
+// the slow look at every triangle is not done again. The key is made of all triangles together, in any order.
+class SeenBefore {
+public:
+    struct Sum {
+        std::uint64_t count = 0;
+        std::uint64_t added = 0;
+        std::uint64_t mixed = 0;
+
+        // Adds one triangle.
+        void add(std::uint64_t hash) {
+            ++count;
+            added += hash;
+            mixed += (hash ^ (hash >> 29)) * 0xbf58476d1ce4e5b9ull;
+        }
+
+        // Adds the triangles of another sum.
+        void add(const Sum& other) {
+            count += other.count;
+            added += other.added;
+            mixed += other.mixed;
+        }
+    };
+
+    // Reads what was kept for the same shape. An empty path keeps nothing.
+    SeenBefore(std::filesystem::path file, const Sum& scene, const Sum& extra) : file_(std::move(file)) {
+        if (file_.empty()) return;
+        keptwork::Packer key;
+        key.text("far seen 1");
+        key.value(scene);
+        key.value(extra);
+        key_ = std::move(key.bytes);
+        const std::optional<std::string> bytes = keptwork::readKept(file_, key_);
+        if (!bytes) return;
+        keptwork::Unpacker in(*bytes);
+        seen_ = in.list<std::uint64_t>();
+        known_ = in.finished();
+    }
+
+    // Whether the answers are known.
+    bool known() const { return known_; }
+
+    // Whether a triangle could be seen.
+    bool sees(std::uint64_t hash) const { return std::binary_search(seen_.begin(), seen_.end(), hash); }
+
+    // Keeps the triangles that can be seen.
+    void keep(std::vector<std::uint64_t> seen) {
+        if (file_.empty()) return;
+        tbb::parallel_sort(seen.begin(), seen.end());
+        seen.erase(std::unique(seen.begin(), seen.end()), seen.end());
+        keptwork::Packer out;
+        out.list(seen);
+        keptwork::writeKept(file_, key_, out.bytes);
+    }
+
+private:
+    std::filesystem::path file_;
+    std::string key_;
+    std::vector<std::uint64_t> seen_;
+    bool known_ = false;
+};
+
 // Gathers only the triangles that can be seen from outside, without ever holding the others: a tower with one detailed
 // door on every floor would otherwise need tens of gigabytes for doors nobody sees from the street.
-long long gatherSeen(FarMesh& far, const NativeScene& scene, const BuildPlan* plan, const BakeMaterials& materials, std::size_t& total) {
+long long gatherSeen(FarMesh& far, const NativeScene& scene, const BuildPlan* plan, const BakeMaterials& materials, const std::filesystem::path& seenFile,
+                     std::size_t& total) {
     std::vector<const NativeInstance*> used;
     std::vector<nativefar::OpenView::Place> places;
     long long sourceTriangles = 0;
@@ -401,7 +479,30 @@ long long gatherSeen(FarMesh& far, const NativeScene& scene, const BuildPlan* pl
             if (!underside(p)) extra.push_back(p);
         }
     }
-    const nativefar::OpenView view(places, extra, underside);
+    std::map<const NativeMesh*, std::size_t> uses;
+    for (const nativefar::OpenView::Place& place : places) ++uses[place.mesh];
+    std::vector<char> repeated(places.size(), 0);
+    for (std::size_t i = 0; i < places.size(); ++i) repeated[i] = uses[places[i].mesh] > 1 ? 1 : 0;
+    SeenBefore::Sum sceneSum;
+    SeenBefore::Sum extraSum;
+    if (!seenFile.empty()) {
+        std::vector<SeenBefore::Sum> sums(places.size());
+        tbb::parallel_for(std::size_t(0), places.size(), [&](std::size_t i) {
+            const NativeMesh& mesh = *places[i].mesh;
+            for (std::size_t t = 0; t < mesh.indices.size() / 3; ++t) {
+                sums[i].add(placeHash(nativefar::OpenView::placed(mesh, places[i].transform, t), repeated[i] != 0));
+            }
+        });
+        for (const SeenBefore::Sum& sum : sums) sceneSum.add(sum);
+        for (const std::array<Float3, 3>& p : extra) extraSum.add(placeHash(p, false));
+    }
+    SeenBefore before(seenFile, sceneSum, extraSum);
+    std::optional<nativefar::OpenView> view;
+    if (!before.known()) view.emplace(places, extra, underside);
+    // Whether a triangle can be seen, from what is kept or by looking.
+    const auto sees = [&](const std::array<Float3, 3>& p, bool repeats) {
+        return view ? !underside(p) && view->sees(p) : before.sees(placeHash(p, repeats));
+    };
     const auto keep = [&](FarRun& run, const std::array<Float3, 3>& p, const std::array<Float3, 3>& n, const std::array<Float2, 3>& uv, std::int32_t material) {
         for (std::size_t c = 0; c < 3; ++c) {
             run.indices.push_back(static_cast<std::uint32_t>(run.positions.size()));
@@ -420,7 +521,7 @@ long long gatherSeen(FarMesh& far, const NativeScene& scene, const BuildPlan* pl
         tbb::parallel_for(tbb::blocked_range<std::size_t>(0, seen.size(), 256), [&](const tbb::blocked_range<std::size_t>& range) {
             for (std::size_t t = range.begin(); t < range.end(); ++t) {
                 const std::array<Float3, 3> p = nativefar::OpenView::placed(mesh, places[i].transform, t);
-                seen[t] = !underside(p) && view.sees(p) ? 1 : 0;
+                seen[t] = sees(p, repeated[i] != 0) ? 1 : 0;
             }
         });
         for (const NativeSubmesh& sub : mesh.submeshes) {
@@ -454,13 +555,27 @@ long long gatherSeen(FarMesh& far, const NativeScene& scene, const BuildPlan* pl
             }
         }
     }
+    std::vector<std::uint64_t> seenPlanes;
     for (const FarRun& from : planes.runs) {
         FarRun& run = far.run(from.slot);
         for (std::size_t k = 0; k + 2 < from.positions.size(); k += 3) {
             const std::array<Float3, 3> p{from.positions[k], from.positions[k + 1], from.positions[k + 2]};
-            if (underside(p) || !view.sees(p)) continue;
+            if (!sees(p, false)) continue;
+            if (view) seenPlanes.push_back(placeHash(p, false));
             keep(run, p, {from.normals[k], from.normals[k + 1], from.normals[k + 2]}, {}, from.materials[k / 3]);
         }
+    }
+    if (view && !seenFile.empty()) {
+        std::vector<std::size_t> starts(places.size() + 1, 0);
+        for (std::size_t i = 0; i < places.size(); ++i) starts[i + 1] = starts[i] + seenOf[i].size();
+        std::vector<std::uint64_t> seen(starts.back());
+        tbb::parallel_for(std::size_t(0), places.size(), [&](std::size_t i) {
+            for (std::size_t n = 0; n < seenOf[i].size(); ++n) {
+                seen[starts[i] + n] = placeHash(nativefar::OpenView::placed(*places[i].mesh, places[i].transform, seenOf[i][n] / 3), repeated[i] != 0);
+            }
+        });
+        seen.insert(seen.end(), seenPlanes.begin(), seenPlanes.end());
+        before.keep(std::move(seen));
     }
     return sourceTriangles;
 }
@@ -513,7 +628,7 @@ long long makeNativeFarMesh(NativeScene& scene, const BuildPlan* plan, const Nat
     if (bake != nullptr) {
         // Only what can be seen from outside goes into the far version and the bake: the inner faces of walls and the
         // tops of ceilings under a roof would only fill the picture with rooms.
-        sourceTriangles = gatherSeen(far, scene, plan, *bakeMaterials, total);
+        sourceTriangles = gatherSeen(far, scene, plan, *bakeMaterials, bake->seenFile, total);
     } else {
         double lowest = 1e300;
         for (const NativeInstance& instance : scene.instances) {
@@ -1024,6 +1139,7 @@ public:
             bake.hasGlow = kept->hasGlow;
             triangles = addFarMesh(context.scene, std::move(kept->mesh), shaping);
         } else {
+            if (!keptFile.empty()) bake.seenFile = keptFile.parent_path() / "far_seen.bin";
             triangles = makeNativeFarMesh(context.scene, plan, shaping, &bake);
         }
         if (!bake.done) {
