@@ -21,6 +21,7 @@ using manifold::Manifold;
 using manifold::MeshGL64;
 
 constexpr int kOpeningsOrder = 200;
+constexpr int kCutTurns = 20;         // tries at one cut before the openings are cut one by one
 constexpr double kMinimumShare = 0.5;
 constexpr double kMaximumShare = 2.0;
 constexpr double kWholeShare = 0.9;   // of an opening's volume: less, beside a wall that could not be cut, is a hole cut in part
@@ -668,6 +669,11 @@ CutOutcome cutApart(const WallSoup& soup, const std::vector<std::uint32_t>& runI
     return outcome;
 }
 
+// Says whether every face of a cut wall still names the wall slot or the cutter it came from.
+bool knowsFaces(const MeshGL64& mesh, const std::unordered_map<std::uint32_t, std::string>& slotOf) {
+    return std::all_of(mesh.runOriginalID.begin(), mesh.runOriginalID.end(), [&](std::uint32_t id) { return slotOf.count(id) != 0; });
+}
+
 CutOutcome cutWalls(const NativeMesh& walls, std::vector<Cutter>& cutters, NativeBuildContext& context,
                     const Id& floor, const std::string& breakSlot) {
     CutOutcome outcome;
@@ -713,9 +719,17 @@ CutOutcome cutWalls(const NativeMesh& walls, std::vector<Cutter>& cutters, Nativ
         good.push_back(*c.solid);
     }
     (void)before;
-    Manifold result = good.empty() ? wall : wall.Boolean(Manifold::BatchBoolean(good, manifold::OpType::Add),
-                                                         manifold::OpType::Subtract);
-    if (result.Status() != Manifold::Error::NoError) {
+    Manifold result = wall;
+    bool whole = good.empty();
+    // The library can lose which cutter a face came from while another thread cuts too, so such a result is made again.
+    for (int turn = 0; turn < kCutTurns && !whole; ++turn) {
+        result = wall.Boolean(Manifold::BatchBoolean(good, manifold::OpType::Add), manifold::OpType::Subtract);
+        if (result.Status() != Manifold::Error::NoError) {
+            break;
+        }
+        whole = knowsFaces(result.GetMeshGL64(), slotOf);
+    }
+    if (!whole) {
         result = wall;
         for (Cutter& c : cutters) {
             if (c.failed) {

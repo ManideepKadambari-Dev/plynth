@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <fstream>
+#include <future>
 #include <map>
 #include <set>
 
@@ -94,6 +95,23 @@ const KitPiece* pieceOf(const ModularKit& kit, KitPieceKind kind)
     return nullptr;
 }
 
+}
+
+TEST_CASE("a kit piece with openings comes out the same while other threads cut pieces too", "[core][native][kit]") {
+    const ModularKit kit = kitOf(roomWithDoor());
+    const auto cut = std::find_if(kit.pieces.begin(), kit.pieces.end(), [](const KitPiece& piece) { return !piece.openings.empty(); });
+    REQUIRE(cut != kit.pieces.end());
+    const NativeKitPieceMesh alone = makeKitPieceMesh(*cut, {});
+    requireOk(alone.status);
+    std::vector<std::future<int>> threads;
+    for (int t = 0; t < 4; ++t) {
+        threads.push_back(std::async(std::launch::async, [&] {
+            int others = 0;
+            for (int i = 0; i < 150; ++i) others += makeKitPieceMesh(*cut, {}).mesh.hash == alone.mesh.hash ? 0 : 1;
+            return others;
+        }));
+    }
+    for (std::future<int>& thread : threads) CHECK(thread.get() == 0);
 }
 
 TEST_CASE("every kit piece becomes a mesh named as the Blender kit names it", "[core][native][kit]") {
