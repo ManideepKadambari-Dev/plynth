@@ -83,6 +83,7 @@ struct LinkArgs {
     std::string openings;
     std::string openingsRadius;
     std::string packedLevel;
+    std::string interiorFloors;
     std::string lightScale;
     std::string shadowsPerRoom;
     std::string lightShadows;
@@ -190,6 +191,7 @@ Json settingsJson(const EngineLinkOptions& options, const SharedExportOptions& s
     json["openings"] = options.openingsNear ? "near" : "always";
     json["openings_radius"] = options.openingsRadius;
     json["packed_level"] = options.packedLevel;
+    json["interior_floors"] = options.interiorFloors;
     json["light_scale"] = options.lightScale ? Json(*options.lightScale) : Json("auto");
     json["shadows_per_room"] = options.shadowsPerRoom;
     json["light_shadows"] = options.allShadows ? "all" : "room";
@@ -518,7 +520,7 @@ Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs
         args.tint.empty() && args.wear.empty() && args.dirt.empty() && args.random.empty() && args.copyClear.empty() &&
         args.farGlass.empty() && args.fakeInteriors.empty() && args.interiorsFolder.empty() && args.nanite.empty() &&
         args.lods.empty() && args.cheapSmallProps.empty() && args.mergeParts.empty() && args.lightDistance.empty() && args.openings.empty() &&
-        args.openingsRadius.empty() && args.packedLevel.empty() && args.lightScale.empty() && args.shadowsPerRoom.empty() &&
+        args.openingsRadius.empty() && args.packedLevel.empty() && args.interiorFloors.empty() && args.lightScale.empty() && args.shadowsPerRoom.empty() &&
         args.lightShadows.empty()) {
         return badArguments(command, "bad_arguments",
                             "Give at least one of --pack-materials, --kit, --gameplay, --starter-level, --auto-sync, --live-sync, --send, --atlas, "
@@ -526,7 +528,7 @@ Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs
                             "--light-class, --spatially-loaded, --hlod-layer, --building-type, --tint, --wear, --dirt, --random, "
                             "--copy-clear, --far-glass, --fake-interiors, --interiors-folder, --nanite, --lods, "
                             "--cheap-small-props, --merge-parts, --light-distance, --openings, --openings-radius, --packed-level, "
-                            "--light-scale, --shadows-per-room or --light-shadows.");
+                            "--interior-floors, --light-scale, --shadows-per-room or --light-shadows.");
     }
     for (const auto& [flag, value] : {std::pair{"--door-class", &args.doorClass}, std::pair{"--window-class", &args.windowClass},
                                       std::pair{"--light-class", &args.lightClass}, std::pair{"--hlod-layer", &args.hlodLayer}}) {
@@ -732,6 +734,9 @@ Answer linkSet(const EngineLink& link, const RunContext& context, const LinkArgs
     }
     if (const auto value = onOff(args.packedLevel)) {
         options.packedLevel = *value;
+    }
+    if (const auto value = onOff(args.interiorFloors)) {
+        options.interiorFloors = *value;
     }
     if (args.lightScale == "auto") {
         options.lightScale.reset();
@@ -1160,6 +1165,11 @@ void addSetOptions(CLI::App& sub, LinkArgs& args) {
                    "the Packed Level Actor Blueprint made from it (BPP_<Building>), for static buildings nobody enters. "
                    "It has no lights, real doors or windows or interior. Default off.")
         ->check(CLI::IsMember({"on", "off"}));
+    sub.add_option("--interior-floors", args.interiorFloors,
+                   "on: the inside of a building with 4 floors or more is sent apart, with one Blueprint for each floor "
+                   "(BP_<Building>_Interior_<floor>), so a game can load and draw the rooms floor by floor while the "
+                   "outside always shows. Stairs stay with the building. Default off.")
+        ->check(CLI::IsMember({"on", "off"}));
     sub.add_option("--light-scale", args.lightScale,
                    "How bright the building's lights are in Unreal Engine. auto (the default): they follow the level's "
                    "sun, or its moon at night. A number above 0 and up to 100 multiplies the real lumens of every "
@@ -1297,7 +1307,7 @@ std::vector<CommandSpec> linkCommands() {
                                  "--starter-level, --auto-sync, --live-sync, --send, --atlas, --trim-sheets, --bake-wear, --split-interior, --exterior-version, "
                                  "the door, window and light classes, World Partition, the building type, the "
                                  "variation (--tint, --wear, --dirt, --random, --copy, --copy-clear), --far-glass, "
-                                 "--fake-interiors, --interiors-folder and --packed-level.",
+                                 "--fake-interiors, --interiors-folder, --packed-level and --interior-floors.",
                                  &linkSet, &addSetOptions));
         specs.push_back(linkSpec(link, "unlink",
                                  "Forget the " + name + " project this building is linked to, so builds no longer "
