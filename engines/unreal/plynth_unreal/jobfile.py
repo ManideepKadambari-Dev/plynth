@@ -354,7 +354,11 @@ def validate_looks(looks):
     boolean(looks["shape_wear"], "looks.shape_wear")
     far = looks["far_glass"]
     if far is not None:
-        keys(far, "looks.far_glass", ("distance",))
+        keys(far, "looks.far_glass", ("distance",) + (("colour",) if isinstance(far, dict) and "colour" in far else ()))
+        colour = far.get("colour", [0, 0, 0])
+        if not isinstance(colour, list) or len(colour) != 3 or any(
+                isinstance(part, bool) or not isinstance(part, (int, float)) or not 0 <= part <= 1 for part in colour):
+            fail("looks.far_glass.colour", "is not three numbers from 0 to 1")
         distance = far["distance"]
         if isinstance(distance, bool) or not isinstance(distance, (int, float)) or distance <= 0:
             fail("looks.far_glass.distance", "is not a distance above 0")

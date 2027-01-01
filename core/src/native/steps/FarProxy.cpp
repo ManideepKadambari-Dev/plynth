@@ -156,11 +156,16 @@ bool hasGlassWord(const std::string& text) {
     return lower.find("glass") != std::string::npos;
 }
 
-// The colour see-through glass shows from far away: the rooms of the pictures behind it when it shows those, else as dark as
-// a window looks by day. The dark one is that of the opaque glass Unreal shows before the far version takes over
+// The colour see-through glass shows from far away: the rooms behind it when their colour is known, else as dark as a
+// window looks by day. The dark one is that of the opaque glass Unreal shows before the far version takes over
 // (opaque_glass_plan in instance_plan.py), so the front does not change colour between the two.
 std::array<float, 3> seenFromFar(const std::array<float, 3>& colour) {
-    if (nativeexport::g_state != nullptr && nativeexport::g_state->roomColour) return *nativeexport::g_state->roomColour;
+    if (nativeexport::g_state != nullptr && nativeexport::g_state->roomColour) {
+        const std::array<float, 3>& rooms = *nativeexport::g_state->roomColour;
+        // Pictures in the windows are not tinted by the glass, the rooms behind clear glass are.
+        if (nativeexport::g_state->fakeInteriors) return rooms;
+        return {colour[0] * rooms[0], colour[1] * rooms[1], colour[2] * rooms[2]};
+    }
     return {0.05f * colour[0] + 0.01f, 0.05f * colour[1] + 0.012f, 0.05f * colour[2] + 0.016f};
 }
 

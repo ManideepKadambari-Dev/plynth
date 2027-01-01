@@ -349,6 +349,10 @@
         "inside_openings": { "type": "array", "items": { "type": "string" } }
       }
     },
+    "room_colour": {
+      "description": "The mean linear colour of the building's largest rooms, which closed window glass shows from far away. Written only when a send asked for it and the building has rooms.",
+      "type": "array", "items": { "type": "number", "minimum": 0 }, "minItems": 3, "maxItems": 3
+    },
     "interiors": {
       "description": "Issue 257: the room pictures behind the windows. Written only when the export was asked for them (the Unreal link's fake interiors). rooms is 0 and atlas null when the building has no room large enough to picture; the other fields are then missing.",
       "type": "object",

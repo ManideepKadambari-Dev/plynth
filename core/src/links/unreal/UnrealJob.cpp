@@ -273,7 +273,7 @@ Json partsJob(const EngineDelivery& delivery, const Json& bundle, const fs::path
 // The job's "looks" (issues 245, 253 and 257) from the link's options, or null when every one of them is at its
 // default. Far glass is on by default, so a normal send carries looks with only the far glass distance; a link that
 // turned far glass off and set nothing else sends none.
-Json unrealLooksJson(const EngineLinkOptions& options, const SharedExportOptions& shared)
+Json unrealLooksJson(const EngineLinkOptions& options, const SharedExportOptions& shared, const std::optional<std::array<double, 3>>& roomColour)
 {
     const bool varied = options.variation != EngineVariation{};
     const bool farGlass = options.farGlassDistance > 0.0;
@@ -293,6 +293,7 @@ Json unrealLooksJson(const EngineLinkOptions& options, const SharedExportOptions
     looks["copies"] = std::move(copies);
     looks["shape_wear"] = shared.bakeWear;
     looks["far_glass"] = farGlass ? Json{{"distance", options.farGlassDistance}} : Json(nullptr);
+    if (farGlass && !interiors && roomColour) looks["far_glass"]["colour"] = *roomColour;
     looks["fake_interiors"] = interiors;
     return looks;
 }
@@ -415,7 +416,7 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
         choices["cull_classes"] = std::move(list);
     }
     if (!choices.empty()) job["export_choices"] = std::move(choices);
-    if (Json looks = unrealLooksJson(delivery.options, delivery.shared); !looks.is_null()) job["looks"] = std::move(looks);
+    if (Json looks = unrealLooksJson(delivery.options, delivery.shared, exported.roomColour); !looks.is_null()) job["looks"] = std::move(looks);
     if (delivery.shared.shellOnly) job["shell_only"] = true;
     if (!delivery.reuse) job["reuse"] = false;
     // The draw cost switches of the link, each written only when it is not the default.

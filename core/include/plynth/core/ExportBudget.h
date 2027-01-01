@@ -125,6 +125,9 @@ struct ExportShaping {
     bool fakeInteriors = false;
     std::string fakeInteriorsFolder;
     int fakeInteriorsCell = 1024;
+    // The export tells the mean colour of the rooms ("room_colour"), which closed window glass shows from far away. Not
+    // needed with fakeInteriors, whose pictures give it.
+    bool roomColour = false;
     // Issue 275 (0.5.5). The translucent faces of the shell of every floor go into one glass mesh for the whole
     // building, named as the floor meshes are with "Glass" in place of the floor id (shape_rules.floor_mesh_name), instead
     // of one per floor; with splitInterior the glass that looks into rooms goes into its _Inside twin. Since 0.6.0 the glass of

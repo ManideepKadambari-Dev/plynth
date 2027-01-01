@@ -55,6 +55,7 @@
 #include <oneapi/tbb/parallel_invoke.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cctype>
 #include <chrono>
 #include <fstream>
@@ -242,7 +243,7 @@ std::string exportStamp(const ExportRequest& request, const fs::path& glbFile, c
     const ExportShaping& h = s.shaping;
     for (const bool flag : {h.removeHiddenFaces, h.instances, h.splitByFloor, h.translucentApart, h.packOrm, h.nanite, h.partsApart,
                             h.lighten, h.shareRepeats, h.atlas, h.trimSheet, h.bakeWear, h.splitInterior, h.exteriorOnly, h.fakeInteriors,
-                            h.glassTogether, h.surfacesApart, h.mergeParts, h.interiorFloors}) {
+                            h.glassTogether, h.surfacesApart, h.mergeParts, h.interiorFloors, h.roomColour}) {
         number(flag);
     }
     number(h.maxMeshSlots);
@@ -626,6 +627,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
             state.splitInterior = state.exteriorOnly = false;
         }
         state.fakeInteriors = shaping.fakeInteriors && request.settings.write;
+        state.wantsRoomColour = shaping.roomColour && !state.fakeInteriors && request.settings.write;
         state.interiorsFolder = shaping.fakeInteriorsFolder;
         state.interiorsCell = shaping.fakeInteriorsCell;
         state.shaping = shaping;
@@ -772,6 +774,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         report.exteriorBackPlanes = previous.report.exteriorBackPlanes;
         report.interiorSplit = previous.report.interiorSplit;
         report.interiors = previous.report.interiors;
+        report.roomColour = previous.report.roomColour;
         report.shellOnly = previous.report.shellOnly;
         const bool asked = report.kit.asked;
         const std::string skipped = report.kit.skipped;
@@ -1276,6 +1279,11 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         report.weight->fileBytes = bytes;
     }
     report.interiorSplit = state.interiorSplit;
+    if (state.wantsRoomColour && state.roomColour) {
+        // Four places are enough for a colour and keep the report the same from one computer to the next.
+        report.roomColour.emplace();
+        for (std::size_t c = 0; c < 3; ++c) (*report.roomColour)[c] = std::round(static_cast<double>((*state.roomColour)[c]) * 1e4) / 1e4;
+    }
     if (state.interiors) {
         report.interiors = state.interiors;
         if (!report.interiors->file.empty()) report.interiors->file = exportDir / report.interiors->file;

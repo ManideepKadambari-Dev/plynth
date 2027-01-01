@@ -292,6 +292,35 @@ std::array<float, 3> meanColour(const std::vector<Picture>& pictures)
     return {static_cast<float>(sum[0] / count), static_cast<float>(sum[1] / count), static_cast<float>(sum[2] / count)};
 }
 
+// How many pixels across a room is pictured when only its colour is wanted.
+constexpr int kColourCell = 32;
+// How much of their colour rooms show through glass by day, beside walls in the sun: daylight reaches them through the glass
+// and leaves through it again. Measured in Unreal against the see-through glass.
+constexpr float kThroughGlass = 0.45f;
+
+// Finds the mean colour of the largest rooms, without writing a picture.
+Status findRoomColour(const NativeBuildContext& context, nativeexport::State& state)
+{
+    std::vector<Picture> cells;
+    std::vector<RoomView> views;
+    double pixel = 1e300;
+    for (const RoomBox& room : pickRooms(roomBoxes(context.scene))) {
+        views.push_back(viewOf(room));
+        pixel = std::min(pixel, std::max(views.back().width, views.back().height) / kColourCell);
+    }
+    if (views.empty()) return {};
+    const RoomRenderer renderer(context.scene, pixel);
+    for (const RoomView& view : views) {
+        const Picture picture = renderer.render(view, kColourCell, context.stop);
+        if (picture.rgb.empty()) return fail(ErrorCode::Cancelled, "The export was stopped.");
+        cells.push_back(toCell(picture, kColourCell));
+    }
+    std::array<float, 3> colour = meanColour(cells);
+    for (float& part : colour) part *= kThroughGlass;
+    state.roomColour = colour;
+    return {};
+}
+
 // Makes the fake interiors when the export asks for them: a one point picture of each of the largest rooms, seen from
 // outside its long wall with that wall left out, or the pictures of a library folder, side by side in one atlas
 // T_<Stem>_Interiors.png in the Textures folder, with <Stem>_interiors.json saying how the engine reads it. It runs on the
@@ -305,6 +334,7 @@ public:
     Status run(NativeBuildContext& context) const override
     {
         nativeexport::State* state = nativeexport::g_state;
+        if (state && state->wantsRoomColour) return findRoomColour(context, *state);
         if (!state || !state->fakeInteriors) return {};
         const int cell = std::max(16, state->interiorsCell);
         std::vector<Picture> cells;

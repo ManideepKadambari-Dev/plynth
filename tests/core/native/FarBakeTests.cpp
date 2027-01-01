@@ -290,7 +290,11 @@ TEST_CASE("see-through glass is dark in the far version, or shows its rooms when
     nativeexport::State state;
     state.roomColour = std::array<float, 3>{0.2f, 0.3f, 0.5f};
     const nativeexport::Scope scope(state);
+    state.fakeInteriors = true;
     CHECK(near(glassOf(make(true)), 124, 149, 188, 4));
+    // Rooms behind clear glass are seen through its tint.
+    state.fakeInteriors = false;
+    CHECK(near(glassOf(make(true)), 39, 70, 180, 4));
 }
 
 TEST_CASE("the kept list of seen triangles gives the same far version after new paint and a new shape") {

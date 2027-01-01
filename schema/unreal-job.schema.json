@@ -115,7 +115,7 @@
         "far_glass": {
           "oneOf": [
             { "type": "null" },
-            { "type": "object", "required": ["distance"], "additionalProperties": false, "properties": { "distance": { "type": "number", "exclusiveMinimum": 0 } } }
+            { "type": "object", "required": ["distance"], "additionalProperties": false, "properties": { "distance": { "type": "number", "exclusiveMinimum": 0 }, "colour": { "description": "The mean linear colour of the rooms behind the windows, which the opaque glass shows. Missing: a dark glass.", "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 1 }, "minItems": 3, "maxItems": 3 } } }
           ]
         },
         "fake_interiors": { "type": "boolean" }

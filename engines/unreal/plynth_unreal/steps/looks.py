@@ -149,7 +149,7 @@ def make_version(ctx, entries, key, kind, interiors):
     weathering = (ctx.doc or {}).get("weathering") is not None
     wanted = instance_plan.plan(entry, ctx.texture_assets, weathering, ctx.looks["shape_wear"])
     if kind == looks.FAR:
-        version_plan = instance_plan.opaque_glass_plan(entry, wanted)
+        version_plan = instance_plan.opaque_glass_plan(entry, wanted, ctx.looks.get("room_colour"))
     elif kind == looks.INTERIOR:
         version_plan = instance_plan.interior_plan(entry, wanted, interiors)
     else:

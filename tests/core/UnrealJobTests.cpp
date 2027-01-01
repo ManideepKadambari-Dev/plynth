@@ -756,6 +756,18 @@ TEST_CASE("the Unreal job carries the looks when one of them is set, and far gla
     CHECK(standard["looks"]["fake_interiors"] == false);
     CHECK(schemaProblem("unreal-job.schema.json", standard).empty());
 
+    // Far glass shows the colour of the rooms when the export found one, but not beside pictures of them.
+    const std::array<double, 3> rooms{0.2, 0.3, 0.5};
+    const Json coloured = unrealLooksJson(f.delivery.options, f.delivery.shared, rooms);
+    CHECK(coloured["far_glass"]["colour"] == Json::array({0.2, 0.3, 0.5}));
+    nlohmann::json withColour = standard;
+    withColour["looks"] = nlohmann::json::parse(coloured.dump());
+    CHECK(schemaProblem("unreal-job.schema.json", withColour).empty());
+    EngineLinkOptions pictures = f.delivery.options;
+    pictures.fakeInteriors = true;
+    CHECK_FALSE(unrealLooksJson(pictures, f.delivery.shared, rooms)["far_glass"].contains("colour"));
+    CHECK_FALSE(standard["looks"]["far_glass"].contains("colour"));
+
     JobFixture off;
     off.delivery.options.farGlassDistance = 0.0;
     CHECK_FALSE(off.job().contains("looks"));

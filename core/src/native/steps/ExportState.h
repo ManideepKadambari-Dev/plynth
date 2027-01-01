@@ -93,7 +93,8 @@ struct State {
     int libraryReused = 0;                  // library assets whose cache folder was already right
     std::optional<ExportInteriorSplit> interiorSplit; // how the faces were told inside from outside; set when asked for
     std::optional<ExportInteriors> interiors; // the room pictures made, file as its name; set when asked for
-    std::optional<std::array<float, 3>> roomColour; // the mean linear colour of those pictures
+    bool wantsRoomColour = false; // the colour of the rooms is needed, but no pictures of them
+    std::optional<std::array<float, 3>> roomColour; // the mean linear colour of the rooms, from pictures of them
     std::optional<ExportShellOnly> shell;   // what a shell only export left out and closed; set when asked for
     std::optional<NativeMesh> exteriorMesh; // the outside only version's mesh, in world coordinates; written by exterior_only
     std::string exteriorFileName;           // <Stem>_Exterior.glb, once written

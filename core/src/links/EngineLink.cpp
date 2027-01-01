@@ -578,6 +578,8 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
     SharedExportOptions shared = read.options.shared;
     shared.shellOnly = request.shellOnly.value_or(shared.shellOnly);
     applyLinkOptions(prepare, *link, options, shared);
+    // A live change sends no glass colours, so only a full send asks for this.
+    prepare.settings.shaping.roomColour = options.farGlassDistance > 0.0 && !options.fakeInteriors && !shared.shellOnly;
     prepare.reuse = request.reuse;
     report.reportFile = work / pathFromUtf8(kLinkReportFileName);
     const auto exportStart = std::chrono::steady_clock::now();

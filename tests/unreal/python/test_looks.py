@@ -60,7 +60,7 @@ class ReadTests(unittest.TestCase):
     def test_defaults(self):
         found = looks.read({})
         self.assertEqual(found, {"custom_data": None, "copies": [], "shape_wear": False, "far_glass": None,
-                                 "fake_interiors": False})
+                                 "room_colour": None, "fake_interiors": False})
         plain = looks.read(job_looks(variation={"tint": [1, 1, 1], "wear": 0, "dirt": 0, "random": 0}))
         self.assertIsNone(plain["custom_data"])
 
@@ -303,6 +303,18 @@ class PlanTests(unittest.TestCase):
         self.assertLess(max(far["vectors"]["BaseColor"][:3]), 0.1)
         self.assertEqual(wanted["overrides"]["blend"], "translucent", "the plan given in is not changed")
 
+    # With the colour of the rooms the far glass shows them through its own tint.
+    def test_opaque_glass_rooms(self):
+        glass = entry("glass_clear", "translucent")
+        wanted = instance_plan.plan(glass, {})
+        tint = glass["values"]["base_color"]
+        far = instance_plan.opaque_glass_plan(glass, wanted, [0.2, 0.3, 0.5])
+        for shown, own, room in zip(far["vectors"]["BaseColor"], tint, (0.2, 0.3, 0.5)):
+            self.assertAlmostEqual(shown, own * room, places=5)
+        self.assertEqual(looks.read({"looks": {"far_glass": {"distance": 60, "colour": [0.2, 0.3, 0.5]}}})["room_colour"],
+                         [0.2, 0.3, 0.5])
+        self.assertIsNone(looks.read({"looks": {"far_glass": {"distance": 60}}})["room_colour"])
+
     # The interior window adds the switch, the atlas and the atlas layout and room size in centimetres.
     def test_interior(self):
         glass = entry("glass_clear", "translucent")
@@ -449,8 +461,10 @@ class JobTests(unittest.TestCase):
                 "copies": [{"label": "Villa", "tint": [1, 1, 1], "wear": 0, "dirt": 0, "random": 0}],
                 "shape_wear": True, "far_glass": {"distance": 60}, "fake_interiors": False}
         jobfile.validate_looks(good)
+        jobfile.validate_looks(dict(good, far_glass={"distance": 60, "colour": [0.2, 0.3, 0.5]}))
         for change, where in ((("variation", {"tint": [1, 1], "wear": 0, "dirt": 0, "random": 0}), "looks.variation.tint"),
                               (("far_glass", {"distance": 0}), "looks.far_glass.distance"),
+                              (("far_glass", {"distance": 60, "colour": [0.2, 2]}), "looks.far_glass.colour"),
                               (("copies", [good["copies"][0], good["copies"][0]]), "looks.copies[1].label"),
                               (("shape_wear", "yes"), "looks.shape_wear")):
             bad = copy.deepcopy(good)

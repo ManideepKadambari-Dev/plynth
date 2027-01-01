@@ -286,6 +286,7 @@ Json exportReportToJson(const ExportReport& report)
         }
         json["interiors"] = std::move(interiors);
     }
+    if (report.roomColour) json["room_colour"] = *report.roomColour;
     if (report.shellOnly) {
         json["shell_only"] = Json{{"triangles", report.shellOnly->triangles},
                                   {"meshes", report.shellOnly->meshes},
@@ -628,6 +629,16 @@ ExportReportRead readExportReportFrom(const fs::path& folder)
                 }
             }
             report.interiors = std::move(found);
+        }
+        if (json.contains("room_colour") && !json["room_colour"].is_null()) {
+            const Json& colour = array(json, "room_colour", "");
+            std::array<double, 3> found{};
+            if (colour.size() != found.size()) throw std::string("/room_colour");
+            for (std::size_t i = 0; i < found.size(); ++i) {
+                if (!colour[i].is_number()) throw std::string("/room_colour");
+                found[i] = colour[i].get<double>();
+            }
+            report.roomColour = found;
         }
         if (json.contains("shell_only") && json["shell_only"].is_object()) {
             const Json& shell = json["shell_only"];
