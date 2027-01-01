@@ -267,10 +267,11 @@ def write_parts(ctx, blueprint, actor_root, root, found, plan):
 
 
 # Carries out a live change that adds, removes or rewrites whole components, then compiles the Blueprint. A component
-# keeps its materials, so only parts already in the building can be added. Returns the user's own values that stayed.
-def write_live(blueprint, actor_root, found, plan, static):
+# keeps its materials or takes those of the change's paint (live_paint.Paints), so only parts already in the building can be
+# added. Returns the user's own values that stayed.
+def write_live(blueprint, actor_root, found, plan, static, paints=None):
     root, _ = components.root(blueprint, actor_root, found, static)
-    ctx = LiveContext(found, plan)
+    ctx = LiveContext(found, plan, paints)
     link_bundle.hold_blueprint(blueprint, True)
     try:
         with ue.changing_template(quiet=True):
@@ -282,10 +283,10 @@ def write_live(blueprint, actor_root, found, plan, static):
 
 
 # What writing a component asks a send for, in a live change: the material instances by key, taken from the components
-# that already show them.
+# that already show them or from the change's paint.
 class LiveContext:
     # Notes the materials of every component the change replaces or rewrites.
-    def __init__(self, found, plan):
+    def __init__(self, found, plan, paints=None):
         self.instances = {}
         for item in plan["add"] + plan["change"]:
             keys = item["values"].get("materials") or []
@@ -297,6 +298,11 @@ class LiveContext:
                                             item["values"].get("slots") or [], keys)
             for key, material in zip(order, shown):
                 if key and material is not None:
+                    self.instances[key] = material
+        for item in plan["add"] + plan["change"] if paints is not None else []:
+            for key in item["values"].get("materials") or []:
+                material = paints.get(key)
+                if material is not None:
                     self.instances[key] = material
 
 

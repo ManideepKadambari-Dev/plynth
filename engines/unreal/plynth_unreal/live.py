@@ -5,7 +5,7 @@ import time
 
 import unreal
 
-from . import assembly, component_state, components, ue
+from . import assembly, component_state, components, live_paint, ue
 from . import blueprint_plan as bp
 from .context import value_hash
 
@@ -81,6 +81,11 @@ def remember(ctx, blueprint, fingerprint):
     _current.pop(ctx.content_path, None)
     try:
         path = base_file(ctx.content_path)
+        try:
+            with open(path, encoding="utf-8") as handle:
+                before = json.load(handle).get("paint")
+        except (OSError, ValueError, AttributeError):
+            before = None
         if os.path.exists(changes_file(ctx.content_path)):
             os.remove(changes_file(ctx.content_path))
         if ctx.interior_components:
@@ -90,7 +95,7 @@ def remember(ctx, blueprint, fingerprint):
         base = {"format": FORMAT, "version": FORMAT_VERSION, "job": ctx.job.get("job_id"), "blueprint": blueprint,
                 "fingerprint": fingerprint,
                 "groups": sorted(ctx.groups), "static": bool(getattr(ctx, "static_mobility", False)),
-                "components": ctx.components}
+                "components": ctx.components, "paint": remember_paint(ctx, before)}
         os.makedirs(os.path.dirname(path), exist_ok=True)
         temporary = path + ".tmp"
         with open(temporary, "w", encoding="utf-8") as handle:
@@ -99,6 +104,15 @@ def remember(ctx, blueprint, fingerprint):
         _bases[ctx.content_path] = base
     except Exception as error:
         ue.warn("could not keep the plan for live changes: %s" % error)
+
+
+# Returns what live paint needs of a full send, or None when it cannot be worked out, so paint waits for the next send.
+def remember_paint(ctx, before):
+    try:
+        return live_paint.remember(ctx, before)
+    except Exception as error:
+        ue.warn("could not keep the materials for live changes: %s" % error)
+        return None
 
 
 # Returns what the last full send planned for a building.
@@ -195,6 +209,11 @@ def patched(base, message):
     return without(patch, gone)
 
 
+# Returns the components the Blueprint should hold for a message: the base with its moved parts and its paint on top.
+def wanted_of(base, message):
+    return live_paint.painted(patched(base["components"], message), message, base.get("paint"))
+
+
 # Adds one more copy of a part to its component. A single part becomes an instanced one, as a full send makes it.
 def add_copy(item, base, copy, place):
     values = item["values"]
@@ -244,23 +263,24 @@ def difference(before, after):
     return added, changed, removed
 
 
-# True when two versions of a component differ in their places only, which need no compile of the Blueprint.
+# True when two versions of a component differ in their places and materials only, which need no compile of the Blueprint.
 def only_places(was, item):
-    moving = ("transform", "instances", "instance_data")
+    moving = ("transform", "instances", "instance_data", "materials", "slots")
     return (dict((k, v) for k, v in was["values"].items() if k not in moving) ==
             dict((k, v) for k, v in item["values"].items() if k not in moving))
 
 
-# Runs one live message and returns its answer: {"ok", "changed", "needs_build", "message", "ms"}. Nothing is saved; the
-# Blueprint is left with unsaved changes, as after an edit by hand, and the next full send saves it.
+# Runs one live message and returns its answer: {"ok", "changed", "needs_build", "message", "ms"}. The building
+# is not saved; the Blueprint is left with unsaved changes, as after an edit by hand, and the next full send saves it. Only
+# a new material instance is saved, so a Blueprint the user saves never points at one that is not on disk.
 def run(message):
     started = time.monotonic()
     answer = {"ok": False, "changed": 0, "needs_build": False, "message": ""}
     try:
         if message.get("format") != FORMAT or message.get("version") != FORMAT_VERSION:
             raise NeedsBuild("The live change is of another version of Plynth.")
-        answer["changed"], answer["message"] = apply(message)
-        answer["ok"] = True
+        answer["changed"], note, left = apply(message)
+        answer.update(ok=True, needs_build=bool(left), message=" ".join(text for text in (left, note) if text))
     except NeedsBuild as error:
         answer.update(needs_build=True, message=str(error))
     except Exception as error:
@@ -272,7 +292,7 @@ def run(message):
 
 
 # Brings the building's Blueprint and its placed copies to what the message describes. Returns (how many components
-# changed, a note on places the user set that stayed).
+# changed, a note on values the user set that stayed, why some of the paint waits for a full send).
 def apply(message):
     content_path = message["content_path"]
     base = base_of(content_path)
@@ -282,15 +302,18 @@ def apply(message):
     if blueprint is None:
         raise NeedsBuild("The building's Blueprint is not in this project.")
     now = held(content_path, base, ue.get_tag(blueprint, TAG_PLAN))
-    wanted = patched(base["components"], message)
+    paints = live_paint.Paints(message, base)
+    message = paints.message
+    wanted = wanted_of(base, message)
+    paints.make(wanted)
     added, changed, removed = difference(now, wanted)
     if not (added or changed or removed):
-        return 0, ""
+        return 0, "", paints.left
     try:
         if added or removed or not all(only_places(was, item) for was, item in changed):
-            kept = rebuild(blueprint, base, now, added, changed, removed)
+            kept = rebuild(blueprint, base, now, added, changed, removed, paints)
         else:
-            kept = move(blueprint, base, changed)
+            kept = move(blueprint, base, changed, paints)
     except Exception:
         # Some parts may be written and some not, so only a full send may go on from here.
         ue.set_tag(blueprint, TAG_PLAN, "")
@@ -302,7 +325,7 @@ def apply(message):
     blueprint.modify()
     _current[content_path] = wanted
     note = component_state.kept_sentence(blueprint.get_name(), kept) if kept else ""
-    return len(added) + len(changed) + len(removed), note
+    return len(added) + len(changed) + len(removed), note, paints.left
 
 
 # Returns the components the Blueprint holds now: the base, or what a live change since the last full send made of it.
@@ -315,16 +338,16 @@ def held(content_path, base, tag):
         return found
     message = kept_changes(content_path, base["job"]).get(tag)
     if message is not None:
-        found = patched(base["components"], message)
+        found = wanted_of(base, message)
         if tag == fingerprint_of(found, base["groups"], base["static"]):
             return found
     raise NeedsBuild("The building in Unreal is not the one Plynth sent last.")
 
 
-# Writes new places without compiling: first into every placed copy, so it moves on screen, then into the Blueprint.
-# The other way round Unreal would copy the value over without moving anything. Returns the places the user changed in
-# Unreal, which stay.
-def move(blueprint, base, changed):
+# Writes new places and materials without compiling: first into every placed copy, so it shows on screen, then into the
+# Blueprint. The other way round Unreal would copy the value over without showing anything. Returns the values the user
+# changed in Unreal, which stay.
+def move(blueprint, base, changed, paints):
     record = component_state.parse(ue.get_tag(blueprint, component_state.TAG_VALUES))
     copies = placed(base["blueprint"])
     kept = {}
@@ -342,7 +365,13 @@ def move(blueprint, base, changed):
                 write_places(copy.get(item["name"]), was, item, True)
             write_places(template, was, item, False)
             for name in component_state.TRANSFORM:
+                if name in mine:
+                    continue  # the user's own place, which the next send must still know as theirs
                 last[name] = component_state.fingerprint(ue.try_get(template, name))
+            record[item["name"].lower()] = last
+        if (item["values"].get("materials") or []) != (was["values"].get("materials") or []):
+            if live_paint.write(template, [copy.get(item["name"]) for copy in copies], item, last, paints):
+                kept.setdefault(item["name"], []).append(live_paint.OVERRIDES)
             record[item["name"].lower()] = last
         with ue.changing_template(quiet=True):
             ue.try_set(template, "component_tags", [unreal.Name(tag) for tag in bp.spec_tags(item)])
@@ -383,7 +412,7 @@ def write_places(component, was, item, is_placed):
 
 # Adds, removes and changes whole components the way a full send does, then compiles the Blueprint once, which updates
 # every placed copy.
-def rebuild(blueprint, base, now, added, changed, removed):
+def rebuild(blueprint, base, now, added, changed, removed, paints):
     from .steps import blueprint as full
 
     for item in added + [item for _, item in changed]:
@@ -395,7 +424,7 @@ def rebuild(blueprint, base, now, added, changed, removed):
     plan = {"add": added, "change": [item for _, item in changed], "remove": gone}
     if any(name not in found for name in gone):
         raise NeedsBuild("A part is gone from the building's Blueprint.")
-    return full.write_live(blueprint, actor_root, found, plan, base["static"])
+    return full.write_live(blueprint, actor_root, found, plan, base["static"], paints)
 
 
 # True when everything a component points to is in the project.
