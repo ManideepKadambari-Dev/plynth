@@ -79,6 +79,7 @@
         "data_layer": { "oneOf": [{ "type": "null" }, { "type": "string", "pattern": "^/Game/" }] }
       }
     },
+    "stand_ins": { "description": "Version 2, 0.7.0: how many library meshes this job left as plain boxes for the job after it. Missing means none.", "type": "integer", "minimum": 1 },
     "packed": {
       "description": "Issue 276: the packed level version of the building, only when the job asked for packed_level and both assets were made. Missing reads as none.",
       "type": "object",

@@ -175,6 +175,11 @@ public:
             }
         }
         if (interior_.is_object()) result["interior"] = interior_;
+        if (boxes_ > 0) {
+            result["version"] = 2;
+            result["stand_ins"] = boxes_;
+            boxes_ = 0;
+        }
         if (job.value("packed_level", false)) {
             result["packed"] = {{"blueprint", content + "/BPP_Game"}, {"level", content + "/LV_Game_Packed"}};
         }
@@ -194,6 +199,12 @@ public:
         return job_;
     }
 
+    // Makes the next job answer that it left library meshes as plain boxes, as the first send of a building does.
+    void leaveBoxes(int count) {
+        std::lock_guard lock(mutex_);
+        boxes_ = count;
+    }
+
     // Makes every later send answer with an "interior" entry, as a send that split the inside off does.
     void splitInterior(const nlohmann::json& dataLayer) {
         std::lock_guard lock(mutex_);
@@ -207,6 +218,7 @@ private:
     nlohmann::json job_;
     nlohmann::json interior_;
     int runs_ = 0;
+    int boxes_ = 0;
 };
 
 // The process file of one test's fake Unreal editors, in a folder of its own that also holds their projects.
@@ -1751,4 +1763,25 @@ TEST_CASE("link unreal sync sends the stored parts and only what changed", "[cli
     CHECK(flat.script.job().at("changed").at("everything") == true);
 
     CHECK(flat.link({"sync", "--what", "shell"}).exitCode == kExitBadArguments);
+}
+
+TEST_CASE("a send says when the building is in Unreal and its furniture is still coming", "[cli][link][standins]") {
+    LinkSample flat("link-building-first", 7192);
+    flat.openEditor("Game");
+    flat.script.leaveBoxes(5);
+    const Outcome sent = flat.send();
+    REQUIRE(sent.exitCode == kExitOk);
+    CHECK(flat.script.runs() == 2);
+    const std::string line = "The building is in Game. The furniture is still coming.";
+    const std::size_t at = sent.progress.find(line);
+    REQUIRE(at != std::string::npos);
+    CHECK(sent.progress.find(line, at + 1) == std::string::npos);
+    const nlohmann::json timing = sent.answer.at("result").at("timing");
+    CHECK(timing.at("building_ms").get<long long>() > 0);
+
+    const Outcome again = flat.send();
+    REQUIRE(again.exitCode == kExitOk);
+    CHECK(flat.script.runs() == 3);
+    CHECK(again.progress.find("still coming") == std::string::npos);
+    CHECK_FALSE(again.answer.at("result").at("timing").contains("building_ms"));
 }

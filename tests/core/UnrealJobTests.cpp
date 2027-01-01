@@ -815,6 +815,30 @@ TEST_CASE("the Unreal job carries packed_level only when the link asks for it", 
     CHECK(schemaProblem("unreal-job.schema.json", job).empty());
 }
 
+TEST_CASE("the Unreal job asks to show the building first only in a send with library assets", "[core][link][unreal][standins]")
+{
+    JobFixture f;
+    CHECK_FALSE(f.job().contains("quick_first"));
+    f.exported.libraryManifestFile = f.out / "My_Flat_library.json";
+    CHECK(f.job()["quick_first"] == true);
+    f.delivery.action = EngineAction::Remove;
+    CHECK_FALSE(f.job().contains("quick_first"));
+}
+
+TEST_CASE("the Unreal result reads how many library meshes are plain boxes", "[core][link][unreal][standins]")
+{
+    nlohmann::json json = goodResult();
+    const auto read = [](const nlohmann::json& value) { return readUnrealResult(Json::parse(value.dump()), "link-3f9a07c1"); };
+    CHECK(read(json).standIns == 0);
+    json["version"] = 2;
+    json["stand_ins"] = 42;
+    CHECK(schemaProblem("unreal-result.schema.json", json).empty());
+    requireOk(read(json).status);
+    CHECK(read(json).standIns == 42);
+    json["stand_ins"] = "many";
+    CHECK(read(json).status.code == ErrorCode::BadFile);
+}
+
 TEST_CASE("the Unreal job carries light_scale only when the link sets one", "[core][link][unreal][lights]")
 {
     JobFixture f;

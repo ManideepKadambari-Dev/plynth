@@ -97,7 +97,7 @@
       }
     },
     "timing": {
-      "description": "Issue 241: where the time of the run went, in milliseconds. export_ms is the whole prepare step, worker_ms the Blender worker inside it (0 when the last export was kept), library_ms the shared library step, editor_ms what the editor script reports for its own work, deliver_ms the whole delivery. Written when the run reached the delivery.",
+      "description": "Issue 241: where the time of the run went, in milliseconds. export_ms is the whole prepare step, worker_ms the Blender worker inside it (0 when the last export was kept), library_ms the shared library step, editor_ms what the editor script reports for its own work, deliver_ms the whole delivery. building_ms is only there when the building was shown before its furniture: the time from the start of the run until it was in Unreal. Written when the run reached the delivery.",
       "type": "object",
       "required": ["export_ms", "worker_ms", "library_ms", "editor_ms", "deliver_ms"],
       "additionalProperties": false,
@@ -106,7 +106,8 @@
         "worker_ms": { "type": "integer", "minimum": 0 },
         "library_ms": { "type": "integer", "minimum": 0 },
         "editor_ms": { "type": "integer", "minimum": 0 },
-        "deliver_ms": { "type": "integer", "minimum": 0 }
+        "deliver_ms": { "type": "integer", "minimum": 0 },
+        "building_ms": { "type": "integer", "minimum": 0 }
       }
     },
     "export": { "description": "The prepare step's report, in the form of export-report.schema.json, or null when it did not run.", "oneOf": [ { "type": "object" }, { "type": "null" } ] },

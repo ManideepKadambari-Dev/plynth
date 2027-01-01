@@ -179,6 +179,9 @@ struct UnrealJobChecks {
 //              and become real actors within kDefaultOpeningsRadius metres of the player),
 //    "packed_level": true (issue 276, only when the link's packedLevel is on: also make LV_<Building>_Packed and
 //              BPP_<Building> in the building's folder),
+//    "quick_first": true (0.7.0, only with action "send" and a library manifest: when this is the first send of the
+//              building and making its library furniture would take long, show the building with plain boxes in place of
+//              the missing furniture and answer with "stand_ins"; the same job without this key then builds the rest),
 //    "light_scale": 0.005 (0.6.0, only when the link sets one: every light gets that share of its real lumens instead
 //              of the share the editor side takes from the level's sun or moon),
 //    "export_choices": {"streaming_textures": [...], "far_proxy": {...}, "cull_classes": [{"name": "tiny",
@@ -256,6 +259,7 @@ struct UnrealCheck {
 //                 when the open level has no World Partition),
 //    "packed": {"blueprint": "/Game/Plynth/My_Flat/BPP_My_Flat", "level": "/Game/Plynth/My_Flat/LV_My_Flat_Packed"}
 //              (optional, version 2, issue 276: only when the job asked for packed_level and both were made),
+//    "stand_ins": 42 (optional, version 2, 0.7.0: only after a quick_first job that left library meshes as plain boxes),
 //    "checks": [{"id", "status", "message"}], "screenshot": null or "D:/.../shot.png", "ms": 5400}
 // Error codes: "not_editor" (run outside the editor), "bad_job", "folder_taken" (the folder belongs to another
 // project), "import_failed", "material_failed", "level_failed", "plugin_not_loaded" (the Plynth Link plugin is not loaded
@@ -272,6 +276,7 @@ struct UnrealResult {
     std::vector<EngineActorResult> actors;
     std::vector<EngineSlotResult> userSlots;
     int instances = 0; // instances placed
+    int standIns = 0;  // library meshes that are plain boxes until the job runs again without quick_first
     int shaderPermutations = 0; // switch and override combinations of the master the instances use
     // Result version 2.
     std::string blueprint;                         // the Blueprint's path; empty when none was made
