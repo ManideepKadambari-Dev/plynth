@@ -1,6 +1,6 @@
 import unreal
 
-from .. import ue
+from .. import interior_floors, ue
 from ..errors import LinkError
 from ..registry import step
 from . import interior_blueprint, upgrade
@@ -113,12 +113,36 @@ def members(tool, instance):
     return set(actor.get_path_name() for actor in tool.get_actors_from_data_layer(instance) or [])
 
 
+# Takes the copies of an inside that is now sent floor by floor off the shared data layer an earlier send put them on.
+def take_off(ctx):
+    asset = ue.load(LAYER_PATH) if partitioned() else None
+    if asset is None:
+        return
+    tool = subsystem()
+    instance = tool.get_data_layer_instance(asset)
+    if instance is None:
+        return
+    there = members(tool, instance)
+    copies = [actor for part, _ in interior_floors.parts(ctx) for actor in interior_blueprint.interior_copies(ctx, part)
+              if actor.get_path_name() in there]
+    if not copies:
+        return
+    with upgrade.transaction("Plynth: data layer of %s" % ctx.building):
+        if not ue.try_call(tool, "remove_actors_from_data_layer", copies, instance):
+            ctx.result.note("Unreal Engine did not take %d interior copies of %s off the data layer %s. Take them off by hand, "
+                            "or they stay unloaded in the game." % (len(copies), ctx.building, LAYER_PATH))
+
+
 # Puts every interior copy of the building on the shared data layer, in a World Partition level. The asset is made once
 # and the level gets its instance of it the first time. A level without World Partition keeps the copies where they
-# are and the result's data_layer stays empty. The copies hold the data layer by their own setting, so a later send
+# are and the result's data_layer stays empty. An inside sent floor by floor stays off it, since each floor loads by its own
+# place and a data layer starts unloaded in the game. The copies hold the data layer by their own setting, so a later send
 # only adds the ones that are not on it yet.
 @step("data_layers", 103, "level_failed", applies=lambda ctx: interior_blueprint.split(ctx))
 def run(ctx):
+    if interior_floors.apart(ctx):
+        take_off(ctx)
+        return
     copies = interior_blueprint.interior_copies(ctx)
     if not copies:
         return

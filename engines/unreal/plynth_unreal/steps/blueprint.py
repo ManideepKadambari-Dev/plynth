@@ -2,7 +2,7 @@ import time
 
 import unreal
 
-from .. import assembly, component_state, components, light_scale, link_bundle, live, ue
+from .. import assembly, component_state, components, interior_floors, light_scale, link_bundle, live, ue
 from .. import blueprint_plan as bp
 from .. import game_classes as gc
 from .. import kept as instance_paths
@@ -131,8 +131,9 @@ def run(ctx):
     path = blueprint_path(ctx)
     ctx.components, ctx.interior_components = bp.split_interior(ctx.components)
     ctx.components = opening_holders.convert(ctx, ctx.components, bp.blueprint_name(ctx.building))
-    ctx.interior_components = opening_holders.convert(ctx, ctx.interior_components,
-                                                      bp.interior_blueprint_name(ctx.building))
+    ctx.interior_parts = [(part, opening_holders.convert(ctx, specs, bp.interior_blueprint_name(ctx.building, part)))
+                          for part, specs in interior_floors.split(ctx.interior_components)]
+    ctx.interior_components = [item for _, specs in ctx.interior_parts for item in specs]
     ctx.components = add_near_lights(ctx, ctx.components)
     note_shown(ctx, ctx.components)
     note_shown(ctx, ctx.interior_components)

@@ -71,7 +71,7 @@ def fingerprint_of(specs, groups, static):
 
 
 # Keeps what a full send planned for the building's Blueprint, so later live changes start from it. A building with its
-# inside in a Blueprint of its own has no live changes. A failure only means the next change needs a full send.
+# inside in Blueprints of its own has no live changes, which is noted so a change can say why it waits. A failure only means the next change needs a full send.
 def remember(ctx, blueprint, fingerprint):
     _bases.pop(ctx.content_path, None)
     _current.pop(ctx.content_path, None)
@@ -85,21 +85,25 @@ def remember(ctx, blueprint, fingerprint):
         if os.path.exists(changes_file(ctx.content_path)):
             os.remove(changes_file(ctx.content_path))
         if ctx.interior_components:
-            if os.path.exists(path):
-                os.remove(path)
+            write_base(path, {"format": FORMAT, "version": FORMAT_VERSION, "job": ctx.job.get("job_id"), "split": True})
             return
         base = {"format": FORMAT, "version": FORMAT_VERSION, "job": ctx.job.get("job_id"), "blueprint": blueprint,
                 "fingerprint": fingerprint,
                 "groups": sorted(ctx.groups), "static": bool(getattr(ctx, "static_mobility", False)),
                 "components": ctx.components, "paint": remember_paint(ctx, before)}
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        temporary = path + ".tmp"
-        with open(temporary, "w", encoding="utf-8") as handle:
-            json.dump(base, handle, separators=(",", ":"))
-        os.replace(temporary, path)
+        write_base(path, base)
         _bases[ctx.content_path] = base
     except Exception as error:
         ue.warn("could not keep the plan for live changes: %s" % error)
+
+
+# Writes the file live changes start from, whole or not at all.
+def write_base(path, base):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    temporary = path + ".tmp"
+    with open(temporary, "w", encoding="utf-8") as handle:
+        json.dump(base, handle, separators=(",", ":"))
+    os.replace(temporary, path)
 
 
 # Returns what live paint needs of a full send, or None when it cannot be worked out, so paint waits for the next send.
@@ -122,6 +126,9 @@ def base_of(content_path):
             raise NeedsBuild("The building was not sent to this project by this version yet.")
         if not isinstance(found, dict) or found.get("format") != FORMAT or found.get("version") != FORMAT_VERSION:
             raise NeedsBuild("The last send was made by another version of Plynth.")
+        if found.get("split"):
+            raise NeedsBuild("The rooms of this building are Blueprints of their own, so changes show after the next "
+                             "build and sync.")
         _bases[content_path] = found
     return found
 

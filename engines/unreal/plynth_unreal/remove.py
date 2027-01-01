@@ -27,10 +27,11 @@ def run(ctx):
             label = actor.get_actor_label()
             ue.actors().destroy_actor(actor)
             ctx.result.actor(label, path, "removed")
-        for actor in interior_blueprint.interior_copies(ctx):
-            label = actor.get_actor_label()
-            ue.actors().destroy_actor(actor)
-            ctx.result.actor(label, interior_blueprint.interior_path(ctx), "removed")
+        for part in interior_blueprint.made_parts(ctx):
+            for actor in interior_blueprint.interior_copies(ctx, part):
+                label = actor.get_actor_label()
+                ue.actors().destroy_actor(actor)
+                ctx.result.actor(label, interior_blueprint.interior_path(ctx, part), "removed")
         for actor in packed_level.placed_copies(ctx):
             label = actor.get_actor_label()
             ue.actors().destroy_actor(actor)

@@ -551,6 +551,8 @@ class StepTests(unittest.TestCase):
             mock.patch.object(unreal, "get_default_object", lambda cls: Default(cls.blueprint), create=True),
             mock.patch.object(ue, "load", lambda path: editor.assets.get(path)),
             mock.patch.object(ue, "exists", lambda path: path in editor.assets),
+            mock.patch.object(ue, "list_folder", lambda path, recursive=True: sorted(
+                p for p in editor.assets if p.startswith(path + "/"))),
             mock.patch.object(ue, "delete", lambda path: editor.assets.pop(path, None) or True),
             mock.patch.object(ue, "make_folder", lambda path: None),
             mock.patch.object(ue, "assets", lambda: assets),

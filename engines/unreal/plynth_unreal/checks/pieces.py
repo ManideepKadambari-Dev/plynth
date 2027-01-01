@@ -1,4 +1,4 @@
-from .. import assembly, components, mesh_settings, ue
+from .. import assembly, components, interior_floors, mesh_settings, ue
 from .. import blueprint_plan as bp
 from ..registry import check
 from ..steps import interior_blueprint
@@ -10,11 +10,11 @@ SWITCHES = dict((key, (prop, wanted)) for key, prop, wanted, _ in components.PIE
 KEYS = list(SWITCHES) + ["collision"]
 
 
-# Returns the components of the building's Blueprint and of its inside Blueprint, by name.
+# Returns the components of the building's Blueprint and of its inside Blueprints, by name.
 def templates(ctx):
     found = dict(blueprint.built(ctx) or {})
-    if getattr(ctx, "interior_components", None):
-        asset = ue.load(interior_blueprint.interior_path(ctx))
+    for part, _ in interior_floors.parts(ctx):
+        asset = ue.load(interior_blueprint.interior_path(ctx, part))
         if asset is not None:
             _, inside = components.read(asset)
             found.update((name, template) for name, (_, template) in inside.items())

@@ -4,7 +4,7 @@ import os
 
 import unreal
 
-from .. import assembly, components, copy_values, facts, importing, instance_plan, kept, looks, shared_content, texture_settings, ue
+from .. import assembly, components, copy_values, facts, importing, instance_plan, interior_floors, kept, looks, shared_content, texture_settings, ue
 from .. import user_slots
 from .. import openings_near as near
 from .. import blueprint_plan as bp
@@ -62,9 +62,11 @@ def run(ctx):
         return entry is not None and instance_plan.kit_tiling(entry) is not None
 
     back = ctx.slot_key(BACK_SLOT) if ctx.pack else None
+    to_edge = draws_to_edge()
+    ctx.components, limits = interior_floors.limited(ctx.components, found, assembly.glass_reach_m, bp.is_inside, to_edge)
     ctx.components, needed = looks.apply(ctx.components, found, lambda item: mesh_keys(ctx, item), is_glass,
                                          needs_kit, lambda key: is_glass(key) or (back is not None and key == back),
-                                         assembly.glass_reach_m, draws_to_edge())
+                                         assembly.glass_reach_m, to_edge)
     for key, kind in needed:
         make_version(ctx, entries, key, kind, interiors)
     shared = share_copy_values(ctx, entries)
@@ -79,6 +81,13 @@ def run(ctx):
     if shared:
         summary.append("%d materials show their colour and roughness from the components' custom data on a shared "
                        "instance" % shared)
+    if limits:
+        ctx.result.note("%s: the rooms of each floor stop drawing from %g m away, when the floor's windows are closed."
+                        % (bp.blueprint_name(ctx.building), max(limits.values())))
+    elif any(interior_floors.part_of(item) for item in ctx.components):
+        ctx.result.note("%s: the rooms of each floor draw at any distance, because the windows stay clear at any distance. "
+                        "Set a far glass distance so the floors can stop drawing far away."
+                        % bp.blueprint_name(ctx.building))
     if summary:
         ctx.result.note("%s looks: %s." % (bp.blueprint_name(ctx.building), "; ".join(summary)))
 
