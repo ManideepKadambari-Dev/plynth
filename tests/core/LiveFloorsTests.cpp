@@ -138,6 +138,22 @@ TEST_CASE("A part of the building keeps the slot names of the whole", "[live][fl
     CHECK(hasSlot(plan, "Bath_Wall"));
 }
 
+TEST_CASE("The names noted from a plan give the same plan again, for a door with glass of its own too", "[live][floors]")
+{
+    Project project = twoBedrooms();
+    Opening& door = project.plan.floors[0].openings.front();
+    door.fill = "sliding_door";
+    door.width = 1.8;
+    SlotNames names;
+    BuildPlan whole;
+    {
+        const SlotNameScope note(&names);
+        whole = planOf(project);
+    }
+    const SlotNameScope known(names);
+    CHECK(planOf(project) == whole);
+}
+
 TEST_CASE("A changed wall shows live in the meshes that were sent", "[live][floors]")
 {
     TempDir dir("livefloors");

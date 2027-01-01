@@ -1121,7 +1121,11 @@ private:
             const auto before = known_->find(base);
             if (before != known_->end()) {
                 const auto same = before->second.find(material);
-                return same != before->second.end() ? same->second : slotNameWithMaterial(base, material);
+                if (same != before->second.end()) return same->second;
+                // A part may ask with a material no slot was registered with. It shares the plain name while there is only one.
+                const auto here = uses_.find(base);
+                const bool registered = here != uses_.end() && here->second.count(material) > 0;
+                return !registered && before->second.size() < 2 ? base : slotNameWithMaterial(base, material);
             }
         }
         return materials < 2 ? base : slotNameWithMaterial(base, material);

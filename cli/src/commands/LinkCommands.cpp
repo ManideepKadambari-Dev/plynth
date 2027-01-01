@@ -1034,6 +1034,11 @@ void addSyncOptions(CLI::App& sub, LinkArgs& args) {
     sub.add_flag("--quiet", args.quiet, "Write no progress lines to standard error.");
 }
 
+// Adds the options of live.
+void addLiveOptions(CLI::App& sub, LinkArgs& args) {
+    addLibraryOption(sub, args.library);
+}
+
 // Adds the options of remove.
 void addRemoveOptions(CLI::App& sub, LinkArgs& args) {
     sub.add_option("--editor", args.editor,
@@ -1286,7 +1291,7 @@ std::vector<CommandSpec> linkCommands() {
                                  "windows, and new paint on walls, floors and ceilings in " + name +
                                      " at once, with no build. Everything else waits for a build and a sync. Needs a "
                                      "send first.",
-                                 &linkLive));
+                                 &linkLive, &addLiveOptions));
         specs.push_back(linkSpec(link, "set",
                                  "Change the " + name + " link's settings: --pack-materials, --kit, --gameplay, "
                                  "--starter-level, --auto-sync, --live-sync, --send, --atlas, --trim-sheets, --bake-wear, --split-interior, --exterior-version, "
