@@ -1198,7 +1198,7 @@ Select an element to see the **Site** group in the inspector:
 - A **gate** has a **Width**, a **Place** along its line, and **Opens**: swinging, or sliding on a track beside the line. The fence or wall is left open for it.
 - The **Ground plane** is built round the building, cut where the building, decks and paths stand. **Margin** is how far it reaches past everything built.
 
-The **Foundation band** group sets the band's height and how far it steps out from the wall faces. It is cut where a door with no sill meets the ground. Ground, paving, fence, boundary wall and foundation each have a default material in the project materials. Lawns and the ground plane use `grass` to start with.
+The **Foundation band** group sets the band's height and how far it steps out from the wall faces. It is cut where a door with no sill meets the ground. It is left out behind cladding that reaches from the ground to its top and stands out as far. Ground, paving, fence, boundary wall and foundation each have a default material in the project materials. Lawns and the ground plane use `grass` to start with.
 
 ## Ruins
 

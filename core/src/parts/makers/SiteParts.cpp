@@ -13,6 +13,7 @@
 #include "plynth/core/WallGeometry.h"
 
 #include "SiteSupport.h"
+#include "parts/CladdingStrip.h"
 #include "parts/FoundationBand.h"
 #include "parts/PartRings.h"
 #include "railings/RailingPlace.h"
@@ -195,24 +196,9 @@ Clipper2Lib::PathsD facadeStanding(const PartInput& input, const Floor& ground, 
         if (!curve.valid || !(curve.length > 0.0)) continue;
         for (const CladdingZone& zone : wall.cladding) {
             if (zone.bottom > maxThickness + 1e-9 || zone.depth <= 0.0) continue;
-            const double side = zone.side == WallSide::Right ? 1.0 : -1.0;
-            const double from = std::clamp(zone.start, 0.0, curve.length);
-            const double to = std::clamp(zone.end, 0.0, curve.length);
-            if (to - from <= 1e-6) continue;
-            const int steps = curve.curved ? std::max(2, static_cast<int>(std::ceil((to - from) / 0.25))) : 1;
-            std::vector<Vec2> near;
-            std::vector<Vec2> far;
-            for (int i = 0; i <= steps; ++i) {
-                const double at = from + (to - from) * i / steps;
-                const Vec2 centre = pointAlong(curve, at);
-                const Vec2 right = rightOf(tangentAlong(curve, at));
-                near.push_back({centre.x + right.x * side * wall.thickness / 2.0, centre.y + right.y * side * wall.thickness / 2.0});
-                const double out2 = wall.thickness / 2.0 + zone.depth;
-                far.push_back({centre.x + right.x * side * out2, centre.y + right.y * side * out2});
-            }
-            std::vector<Vec2> ring = near;
-            ring.insert(ring.end(), far.rbegin(), far.rend());
-            out.push_back(leftPath(detail::withoutRepeats(ring)));
+            Clipper2Lib::PathD strip = parts::claddingStrip(curve, wall, zone);
+            if (strip.empty()) continue;
+            out.push_back(std::move(strip));
             if (build) {
                 for (const OpeningBuild& opening : build->openings) {
                     if (opening.wall == wall.id && opening.sill <= 1e-9) {

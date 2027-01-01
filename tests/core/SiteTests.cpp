@@ -897,6 +897,46 @@ TEST_CASE("a door without a casing cuts the foundation band only at its width", 
     CHECK(prismArea(out.parts[0]) == Approx(4.26 * 4.26 - 4.2 * 4.2 - 0.9 * 0.03).margin(1e-4));
 }
 
+TEST_CASE("the foundation band is left out behind cladding that covers it", "[site][parts][cladding]")
+{
+    Project project = buildProject();
+    project.plan.foundation.enabled = true;
+    project.plan.foundation.height = 0.45;
+    project.plan.foundation.stepOut = 0.03;
+    const auto bandArea = [&] {
+        const PartOutput out = foundationParts(project);
+        REQUIRE(out.parts.size() == 1);
+        return prismArea(out.parts[0]);
+    };
+    const double bare = bandArea();
+    CladdingZone zone;
+    zone.id = "cl1";
+    zone.start = 1.0;
+    zone.end = 3.0;
+    zone.top = 2.0;
+    zone.depth = 0.03;
+    // Wall w3 has an outside face on one of its sides only.
+    const auto cut = [&] {
+        double most = 0.0;
+        for (const WallSide side : {WallSide::Left, WallSide::Right}) {
+            zone.side = side;
+            project.plan.floors[0].walls[2].cladding = {zone};
+            most = std::max(most, bare - bandArea());
+        }
+        return most;
+    };
+    CHECK(cut() == Approx(2.0 * 0.03).margin(1e-4));
+    // Cladding that ends below the band's top, starts above the ground or is thinner than the band leaves it whole.
+    zone.top = 0.3;
+    CHECK(cut() == Approx(0.0).margin(1e-6));
+    zone.top = 2.0;
+    zone.bottom = 0.2;
+    CHECK(cut() == Approx(0.0).margin(1e-6));
+    zone.bottom = 0.0;
+    zone.depth = 0.02;
+    CHECK(cut() == Approx(0.0).margin(1e-6));
+}
+
 TEST_CASE("the foundation band stands a little out even with no step out", "[site][parts]")
 {
     Project project = buildProject();

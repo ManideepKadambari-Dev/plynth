@@ -1,6 +1,8 @@
+#include "plynth/core/BuildGeometry.h"
 #include "plynth/core/BuildParts.h"
 #include "plynth/core/Railings.h"
 
+#include "parts/RoofsBelow.h"
 #include "railings/RailingAssetUse.h"
 #include "railings/RailingPlace.h"
 
@@ -11,6 +13,8 @@
 namespace plynth {
 
 namespace {
+
+constexpr double kOffSoffit = 0.005; // metres
 
 // Makes one part per drawn railing: the pieces of its style along every run, and a collision box per run.
 class RailingMaker final : public PartMaker {
@@ -28,6 +32,8 @@ public:
         const Floor& floor = *input.floor;
         static const std::vector<double> noLevels;
         const std::vector<double>& levels = input.levels ? *input.levels : noLevels;
+        const std::vector<PlanArea> roofs =
+            floor.railings.empty() ? std::vector<PlanArea>{} : parts::roofsBelow(input.project->plan, input.floorIndex);
         for (const Railing& railing : floor.railings) {
             for (BuildProblem& problem : railingProblems(floor, railing)) out.problems.push_back(std::move(problem));
             const RailingStyle* style = findRailingStyle(railing.style);
@@ -40,12 +46,31 @@ public:
             leaveOut.posts = assets.postSize.has_value();
             leaveOut.infill = assets.panelSize.has_value();
             BuildPart part = railingPart(*input.project, floor, railing, *style, runs, leaveOut);
+            if (!railing.host) liftOffSoffit(part, runs, roofs);
             if (!part.prisms.empty() || !part.sweeps.empty()) out.parts.push_back(std::move(part));
         }
         return out;
     }
 
 private:
+    // Lifts the undersides of a railing that stands in the roof of the floor below a little. The roof's underside is at the
+    // same height, so they would show through it from below. The lift stays hidden inside the roof.
+    static void liftOffSoffit(BuildPart& part, const std::vector<RailingRun>& runs, const std::vector<PlanArea>& roofs)
+    {
+        const bool inRoof = std::any_of(runs.begin(), runs.end(), [&](const RailingRun& run) {
+            for (const double f : {0.02, 0.5, 0.98}) {
+                const Vec2 at{run.start.x + (run.end.x - run.start.x) * f, run.start.y + (run.end.y - run.start.y) * f};
+                if (parts::inAnyArea(worldToPlan(at), roofs)) return true;
+            }
+            return false;
+        });
+        if (!inRoof) return;
+        const double low = runs.front().start.z + kOffSoffit;
+        for (PartPrism& prism : part.prisms) {
+            if (prism.bottom < low && prism.top > low) prism.bottom = low;
+        }
+    }
+
     // The part of one railing from its runs.
     static BuildPart railingPart(const Project& project, const Floor& floor, const Railing& railing, const RailingStyle& style,
                                  const std::vector<RailingRun>& runs, railing::LeaveOut leaveOut)

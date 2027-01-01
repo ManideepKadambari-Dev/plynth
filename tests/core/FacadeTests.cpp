@@ -365,7 +365,8 @@ TEST_CASE("cladding on a curved wall follows the wall's segments in planar strip
 }
 
 
-TEST_CASE("cladding over the roof of the floor below starts on top of that roof", "[core][facade]")
+// A 4 m square floor standing on an 8 m square one, so the lower one has a roof round the upper.
+Project towerOnRoof()
 {
     // An 8 m square floor with the 4 m square on top: the upper walls stand on the lower floor's roof at x 4.
     Project project = facadeProject();
@@ -383,6 +384,12 @@ TEST_CASE("cladding over the roof of the floor below starts on top of that roof"
         wall.to = "f0" + wall.to;
     }
     project.plan.floors.insert(project.plan.floors.begin(), lower);
+    return project;
+}
+
+TEST_CASE("cladding over the roof of the floor below starts on top of that roof", "[core][facade]")
+{
+    Project project = towerOnRoof();
     Floor& upper = project.plan.floors[1];
     CladdingZone outside = zoneOf(WallSide::Left, 0.0, 4.0, 0.0, 2.0);
     outside.id = "cz1";
@@ -406,6 +413,31 @@ TEST_CASE("cladding over the roof of the floor below starts on top of that roof"
     }
     CHECK(lifted == 1);
     CHECK(flat == 1);
+}
+
+
+TEST_CASE("a railing on the roof of the floor below stays out of the roof's underside", "[core][facade][railings]")
+{
+    Project project = towerOnRoof();
+    Railing outside;
+    outside.id = "rl1";
+    outside.points = {{8.0, 1.0}, {8.0, 7.0}}; // the roof lies over the lower walls, as that floor has no rooms
+    Railing inside;
+    inside.id = "rl2";
+    inside.points = {{1.0, 1.0}, {1.0, 3.0}};
+    project.plan.floors[1].railings = {outside, inside};
+    const BuildPlan plan = makeBuildPlan(project, sampleAssetSource(), sampleMaterialSource());
+    const double level = floorElevations(project.plan)[1];
+    const auto lowest = [&](const std::string& id) {
+        double low = std::numeric_limits<double>::infinity();
+        for (const BuildPart& part : plan.floorParts[1]) {
+            if (part.kind != "railing" || part.id != id) continue;
+            for (const PartPrism& prism : part.prisms) low = std::min(low, prism.bottom);
+        }
+        return low;
+    };
+    CHECK(lowest("rl1") == Approx(level + 0.005).margin(1e-9));
+    CHECK(lowest("rl2") == Approx(level).margin(1e-9));
 }
 
 
