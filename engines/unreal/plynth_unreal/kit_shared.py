@@ -13,12 +13,13 @@ LAYOUT_SUFFIX = "_Kit_layout.json"
 
 # The tag that holds the content version of a piece. Version 2 (Plynth 0.6.0): a piece the building places holds no door,
 # window or glass, as the building sends those itself and puts the glass in its glass mesh. A piece made before has them.
-# Pieces of the two versions never share an asset: every piece of this version is made under a name that ends with
-# CONTENT_SUFFIX, so a building sent before keeps the older piece with its doors, windows and glass, and a building
+# Version 3 (Plynth 0.7.0): the top and foot of a wall piece are sharp, so no groove shows along the floors.
+# Pieces of two versions never share an asset: every piece of this version is made under a name that ends with
+# CONTENT_SUFFIX, so a building sent before keeps the older piece as it was, and a building
 # sent now gets its own. Nothing is ever made again in place. The older pieces are removed by "link unreal clean" once
 # no building uses them.
 TAG_CONTENT = "PlynthKitContent"
-CONTENT_VERSION = "2"
+CONTENT_VERSION = "3"
 CONTENT_SUFFIX = "_c" + CONTENT_VERSION
 
 # The tag on a shared piece some building showed a translucent material on, which keeps Nanite off it for every

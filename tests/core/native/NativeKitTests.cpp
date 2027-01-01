@@ -151,6 +151,57 @@ TEST_CASE("a kit piece has its generic slots in order, its collision and the siz
     }
 }
 
+TEST_CASE("the top and foot of a kit wall stay sharp, so no groove shows where the next floor sits on it", "[core][native][kit]") {
+    const ModularKit kit = kitOf(roomWithDoor());
+    const double width = 0.01;
+    int rounded = 0;
+    for (const KitPiece& piece : kit.pieces) {
+        if (piece.kind == KitPieceKind::Floor || piece.kind == KitPieceKind::Ceiling) continue;
+        INFO(piece.id);
+        const NativeKitPieceMesh sharp = makeKitPieceMesh(piece, NativeKitOptions{0.0, 2});
+        const NativeKitPieceMesh made = makeKitPieceMesh(piece, NativeKitOptions{width, 2});
+        requireOk(made.status);
+        for (const Float3& p : made.mesh.positions) {
+            CHECK_FALSE((p.z > 1e-4 && p.z < width + 1e-4));
+            CHECK_FALSE((p.z < piece.height - 1e-4 && p.z > piece.height - width - 1e-4));
+        }
+        if (made.mesh.indices.size() > sharp.mesh.indices.size()) ++rounded;
+    }
+    CHECK(rounded > 0);
+}
+
+TEST_CASE("a stair made from a library asset gets no kit piece and a missing one does", "[core][native][kit][stairs]") {
+    Project p = roomWithDoor();
+    Floor upper;
+    upper.id = "f2";
+    upper.name = "Floor 2";
+    p.plan.floors.push_back(upper);
+    Stair stair;
+    stair.id = "s1";
+    stair.type = "straight";
+    stair.x = 1.0;
+    stair.y = 0.3;
+    stair.width = 0.9;
+    StairAsset asset;
+    asset.id = "oak_stair";
+    asset.size = {0.9, 3.0, 3.2};
+    asset.top = 3.2;
+    stair.asset = asset;
+    p.plan.floors[0].stairs.push_back(stair);
+    const auto covered = [&](bool inLibrary) {
+        const BuildAssetSource source = [&](std::string_view id) -> std::optional<BuildAssetState> {
+            if (!inLibrary || id != "oak_stair") return std::nullopt;
+            BuildAssetState state;
+            state.blendFile = "D:/Library/assets/items/oak_stair/asset.blend";
+            state.size = ItemSize{0.9, 3.0, 3.2};
+            return state;
+        };
+        return modularKit(p, kitBuildPlan(p, source, sampleMaterialSource()), KitKinds{true, true}).coveredStairs;
+    };
+    CHECK(covered(true).empty());
+    CHECK(covered(false) == std::vector<Id>{"s1"});
+}
+
 TEST_CASE("the opening piece is cut and its reveal takes the slot of the opening", "[core][native][kit]") {
     const ModularKit kit = kitOf(roomWithDoor());
     const KitPiece* opening = pieceOf(kit, KitPieceKind::Opening);

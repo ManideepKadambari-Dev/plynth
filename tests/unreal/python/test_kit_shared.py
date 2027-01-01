@@ -323,7 +323,7 @@ class PlanTests(unittest.TestCase):
 
     def test_names(self):
         self.assertEqual(kit_shared.kind_folder("wall"), "Wall")
-        self.assertEqual(kit_shared.piece_path(KIT + "/", WALL), KIT + "/Wall/" + WALL["mesh"] + "_c2")
+        self.assertEqual(kit_shared.piece_path(KIT + "/", WALL), KIT + "/Wall/" + WALL["mesh"] + "_c3")
         self.assertEqual(kit_shared.layout_name(["a.json", "House_Kit_layout.json"]), "House_Kit_layout.json")
         self.assertIsNone(kit_shared.layout_name(["a.json"]))
 

@@ -1,11 +1,30 @@
 #include "plynth/core/native/NativeKit.h"
 
 #include "plynth/core/Build.h"
+#include "plynth/core/catalog/AssetCatalog.h"
 #include "plynth/core/catalog/MaterialCatalog.h"
 
 #include <algorithm>
+#include <set>
 
 namespace plynth {
+
+// The build plan the kit is cut from. Only the stairs look their assets up, so a stair made from a library asset gets no
+// steps of its own beside it, and the openings keep the sizes of the plan.
+BuildPlan kitBuildPlan(const Project& project, const BuildAssetSource& assets, const BuildMaterialSource& materials)
+{
+    std::set<std::string> stairs;
+    for (const Floor& floor : project.plan.floors) {
+        for (const Stair& stair : floor.stairs) {
+            if (stair.asset) stairs.insert(stair.asset->id);
+        }
+    }
+    if (!assets || stairs.empty()) return makeBuildPlan(project, BuildAssetSource{}, materials);
+    const BuildAssetSource onlyStairs = [&](std::string_view id) -> std::optional<BuildAssetState> {
+        return stairs.count(std::string(id)) != 0 ? assets(id) : std::nullopt;
+    };
+    return makeBuildPlan(project, onlyStairs, materials);
+}
 
 NativeKitPlan planNativeKit(const Project& boundsSource, const std::optional<LibraryPaths>& library)
 {
@@ -20,7 +39,10 @@ NativeKitPlan planNativeKit(const Project& boundsSource, const std::optional<Lib
         out.skipped = "The library materials could not be opened, so the kit was left out.";
         return out;
     }
-    const BuildPlan plan = makeBuildPlan(boundsSource, BuildAssetSource{}, buildMaterialSourceFor(*catalog));
+    Status assetsOpened;
+    const std::unique_ptr<AssetCatalog> assets = AssetCatalog::open(*library, assetsOpened);
+    const BuildPlan plan = kitBuildPlan(boundsSource, assets ? buildAssetSourceFor(*assets) : BuildAssetSource{},
+                                        buildMaterialSourceFor(*catalog));
     const auto bad = std::find_if(plan.problems.begin(), plan.problems.end(),
                                   [](const BuildProblem& problem) { return problem.code == "opening_does_not_fit"; });
     if (bad != plan.problems.end()) {

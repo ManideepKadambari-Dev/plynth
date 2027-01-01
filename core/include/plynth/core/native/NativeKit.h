@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../BuildJob.h"
 #include "../Kit.h"
 #include "../Library.h"
 #include "../Project.h"
@@ -69,6 +70,10 @@ struct NativeKitPlan {
     std::optional<ModularKit> kit;
     std::string skipped;
 };
+
+// The build plan planNativeKit cuts the kit from: only the stairs' assets are looked up in assets, so a stair made from a
+// library asset is not cut into a piece too, while a missing or broken one is, as the build makes its steps then.
+BuildPlan kitBuildPlan(const Project& project, const BuildAssetSource& assets, const BuildMaterialSource& materials);
 
 NativeKitPlan planNativeKit(const Project& boundsSource, const std::optional<LibraryPaths>& library);
 

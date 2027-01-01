@@ -421,7 +421,12 @@ NativeKitPieceMesh makeKitPieceMesh(const KitPiece& piece, const NativeKitOption
         params.width = options.bevelWidth;
         params.segments = options.bevelSegments;
         params.narrowest = options.narrowestBevel;
-        params.skipRegion = [](Vec3, const std::string& slot) { return isCut(slot); };
+        // The top and foot of a wall stay sharp, as in the build: the next floor sits on them and a groove would show there.
+        const bool wall = piece.kind != KitPieceKind::Stair && piece.kind != KitPieceKind::Railing && piece.kind != KitPieceKind::Roof;
+        const std::string top = wall && !piece.solids.empty() ? piece.solids.front().topSlot : std::string();
+        params.skipRegion = [top](Vec3 normal, const std::string& slot) {
+            return isCut(slot) || (!top.empty() && std::abs(normal.z) > 0.999 && slot == top);
+        };
         const BuildPlan noPlan;
         nativekit::SlotLooks looks(noPlan);
         nativekit::bevelMesh(mesh, params, looks);
