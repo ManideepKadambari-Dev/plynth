@@ -4,6 +4,7 @@
 
 #include "plynth/core/native/GlbReader.h"
 #include "plynth/core/native/SceneMaterials.h"
+#include "plynth/core/ProjectFiles.h"
 
 #include <meshoptimizer.h>
 
@@ -282,11 +283,11 @@ std::array<float, 16> toFloat(const NativeMatrix& m) {
 }
 
 std::string textureKey(const LibraryTexture& texture) {
-    return texture.hash.empty() ? texture.file.generic_string() : texture.hash;
+    return texture.hash.empty() ? pathToUtf8(texture.file) : texture.hash;
 }
 
 std::string textureKey(const ViewTexture& texture) {
-    return texture.hash.empty() ? texture.full.generic_string() : texture.hash;
+    return texture.hash.empty() ? pathToUtf8(texture.full) : texture.hash;
 }
 
 int longestSide(const LibraryTexture& texture) {

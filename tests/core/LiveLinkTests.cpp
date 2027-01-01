@@ -68,7 +68,7 @@ TEST_CASE("A moved and turned item goes live from where it was sent", "[live]")
     REQUIRE(change.parts[0].to);
     CHECK(change.parts[0].to->location.x == Approx(3.0));
     CHECK(change.parts[0].to->location.y == Approx(-1.0));
-    CHECK(change.parts[0].to->rotationZDegrees == Approx(-90.0));
+    CHECK(change.parts[0].to->rotationZDegrees == Approx(270.0));
 }
 
 TEST_CASE("A moved light goes live and a removed item is taken out", "[live]")

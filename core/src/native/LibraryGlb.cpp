@@ -716,7 +716,7 @@ GlbRead readLibraryAsset(const LibraryPaths& library, std::string_view assetId, 
     const AssetGlbManifestRead manifest = readAssetGlbManifest(item);
     if (manifest.status.ok()) {
         for (const LibraryTexture& t : manifest.manifest.textures) {
-            if (!t.hash.empty()) knownHashes[(item / t.file).lexically_normal().generic_string()] = t.hash;
+            if (!t.hash.empty()) knownHashes[pathToUtf8((item / t.file).lexically_normal())] = t.hash;
         }
     }
     GlbReadOptions readOptions;

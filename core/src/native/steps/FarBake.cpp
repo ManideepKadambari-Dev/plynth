@@ -1,5 +1,7 @@
 #include "FarBake.h"
 
+#include <plynth/core/ProjectFiles.h>
+
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
 #include <xatlas.h>
@@ -472,7 +474,7 @@ ColourSampler::ColourSampler(std::vector<BakeMaterial> materials) : impl_(std::m
     std::map<std::string, int> byFile;
     for (std::size_t m = 0; m < impl_->materials.size(); ++m) {
         if (impl_->materials[m].texture.empty()) continue;
-        const auto found = byFile.emplace(impl_->materials[m].texture.generic_string(), static_cast<int>(impl_->textures.size()));
+        const auto found = byFile.emplace(pathToUtf8(impl_->materials[m].texture), static_cast<int>(impl_->textures.size()));
         if (found.second) impl_->textures.push_back(std::make_unique<Texture>(impl_->materials[m].texture));
         impl_->textureOf[m] = found.first->second;
     }
@@ -855,7 +857,7 @@ BakeResult bakeFar(const BakeRequest& request) {
         std::map<std::string, int> byFile;
         for (std::size_t m = 0; m < request.materials.size(); ++m) {
             if (request.materials[m].texture.empty()) continue;
-            const std::string key = request.materials[m].texture.generic_string();
+            const std::string key = pathToUtf8(request.materials[m].texture);
             const auto found = byFile.emplace(key, static_cast<int>(textures.size()));
             if (found.second) textures.push_back(std::make_unique<Texture>(request.materials[m].texture));
             textureOf[m] = found.first->second;

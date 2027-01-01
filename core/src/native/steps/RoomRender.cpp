@@ -5,6 +5,8 @@
 #include "plynth/core/LightOutput.h"
 #include "plynth/core/native/SceneMaterials.h"
 
+#include <plynth/core/ProjectFiles.h>
+
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
 
@@ -666,7 +668,7 @@ struct RoomRenderer::Impl {
                 int* target = mapFor(look, t.role);
                 if (target == nullptr || t.file.empty()) continue;
                 const bool srgb = t.role == "base_color" || t.role == "emission";
-                const auto found = known.emplace(std::make_pair(t.file.generic_string(), srgb), static_cast<int>(wants.size()));
+                const auto found = known.emplace(std::make_pair(pathToUtf8(t.file), srgb), static_cast<int>(wants.size()));
                 if (found.second) wants.push_back(Want{t.file, srgb, texels});
                 Want& want = wants[static_cast<std::size_t>(found.first->second)];
                 want.texels = std::max(want.texels, texels);

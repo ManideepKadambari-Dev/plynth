@@ -410,7 +410,7 @@ LibraryTexture textureOfFile(const Doc& doc, const fs::path& file, const std::st
     t.file = file;
     t.role = role;
     t.colourSpace = colourSpace;
-    const auto known = doc.textureHashes ? doc.textureHashes->find(file.lexically_normal().generic_string()) : std::map<std::string, std::string>::const_iterator{};
+    const auto known = doc.textureHashes ? doc.textureHashes->find(pathToUtf8(file.lexically_normal())) : std::map<std::string, std::string>::const_iterator{};
     if (doc.textureHashes && known != doc.textureHashes->end()) {
         t.hash = known->second;
     } else {
@@ -451,7 +451,7 @@ void hashTextures(Doc& doc)
             if (!t.is_object() || !t.value("hash", std::string()).empty()) continue;
             const fs::path file = glbi::resolvePlainPath(t.value("file", std::string()), doc.base);
             if (file.empty()) continue;
-            const std::string name = file.lexically_normal().generic_string();
+            const std::string name = pathToUtf8(file.lexically_normal());
             if (doc.textureHashes && doc.textureHashes->count(name) != 0) continue;
             files.emplace(name, file);
         }
@@ -523,7 +523,7 @@ MaterialRead readMaterials(Doc& doc)
                 // A texture the build wrote without its hash (the native build does not hash its files) gets it here, since
                 // the export names, links and de-duplicates every texture by content hash.
                 if (lt.hash.empty() && !lt.file.empty()) {
-                    const std::string name = lt.file.lexically_normal().generic_string();
+                    const std::string name = pathToUtf8(lt.file.lexically_normal());
                     const auto known = doc.textureHashes ? doc.textureHashes->find(name) : std::map<std::string, std::string>::const_iterator{};
                     if (doc.textureHashes && known != doc.textureHashes->end()) lt.hash = known->second;
                     else lt.hash = doc.madeHashes[name];

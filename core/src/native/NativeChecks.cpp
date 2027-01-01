@@ -5,6 +5,7 @@
 
 #include "plynth/core/catalog/MaterialClass.h"
 #include "plynth/core/native/SceneMaterials.h"
+#include "plynth/core/ProjectFiles.h"
 
 #include <oneapi/tbb/parallel_for.h>
 
@@ -444,8 +445,8 @@ std::vector<QualityCheckResult> runNativeQualityChecks(const NativeScene& scene,
                 if (texture.file.empty())
                     continue;
                 std::error_code ec;
-                if (!std::filesystem::exists(texture.file, ec) && reported.insert(texture.file.generic_string()).second)
-                    c.add("The texture file " + texture.file.generic_string() + " of " + material.key + " is missing.", material.key);
+                if (!std::filesystem::exists(texture.file, ec) && reported.insert(pathToUtf8(texture.file)).second)
+                    c.add("The texture file " + pathToUtf8(texture.file) + " of " + material.key + " is missing.", material.key);
             }
         // The slots that still show the neutral look are only a warning: the export is right, no material was chosen.
         std::map<std::string, std::set<std::string>> neutral;
