@@ -474,7 +474,7 @@ Json floorsJson(const LiveFloors& floors)
     }
     json["added"] = Json::array();
     for (const LiveAdded& a : floors.added) {
-        json["added"].push_back({{"name", a.name}, {"like_mesh", a.likeMesh}, {"like", transformJson(a.like)}, {"to", transformJson(a.to)}, {"new", a.made}, {"keys", a.keys}});
+        json["added"].push_back({{"name", a.name}, {"like_mesh", a.likeMesh}, {"like", transformJson(a.like)}, {"to", transformJson(a.to)}, {"new", a.made}, {"keys", a.keys}, {"like_tags", a.likeTags}, {"tags", a.tags}});
     }
     json["leaves"] = Json::array();
     for (const LiveLeaf& l : floors.leaves) {

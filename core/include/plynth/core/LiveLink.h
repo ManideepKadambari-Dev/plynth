@@ -89,6 +89,8 @@ struct LiveAdded {
     AssemblyTransform to;
     std::string made;
     std::vector<std::string> keys;
+    std::vector<std::string> likeTags; // the tags of the part in like that this one does not keep, with tags for its own
+    std::vector<std::string> tags;
 };
 
 // A door leaf or window sash that swings: its still version, which the editor shows. No place takes it out. A new one is

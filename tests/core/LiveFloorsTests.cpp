@@ -1,10 +1,12 @@
 #include "MaterialCatalogSupport.h"
 #include "MaterialFixtures.h"
 
+#include "../../core/src/FaceLines.h"
 #include "../../core/src/SlotNames.h"
 #include "../../core/src/links/LinkShaping.h"
 #include "../../core/src/links/LivePaint.h"
 #include "../../core/src/native/NativeLiveFloors.h"
+#include "../../core/src/native/steps/BuildingGlass.h"
 
 #include <plynth/core/BuildJob.h>
 #include <plynth/core/Library.h>
@@ -32,6 +34,55 @@ Project twoBedrooms()
         room.type = "bedroom";
         room.wallMaterial = "white";
     }
+    return project;
+}
+
+// Seven floors of two bedrooms, with a stair that climbs through all, a void through the lower ones and a bay window.
+Project tower()
+{
+    Project project = twoBedrooms();
+    const Floor lowest = project.plan.floors[0];
+    project.plan.floors.clear();
+    for (int i = 1; i <= 7; ++i) {
+        const std::string end = "_" + std::to_string(i);
+        Floor floor = lowest;
+        floor.id = "f" + std::to_string(i);
+        floor.name = "Floor " + std::to_string(i);
+        for (auto& point : floor.points) point.id += end;
+        for (Wall& wall : floor.walls) {
+            wall.id += end;
+            wall.from += end;
+            wall.to += end;
+        }
+        for (Room& room : floor.rooms) {
+            room.id += end;
+            for (Id& wall : room.walls) wall += end;
+        }
+        for (Opening& opening : floor.openings) {
+            opening.id += end;
+            opening.wall += end;
+        }
+        project.plan.floors.push_back(std::move(floor));
+    }
+    Stair stair;
+    stair.id = "s1";
+    stair.x = 3.2;
+    stair.y = 0.4;
+    stair.rotation = 90.0;
+    stair.width = 0.9;
+    stair.toFloor = "f7";
+    project.plan.floors[0].stairs.push_back(stair);
+    FloorVoid hole;
+    hole.id = "v1";
+    hole.outline = {{0.5, 1.0}, {1.2, 1.0}, {1.2, 2.0}, {0.5, 2.0}};
+    hole.toFloor = "f3";
+    project.plan.floors[1].voids.push_back(hole);
+    BayWindow bay;
+    bay.id = "b1";
+    bay.wall = "w6_1";
+    bay.offset = 2.0;
+    bay.toFloor = "f4";
+    project.plan.floors[0].bayWindows.push_back(bay);
     return project;
 }
 
@@ -67,6 +118,10 @@ LiveBase sentBase(const Project& project, const std::filesystem::path& folder, c
     const livefloors::FloorsMade made = livefloors::makeFloors(request, {});
     INFO(made.status.message);
     REQUIRE(made.status.ok());
+    if (made.glass) {
+        const std::filesystem::path kept = buildFolder(folder) / kExportWorkFolder / "kept";
+        nativeglass::keepGlassFrame(kept / "glass_frame.bin", made.scene, *made.glass);
+    }
     const ExportAssembly assembly = nativeSceneToAssembly(made.scene, {});
 
     LiveBase base;
@@ -167,7 +222,7 @@ TEST_CASE("A changed wall shows live in the meshes that were sent", "[live][floo
     CHECK(change.waits.empty());
 
     Project changed = project;
-    changed.plan.floors[0].walls[0].thickness += 0.05;
+    changed.plan.floors[0].walls[6].thickness += 0.05;
     change = changeOf(base, dir.path(), changed, library);
     CHECK(change.waits == "");
     CHECK(change.needsBuild);
@@ -182,10 +237,55 @@ TEST_CASE("A changed wall shows live in the meshes that were sent", "[live][floo
     CHECK(json["floors"]["swaps"].size() == change.floors.swaps.size());
     CHECK(json["floors"]["meshes"][0]["slot_names"].size() == change.floors.meshes[0].slotNames.size());
 
+    // A thicker outer wall shows the edge of the slab here, in a material no send brought over.
+    Project edge = project;
+    edge.plan.floors[0].walls[0].thickness += 0.05;
+    CHECK(changeOf(base, dir.path(), edge, library).waits.find("Fascia") != std::string::npos);
+
     // Undone, nothing is left of it.
     change = changeOf(base, dir.path(), project, library);
     CHECK(change.empty());
     CHECK_FALSE(change.needsBuild);
+}
+
+TEST_CASE("A wall of one floor of a tower shows live, with what runs through the floors kept whole", "[live][floors]")
+{
+    TempDir dir("livetower");
+    const LibraryPaths library = libraryPaths(dir.path() / "library");
+    const Project project = tower();
+    requireOk(checkPlan(project.plan));
+    const LiveBase base = sentBase(project, dir.path(), library);
+
+    for (const std::size_t floor : {std::size_t{3}, std::size_t{5}}) {
+        Project changed = project;
+        changed.plan.floors[floor].walls[2].thickness += 0.05;
+        const LiveChange change = changeOf(base, dir.path(), changed, library);
+        INFO("floor " << floor);
+        CHECK(change.waits == "");
+        CHECK(change.onlyFar);
+        CHECK_FALSE(change.floors.swaps.empty());
+    }
+}
+
+TEST_CASE("The pattern on the faces of a few floors starts where it does in the whole building", "[live][floors]")
+{
+    const Project project = tower();
+    FaceLines lines;
+    {
+        const FaceLineScope note(&lines);
+        slabFaceJoins(planOf(project));
+    }
+    REQUIRE_FALSE(lines.lines.empty());
+    REQUIRE_FALSE(lines.rings.empty());
+    const FaceLineScope known(lines);
+    FaceLines again;
+    CHECK(FaceLineScope::known() == &lines);
+    {
+        const FaceLineScope note(&again);
+        CHECK(FaceLineScope::known() == nullptr);
+        CHECK(FaceLineScope::note() == &again);
+    }
+    CHECK(FaceLineScope::known() == &lines);
 }
 
 TEST_CASE("What floors made alone cannot show waits with a reason", "[live][floors]")

@@ -167,6 +167,10 @@ class ChangedTest(unittest.TestCase):
         out, _ = self.plan(floors(**parts))
         self.assertEqual(live.assembly.unreal_transform(at(4.0)), out["Live_1"]["values"]["transform"])
         self.assertEqual("shell", out["Live_1"]["group"])
+        tags = out["Live_1"]["values"].get("tags") or []
+        parts["added"][0].update(like_tags=tags[:1], tags=["Part.Kind:overhang"])
+        out, _ = self.plan(floors(**parts))
+        self.assertEqual(tags[1:] + ["Part.Kind:overhang"], out["Live_1"]["values"]["tags"])
 
     # A building sent before the materials were kept waits for the next send.
     def test_older_send(self):
@@ -242,6 +246,9 @@ class BuildTest(unittest.TestCase):
                     mock.patch.object(link_bundle, "run_plugin", run_plugin):
                 live_meshes.build(text, new, paints)
                 live_meshes.build(text, new, paints)
+                # It is saved after the change shows, not before.
+                self.assertEqual(0, saved.save_loaded_asset.call_count)
+                live_meshes.save_next(0.0)
         self.assertEqual([(["shell_walls"], False)], runs)
         mesh = assets[path]
         shown = [slot.get_editor_property("material_interface") for slot in mesh.values["static_materials"]]

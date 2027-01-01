@@ -115,6 +115,9 @@ class Change:
             values.pop(key, None)
         item.update(name=name, kind="mesh")
         values["transform"] = assembly.unreal_transform(change["to"])
+        if change.get("tags"):
+            gone = change.get("like_tags") or []
+            values["tags"] = [tag for tag in values.get("tags") or [] if tag not in gone] + [str(tag) for tag in change["tags"]]
         self.show(item, change)
         self.by_name[name] = len(self.specs)
         self.copied.add(len(self.specs))

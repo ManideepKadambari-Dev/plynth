@@ -132,6 +132,26 @@ struct Window {
     std::set<Id> edge;
 };
 
+// Adds the floors a bay window runs through when one of them is made, since it stands on the lowest and cuts the walls of all.
+void addBays(const Plan& plan, Window& window)
+{
+    for (bool grew = true; grew;) {
+        grew = false;
+        for (std::size_t i = 0; i < plan.floors.size(); ++i) {
+            for (const BayWindow& bay : plan.floors[i].bayWindows) {
+                const std::size_t top = bay.toFloor ? floorIndex(plan, *bay.toFloor).value_or(i) : i;
+                const auto made = window.made.lower_bound(i);
+                if (made == window.made.end() || *made > top) continue;
+                for (std::size_t j = i; j <= top; ++j) {
+                    if (!window.made.insert(j).second) continue;
+                    window.edge.insert(plan.floors[j].id);
+                    grew = true;
+                }
+            }
+        }
+    }
+}
+
 // The floors round every floor that differs.
 Window windowOf(const Plan& was, const Plan& now)
 {
@@ -148,12 +168,38 @@ Window windowOf(const Plan& was, const Plan& now)
     for (const std::size_t i : out.made) {
         if (!near.count(i)) out.edge.insert(now.floors[i].id);
     }
+    addBays(was, out);
+    addBays(now, out);
     return out;
 }
 
-// A project with nothing on the floors outside the window. They keep their heights, so the others stay at theirs.
+// Moves a stair that climbs through many floors to the first made floor it stands on, and ends it above the last one.
+void keepFlights(Plan& plan, const Window& window)
+{
+    if (window.made.empty()) return;
+    const std::size_t last = *window.made.rbegin();
+    for (std::size_t i = 0; i < plan.floors.size(); ++i) {
+        std::vector<Stair> staying;
+        for (Stair& stair : plan.floors[i].stairs) {
+            const std::optional<std::size_t> to = stair.toFloor && !stair.rise && !stair.down ? floorIndex(plan, *stair.toFloor) : std::nullopt;
+            const auto first = window.made.lower_bound(i);
+            if (!to || first == window.made.end() || *first >= *to) {
+                staying.push_back(std::move(stair));
+                continue;
+            }
+            if (*to > last + 1) stair.toFloor = plan.floors[last + 1].id;
+            if (*first == i) staying.push_back(std::move(stair));
+            else plan.floors[*first].stairs.push_back(std::move(stair));
+        }
+        plan.floors[i].stairs = std::move(staying);
+    }
+}
+
+// A project with nothing on the floors outside the window. They keep their heights, so the others stay at theirs, and their
+// voids, which open the floors above too.
 Project cutTo(Project project, const Window& window)
 {
+    keepFlights(project.plan, window);
     for (std::size_t i = 0; i < project.plan.floors.size(); ++i) {
         if (window.made.count(i)) continue;
         const Floor& old = project.plan.floors[i];
@@ -162,6 +208,7 @@ Project cutTo(Project project, const Window& window)
         empty.name = old.name;
         empty.ceilingHeight = old.ceilingHeight;
         empty.slabThickness = old.slabThickness;
+        empty.voids = old.voids;
         project.plan.floors[i] = std::move(empty);
     }
     return project;
@@ -183,16 +230,20 @@ struct Version {
     const NativeInstance* glass = nullptr;
 };
 
-// Lists what a version places.
-Version versionOf(const livefloors::FloorsMade& made)
+// Lists what a version places on the floors that were made. What stands on the emptied ones is not how the building has it.
+Version versionOf(const livefloors::FloorsMade& made, const Plan& plan, const Window& window)
 {
+    std::set<Id> emptied;
+    for (std::size_t i = 0; i < plan.floors.size(); ++i) {
+        if (!window.made.count(i)) emptied.insert(plan.floors[i].id);
+    }
     Version out;
     out.made = &made;
     const NativeScene& scene = made.scene;
     const SceneMaterials shown(scene);
     std::map<Id, int> leafOf;
     for (const NativeInstance& inst : scene.instances) {
-        if (inst.mesh >= scene.meshes.size() || inst.group == "far" || inst.group == "exterior") continue;
+        if (inst.mesh >= scene.meshes.size() || inst.group == "far" || inst.group == "exterior" || emptied.count(inst.floor)) continue;
         if (inst.kind == "glass" && inst.object.ends_with(nativeglass::kGlassWord)) {
             out.glass = &inst;
             continue;
@@ -493,9 +544,21 @@ private:
             const NativeInstance& b = *p.instance;
             if (!a.library && a.kind == b.kind && a.group == b.group && a.tags == b.tags && a.customData == b.customData) like = &other;
         }
+        // The first part of its kind borrows from another plain part of the same group and brings its own tags.
+        for (const Placed& other : before_.parts) {
+            const NativeInstance& a = *other.instance;
+            const NativeInstance& b = *p.instance;
+            if (like) break;
+            if (!a.library && a.kind != "kit" && a.group == b.group && a.minDistance == b.minDistance && a.maxDistance == b.maxDistance &&
+                a.customData == b.customData) like = &other;
+        }
         if (!like) throw Waits{std::string(kWaitsNew)};
         const SentPlace& place = sent_.part(*like);
         LiveAdded a;
+        if (like->instance->tags != p.instance->tags) {
+            a.likeTags = place.component->tags;
+            a.tags = p.instance->tags;
+        }
         a.likeMesh = place.mesh->asset;
         a.like = place.at;
         a.to = transformOf(p.instance->transform);
@@ -718,8 +781,8 @@ LiveChange floorsChange(const LiveBase& base, const fs::path& liveFolder, const 
     if (!std::includes(kept.before->problems.begin(), kept.before->problems.end(), after.problems.begin(), after.problems.end())) throw Waits{std::string(kWaitsProblem)};
     if (kept.before->kit != after.kit) throw Waits{std::string(kWaitsSent)};
 
-    const Version was = versionOf(*kept.before);
-    const Version is = versionOf(after);
+    const Version was = versionOf(*kept.before, sent.plan, window);
+    const Version is = versionOf(after, now.plan, window);
     if ((was.glass || is.glass) && !ask.glass) throw Waits{std::string(kWaitsSent)};
     Difference difference(base, window, was, is);
     difference.run(liveFolder.parent_path() / pathFromUtf8(kLinkOutputFolder));
