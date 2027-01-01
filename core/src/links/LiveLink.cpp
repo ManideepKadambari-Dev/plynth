@@ -524,6 +524,14 @@ std::string liveChangeJson(const LiveChange& change)
     return json.dump();
 }
 
+// Reads the last full send and what every later change needs of it.
+void warmLiveLink(const fs::path& projectFolder, std::string_view linkId, const Project& project, const LibraryPaths& library)
+{
+    if (const std::shared_ptr<const LiveBase> base = readLiveBase(projectFolder, linkId)) {
+        warmLiveFloors(*base, projectFolder, linkId, project, library);
+    }
+}
+
 // Works the change out, writes it beside the last full send and hands it to the linked editor.
 LiveReport runLiveLink(const fs::path& projectFolder, std::string_view linkId, const Project& project, std::stop_token stop,
                        const std::optional<LibraryPaths>& library)

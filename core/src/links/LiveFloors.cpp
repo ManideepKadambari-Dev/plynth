@@ -408,12 +408,13 @@ public:
     }
 
     // Writes the meshes with the bundle the editor's plugin builds them from, and takes out the files of earlier changes.
-    void write(const fs::path& folder, const LiveBase& base, bool nanite)
+    void write(const fs::path& folder, const LiveBase& base)
     {
         if (scene_.meshes.empty()) return;
         scene_.building = base.contentPath.substr(base.contentPath.rfind('/') + 1);
         LinkBundleSettings settings;
-        settings.nanite = nanite;
+        // A mesh shows several times sooner without Nanite, and the next send replaces it.
+        settings.nanite = false;
         settings.contentRoot = base.contentPath;
         settings.lightmapUvs = std::any_of(scene_.meshes.begin(), scene_.meshes.end(), [](const NativeMesh& m) { return !m.translucent && m.uvs.size() > 1; });
         LinkBundleMade made = makeLinkBundle(scene_, folder, nullptr, {}, settings);
@@ -460,7 +461,7 @@ public:
     }
 
     // Writes the new meshes.
-    void write(const fs::path& folder, bool nanite) { meshes_.write(folder, base_, nanite); }
+    void write(const fs::path& folder) { meshes_.write(folder, base_); }
 
 private:
     // Nothing at the edge of the window may differ, since what lies beyond it was not made.
@@ -742,6 +743,39 @@ std::string optionsText(const ExportRequest& request)
     return out + (request.library ? pathToUtf8(request.library->root) : std::string());
 }
 
+// Only one live change is worked out at a time, and what the last one made is kept.
+std::mutex g_lock;
+Kept g_kept;
+
+// The export a send of the sent building makes, or nothing when its options cannot be read.
+std::optional<ExportRequest> requestOf(const fs::path& projectFolder, std::string_view linkId, const LibraryPaths& library, const ProjectSettings& settings)
+{
+    const EngineLink* link = findEngineLink(linkId);
+    const ExportOptionsRead options = readExportOptions(projectFolder);
+    if (!link || !options.status.ok()) return std::nullopt;
+    ExportRequest request;
+    request.projectFolder = projectFolder;
+    request.library = library;
+    applyLinkOptions(request, *link, engineLinkOptions(options.options, std::string(linkId)), options.options.shared);
+    ExportShaping shaping = request.settings.shaping;
+    applyProjectQualityTarget(shaping, settings);
+    if (shaping.atlas || shaping.trimSheet || shaping.bakeWear || shaping.splitInterior || shaping.exteriorOnly) throw Waits{std::string(kWaitsExport)};
+    return request;
+}
+
+// What was kept for this send, emptied when it was for another one. Call it with the lock held.
+Kept& keptFor(const LiveBase& base, const fs::path& folder, const ExportRequest& request)
+{
+    const std::string choices = optionsText(request);
+    if (g_kept.folder != folder || g_kept.job != base.jobId || g_kept.options != choices) {
+        g_kept = Kept{};
+        g_kept.folder = folder;
+        g_kept.job = base.jobId;
+        g_kept.options = choices;
+    }
+    return g_kept;
+}
+
 // Makes both versions of the floors and compares them. Throws Waits for what cannot go live.
 LiveChange floorsChange(const LiveBase& base, const fs::path& liveFolder, const Project& sent, const Project& now, const Window& window,
                         ExportRequest request, Kept& kept, std::stop_token stop)
@@ -786,7 +820,7 @@ LiveChange floorsChange(const LiveBase& base, const fs::path& liveFolder, const 
     if ((was.glass || is.glass) && !ask.glass) throw Waits{std::string(kWaitsSent)};
     Difference difference(base, window, was, is);
     difference.run(liveFolder.parent_path() / pathFromUtf8(kLinkOutputFolder));
-    difference.write(folder, request.settings.shaping.nanite);
+    difference.write(folder);
     return std::move(difference.out);
 }
 
@@ -802,17 +836,31 @@ void join(LiveChange& change, const LiveChange& floors)
 
 }
 
+// Works out the names of the whole building, which the first change of a wall would wait for. What keeps a change from going
+// live is said when there is one.
+void warmLiveFloors(const LiveBase& base, const fs::path& projectFolder, std::string_view linkId, const Project& project, const LibraryPaths& library)
+{
+    const SettingsRead settings = settingsFromJson(Json::parse(base.settings, nullptr, false));
+    if (!settings.status.ok()) return;
+    Project sent{settings.settings, base.plan};
+    sent.settings.exportMode = project.settings.exportMode;
+    try {
+        const std::optional<ExportRequest> request = requestOf(projectFolder, linkId, library, project.settings);
+        if (!request) return;
+        const std::lock_guard<std::mutex> guard(g_lock);
+        Kept& kept = keptFor(base, linkFolder(projectFolder, linkId) / pathFromUtf8(kLiveFolder), *request);
+        if (!kept.names) kept.names = std::make_shared<livefloors::WholeNames>(livefloors::wholeNames(sent, request->library));
+    } catch (const Waits&) {
+    } catch (const std::exception&) {
+    }
+}
+
 // One change is worked out at a time. What the last one made is kept, so moving a chair after a wall costs nothing extra.
 void liveFloors(const LiveBase& base, const fs::path& projectFolder, std::string_view linkId, const Project& project,
                 const std::optional<LibraryPaths>& library, LiveChange& change, std::stop_token stop)
 {
-    static std::mutex lock;
-    static Kept kept;
-
     const SettingsRead settings = settingsFromJson(Json::parse(base.settings, nullptr, false));
-    const EngineLink* link = findEngineLink(linkId);
-    const ExportOptionsRead options = readExportOptions(projectFolder);
-    if (!settings.status.ok() || !link || !options.status.ok()) return;
+    if (!settings.status.ok()) return;
     Project sent{settings.settings, base.plan};
     sent.settings.exportMode = project.settings.exportMode;
     try {
@@ -831,13 +879,9 @@ void liveFloors(const LiveBase& base, const fs::path& projectFolder, std::string
         if (picksMaterials(project.settings.variation)) throw Waits{std::string(kWaitsPicked)};
         if (!library) throw Waits{std::string(kWaitsLibrary)};
 
-        ExportRequest request;
-        request.projectFolder = projectFolder;
-        request.library = library;
-        applyLinkOptions(request, *link, engineLinkOptions(options.options, std::string(linkId)), options.options.shared);
-        ExportShaping shaping = request.settings.shaping;
-        applyProjectQualityTarget(shaping, project.settings);
-        if (shaping.atlas || shaping.trimSheet || shaping.bakeWear || shaping.splitInterior || shaping.exteriorOnly) throw Waits{std::string(kWaitsExport)};
+        const std::optional<ExportRequest> asked = requestOf(projectFolder, linkId, *library, project.settings);
+        if (!asked) return;
+        const ExportRequest& request = *asked;
 
         Window window = windowOf(was.plan, now.plan);
         // Another default material may show on any floor.
@@ -847,15 +891,9 @@ void liveFloors(const LiveBase& base, const fs::path& projectFolder, std::string
         }
         if (window.made.size() > kMostFloors) throw Waits{std::string(kWaitsMany)};
 
-        const std::lock_guard<std::mutex> guard(lock);
+        const std::lock_guard<std::mutex> guard(g_lock);
         const fs::path folder = linkFolder(projectFolder, linkId) / pathFromUtf8(kLiveFolder);
-        const std::string choices = optionsText(request);
-        if (kept.folder != folder || kept.job != base.jobId || kept.options != choices) {
-            kept = Kept{};
-            kept.folder = folder;
-            kept.job = base.jobId;
-            kept.options = choices;
-        }
+        Kept& kept = keptFor(base, folder, request);
         std::error_code ec;
         const bool there = kept.now && *kept.now == now && (kept.change.floors.bundle.empty() || fs::is_regular_file(kept.change.floors.bundle, ec));
         if (!there) {

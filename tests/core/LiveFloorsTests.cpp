@@ -217,6 +217,8 @@ TEST_CASE("A changed wall shows live in the meshes that were sent", "[live][floo
     const LiveBase base = sentBase(project, dir.path(), library);
     REQUIRE_FALSE(base.components.empty());
 
+    // Getting ready ahead changes nothing of what follows.
+    warmLiveFloors(base, dir.path(), kUnrealLinkId, project, library);
     LiveChange change = changeOf(base, dir.path(), project, library);
     CHECK(change.empty());
     CHECK(change.waits.empty());

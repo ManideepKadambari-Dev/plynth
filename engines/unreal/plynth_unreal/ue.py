@@ -217,7 +217,7 @@ def save_folder(path):
 
 
 # How try_set writes right now, see changing_template.
-_template_writes = {"skip_equal": False, "quiet": False, "copies": ()}
+_template_writes = {"skip_equal": False, "quiet": False, "copies": (), "hide": None}
 
 
 # Says whether a property already holds a value.
@@ -233,13 +233,16 @@ def holds(obj, name, value):
 # building again, which took minutes and gigabytes for a few hundred lights. The Blueprint must be compiled afterwards.
 # copies are the same part in the placed buildings. A copy that still holds the old value gets the new one with a quiet
 # write, as the engine would do. Without that the compile takes the old value for a change the user made and keeps it.
+# hide is given when copies are all the parts that follow this one. It hides a part from the engine's own search for them,
+# which goes through every loaded part for every value.
 @contextlib.contextmanager
-def changing_template(quiet=False, copies=None):
+def changing_template(quiet=False, copies=None, hide=None):
     before = dict(_template_writes)
     _template_writes.update(skip_equal=True, quiet=before["quiet"] or
                             (quiet and hasattr(unreal, "PropertyAccessChangeNotifyMode")))
     if copies is not None:
         _template_writes["copies"] = copies
+    _template_writes["hide"] = hide if _template_writes["quiet"] else None
     try:
         yield
     finally:
@@ -275,8 +278,17 @@ def set_quietly(obj, name, value):
     call = getattr(obj, OWN_CALLS[name], None) if name in OWN_CALLS else None
     if call is not None:
         call(value)
-    else:
-        obj.set_editor_property(name, value, unreal.PropertyAccessChangeNotifyMode.NEVER)
+        return
+    hide = _template_writes["hide"]
+    if hide is not None and hide(obj, True):
+        try:
+            obj.set_editor_property(name, value, unreal.PropertyAccessChangeNotifyMode.NEVER)
+            return
+        except Exception:
+            pass  # a few values can only be written to a pattern
+        finally:
+            hide(obj, False)
+    obj.set_editor_property(name, value, unreal.PropertyAccessChangeNotifyMode.NEVER)
 
 
 # Like try_set, but leaves the property alone when it already holds the value. Each set makes the engine rebuild a

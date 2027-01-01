@@ -222,6 +222,31 @@ class ChangingTemplateTests(unittest.TestCase):
         self.assertEqual([template.props["static_mesh"], same.props["static_mesh"], own.props["static_mesh"]],
                          ["later", "wall with a window", "mine"])
 
+    # A part is hidden from the engine's search while it is written and shown again after, also for a value that can only be
+    # written to a pattern.
+    def test_a_part_is_hidden_while_it_is_written(self):
+        class Part(Template):
+            hidden = False
+
+            def set_editor_property(self, name, value, notify=None):
+                writes.append((name, self.hidden))
+                if name == "pattern_only" and self.hidden:
+                    raise RuntimeError("not on a placed part")
+                self.props[name] = value
+
+        def hide(part, on):
+            part.hidden = on
+            return True
+
+        writes, part = [], Part(intensity=1.0, pattern_only=True)
+        with mock.patch.object(unreal, "PropertyAccessChangeNotifyMode", mock.Mock(NEVER="never"), create=True):
+            with ue.changing_template(quiet=True, hide=hide):
+                self.assertTrue(ue.try_set(part, "intensity", 2.0))
+                self.assertTrue(ue.try_set(part, "pattern_only", False))
+            ue.try_set(part, "intensity", 3.0)
+        self.assertEqual([("intensity", True), ("pattern_only", True), ("pattern_only", False), ("intensity", False)], writes)
+        self.assertEqual((False, 3.0, False), (part.hidden, part.props["intensity"], part.props["pattern_only"]))
+
 
 class EngineList:
     # A list as the engine gives it, which is no Python list.

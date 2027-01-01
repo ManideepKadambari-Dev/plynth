@@ -3,7 +3,11 @@
 #include "Async/ParallelFor.h"
 #include "DataValidationSettings.h"
 #include "MaterialEditingLibrary.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/Blueprint.h"
+#include "Engine/BlueprintGeneratedClass.h"
+#include "Engine/SCS_Node.h"
+#include "Engine/SimpleConstructionScript.h"
 #include "Editor.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Engine/World.h"
@@ -127,6 +131,14 @@ void UPlynthLinkLibrary::SetNextMaterials(const TArray<FString>& MeshPaths, cons
 	}
 }
 
+// Says whether the next RunBundle leaves its meshes loaded and unsaved.
+static bool bKeepLoaded = false;
+
+void UPlynthLinkLibrary::SetKeepLoaded(bool bKeep)
+{
+	bKeepLoaded = bKeep;
+}
+
 int32 UPlynthLinkLibrary::GetProtocolVersion()
 {
 	return 1;
@@ -144,6 +156,7 @@ bool UPlynthLinkLibrary::RunBundle(const FString& BundlePath, const TArray<FStri
 	ON_SCOPE_EXIT
 	{
 		NextMaterials.Empty();
+		bKeepLoaded = false;
 	};
 	{
 		FLinkStepTimer Timer(Steps, TEXT("read_bundle"));
@@ -155,7 +168,7 @@ bool UPlynthLinkLibrary::RunBundle(const FString& BundlePath, const TArray<FStri
 	}
 	else
 	{
-		BuildLinkMeshes(Bundle, TSet<FString>(MeshIds), Meshes, Steps, Batches, NextMaterials);
+		BuildLinkMeshes(Bundle, TSet<FString>(MeshIds), Meshes, Steps, Batches, NextMaterials, bKeepLoaded);
 		for (const FLinkMeshResult& Mesh : Meshes)
 		{
 			bOk &= Mesh.State != TEXT("failed");
@@ -279,6 +292,121 @@ void UPlynthLinkLibrary::HoldBlueprint(UBlueprint* Blueprint, bool bHold, bool b
 	{
 		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
 	}
+}
+
+bool UPlynthLinkLibrary::UpdatePlacedParts(UBlueprint* Blueprint, const TArray<FString>& Names)
+{
+	USimpleConstructionScript* Parts = Blueprint ? Blueprint->SimpleConstructionScript.Get() : nullptr;
+	if (!Parts || !Blueprint->GeneratedClass)
+	{
+		return false;
+	}
+	TArray<UObject*> Copies;
+	GetObjectsOfClass(Blueprint->GeneratedClass, Copies, true, RF_ClassDefaultObject | RF_ArchetypeObject);
+	bool bAll = true;
+	for (UObject* Copy : Copies)
+	{
+		AActor* Actor = Cast<AActor>(Copy);
+		const UWorld* World = IsValid(Actor) ? Actor->GetWorld() : nullptr;
+		if (!World || World->WorldType != EWorldType::Editor)
+		{
+			continue;
+		}
+		TMap<FName, UActorComponent*> Have;
+		for (UActorComponent* Component : Actor->GetComponents())
+		{
+			if (Component && Component->CreationMethod == EComponentCreationMethod::SimpleConstructionScript)
+			{
+				Have.Add(Component->GetFName(), Component);
+			}
+		}
+		for (const FString& Text : Names)
+		{
+			const FName Name(*Text);
+			USCS_Node* Node = Parts->FindSCSNode(Name);
+			UActorComponent* Old = Have.FindRef(Name);
+			// The copies inside an instanced part are written to the Blueprint alone, so it is made again from there.
+			if (Node && Node->ComponentTemplate && Old && Old->GetClass() == Node->ComponentTemplate->GetClass()
+				&& !Old->IsA<UInstancedStaticMeshComponent>())
+			{
+				Old->ReregisterComponent();
+				continue;
+			}
+			if (Old)
+			{
+				Have.Remove(Name);
+				Old->DestroyComponent();
+			}
+			if (!Node)
+			{
+				continue;
+			}
+			const USCS_Node* Above = Parts->FindParentNode(Node);
+			USceneComponent* Parent = Above ? Cast<USceneComponent>(Have.FindRef(Above->GetVariableName())) : Actor->GetRootComponent();
+			UActorComponent* Made = IsValid(Parent) ? Node->ExecuteNodeOnActor(Actor, Parent, nullptr, nullptr, false) : nullptr;
+			if (Made)
+			{
+				Have.Add(Name, Made);
+			}
+			bAll &= Made != nullptr;
+		}
+	}
+	return bAll;
+}
+
+void UPlynthLinkLibrary::FindFollowers(UBlueprint* Blueprint, TArray<FString>& Names, TArray<UActorComponent*>& Followers)
+{
+	const UClass* Made = Blueprint ? Blueprint->GeneratedClass.Get() : nullptr;
+	if (!Made || !Blueprint->SimpleConstructionScript)
+	{
+		return;
+	}
+	TMap<FName, FString> Parts;
+	for (const USCS_Node* Node : Blueprint->SimpleConstructionScript->GetAllNodes())
+	{
+		if (Node && Node->ComponentTemplate)
+		{
+			const FString Name = Node->GetVariableName().ToString();
+			Parts.Add(Node->GetVariableName(), Name);
+			Parts.Add(Node->ComponentTemplate->GetFName(), Name);
+		}
+	}
+	for (TObjectIterator<UActorComponent> It; It; ++It)
+	{
+		UActorComponent* Component = *It;
+		const UObject* Outer = Component->GetOuter();
+		const UClass* Of = Cast<UClass>(Outer);
+		const bool bDerived = Of && Of != Made && Of->IsChildOf(Made);
+		const bool bPlaced = Outer && !Of && Outer->GetClass()->IsChildOf(Made) && Component->CreationMethod == EComponentCreationMethod::SimpleConstructionScript;
+		const FString* Name = (bDerived || bPlaced) && IsValid(Component) ? Parts.Find(Component->GetFName()) : nullptr;
+		if (Name)
+		{
+			Names.Add(*Name);
+			Followers.Add(Component);
+		}
+	}
+}
+
+bool UPlynthLinkLibrary::HidePattern(UObject* Part, bool bHide)
+{
+	if (!Part || (bHide && !Part->HasAnyFlags(RF_ArchetypeObject)))
+	{
+		return false;
+	}
+	if (bHide)
+	{
+		Part->ClearFlags(RF_ArchetypeObject);
+	}
+	else
+	{
+		Part->SetFlags(RF_ArchetypeObject);
+	}
+	return true;
+}
+
+bool UPlynthLinkLibrary::NeedsCompile(UBlueprint* Blueprint)
+{
+	return Blueprint && !Blueprint->IsUpToDate();
 }
 
 TArray<FString> UPlynthLinkLibrary::BrokenMaterials(const FString& ContentFolder)

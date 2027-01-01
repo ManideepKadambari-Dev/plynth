@@ -64,4 +64,4 @@ using FLinkSlotMaterials = TMap<FString, TMap<FName, TStrongObjectPtr<UMaterialI
 // the free floor above; each batch's memory is reported in Batches. A slot that shows nothing yet gets its material from
 // Materials before the build, so the mesh is saved once and not again for its materials.
 void BuildLinkMeshes(const FLinkBundle& Bundle, const TSet<FString>& Wanted, TArray<FLinkMeshResult>& Results, FLinkSteps& Steps,
-					 TArray<FLinkBatch>& Batches, const FLinkSlotMaterials& Materials);
+					 TArray<FLinkBatch>& Batches, const FLinkSlotMaterials& Materials, bool bKeepLoaded = false);

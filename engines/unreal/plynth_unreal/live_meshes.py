@@ -2,7 +2,7 @@ import json
 
 import unreal
 
-from . import assembly, components, link_bundle, looks, mesh_settings, openings_near, ue, user_slots
+from . import assembly, components, link_bundle, looks, openings_near, ue, user_slots
 from . import blueprint_plan as bp
 
 # Changed meshes of the building shown live: walls, slabs, ceilings, the glass, and shut doors and windows of the floors a
@@ -260,7 +260,8 @@ class Change:
 
 
 # Builds the new meshes that are not there yet, with the plugin, and gives them what a full send gives theirs: the
-# materials of their slots, Nanite and collision like the mesh they stand in for, and the building's tag. Nothing the
+# materials of their slots, collision like the mesh they stand in for, and the building's tag. Nanite waits for the next
+# send, which makes them anew, because it takes most of the time. Nothing the
 # building shows has changed yet, so a failure leaves it as it was.
 def build(message, new, paints):
     known = paints.known
@@ -275,6 +276,7 @@ def build(message, new, paints):
     if any(mesh["asset"] not in entries for mesh in wanted.values()):
         raise NeedsBuild("The meshes of the change could not be read, so it shows after the next build and sync.")
     try:
+        link_bundle.keep_loaded()
         result = link_bundle.run_plugin(file, [entries[mesh["asset"]]["id"] for mesh in wanted.values()], False)
     except Exception as error:
         raise NeedsBuild("The Plynth Link plugin failed: %s" % error)
@@ -379,9 +381,6 @@ def finish(path, asset, mesh, entry, known, paints):
     if not link_bundle.set_materials(asset, changed_slots):
         for index, material in changed_slots:
             asset.set_material(index, material)
-    enabled = mesh_settings.nanite_enabled(old)
-    if enabled is not None and mesh_settings.nanite_enabled(asset) != enabled:
-        mesh_settings.set_nanite(asset, enabled)
     flag = ue.try_get(ue.try_get(old, "body_setup"), "collision_trace_flag")
     setup = ue.try_get(asset, "body_setup")
     if flag is not None and setup is not None and ue.try_get(setup, "collision_trace_flag") != flag:

@@ -31,6 +31,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Plynth Link")
 	static void SetNextMaterials(const TArray<FString>& MeshPaths, const TArray<FString>& Slots, const TArray<UMaterialInterface*>& Materials);
 
+	// Says whether the next RunBundle leaves its meshes loaded and unsaved, for a live change that shows them at once.
+	UFUNCTION(BlueprintCallable, Category = "Plynth Link")
+	static void SetKeepLoaded(bool bKeep);
+
 	// Makes room for work that needs about EstimateBytes: when the editor's available memory minus the estimate would
 	// fall under the free floor (6 GB), it finishes every pending compile, collects garbage and looks again. Returns
 	// false when the work still would not fit, so the caller stops with a plain message instead of starting it.
@@ -62,6 +66,27 @@ public:
 	// memory with old copies. Letting it go prepares the Blueprint once when bChanged says that parts came or went.
 	UFUNCTION(BlueprintCallable, Category = "Plynth Link")
 	static void HoldBlueprint(UBlueprint* Blueprint, bool bHold, bool bChanged);
+
+	// Brings parts of the placed copies of a Blueprint in line with the Blueprint's own, by name, without compiling it: a new
+	// part is made, one that is gone is taken out and any other is drawn again. Compiling makes the whole building again,
+	// which takes seconds for a tower. Returns false when a part could not be placed, for the caller to compile.
+	UFUNCTION(BlueprintCallable, Category = "Plynth Link")
+	static bool UpdatePlacedParts(UBlueprint* Blueprint, const TArray<FString>& Names);
+
+	// Finds the parts that take their values from a Blueprint's own parts: those of its placed copies and of Blueprints made
+	// from it. Names and Followers go together one to one, by the name of the Blueprint's part.
+	UFUNCTION(BlueprintCallable, Category = "Plynth Link")
+	static void FindFollowers(UBlueprint* Blueprint, TArray<FString>& Names, TArray<UActorComponent*>& Followers);
+
+	// Hides from Unreal that a part is the pattern of others, or shows it again. A value written to a pattern makes Unreal look
+	// through every loaded part for the ones that follow it, which for a tower takes minutes in all. Returns true when the part
+	// was one; only then is it to be shown again.
+	UFUNCTION(BlueprintCallable, Category = "Plynth Link")
+	static bool HidePattern(UObject* Part, bool bHide);
+
+	// True when a Blueprint has changes that were not compiled yet.
+	UFUNCTION(BlueprintCallable, Category = "Plynth Link")
+	static bool NeedsCompile(UBlueprint* Blueprint);
 
 	// The materials under a content folder that Unreal cannot compile, which it shows as a grey checkerboard, one line each:
 	// the asset's name, a tab and the first error. Only materials in memory are looked at, and shaders still being worked on

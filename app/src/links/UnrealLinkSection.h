@@ -112,6 +112,7 @@ signals:
 
 private:
     void sendLive();
+    void warmLive();
     void liveDone(const plynth::LiveReport& report);
     void rebuild();
     void clear();
@@ -156,6 +157,7 @@ private:
     QTimer* liveTimer_ = nullptr;
     std::jthread liveWorker_;
     bool liveRunning_ = false;
+    bool liveWarm_ = false; // the last send is to be read ahead of the first edit
     bool livePending_ = false;
     LinkRunner* runner_ = nullptr;
     LinkContextSource context_;

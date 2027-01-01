@@ -11,7 +11,7 @@ import fake_unreal  # noqa: E402
 
 fake_unreal.install()
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "engines", "unreal"))
-from plynth_unreal import components, link_bundle, live, live_meshes, live_paint, mesh_settings, openings_near, ue  # noqa: E402
+from plynth_unreal import components, link_bundle, live, live_meshes, live_paint, openings_near, ue  # noqa: E402
 from plynth_unreal import user_slots  # noqa: E402
 from test_live import at  # noqa: E402
 from test_live_paint import CONTENT, WALLS, Material, message, paint, sent_base  # noqa: E402
@@ -240,7 +240,6 @@ class BuildTest(unittest.TestCase):
                     mock.patch.object(ue, "set_tag", lambda asset, tag, value: asset.tags.update({tag: value})), \
                     mock.patch.object(live_paint, "context_of", lambda known, base: None), \
                     mock.patch.object(user_slots, "is_user_material", lambda ctx, material: material is mine), \
-                    mock.patch.object(mesh_settings, "nanite_enabled", lambda mesh: True), \
                     mock.patch.object(link_bundle, "plugin_ready", lambda: True), \
                     mock.patch.object(link_bundle, "set_materials", lambda mesh, changed: False), \
                     mock.patch.object(link_bundle, "run_plugin", run_plugin):

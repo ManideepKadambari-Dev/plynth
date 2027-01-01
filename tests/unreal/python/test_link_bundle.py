@@ -425,5 +425,25 @@ class LinkBundleTests(unittest.TestCase):
             library_meshes.take_built(self.ctx, items)
 
 
+class PlacedParts(unittest.TestCase):
+    # The parts that follow come by lower case name. An older plugin cannot tell, so the caller does it the slow way.
+    def test_followers(self):
+        library = mock.Mock(spec=["find_followers", "hide_pattern", "update_placed_parts", "needs_compile"])
+        library.find_followers.return_value = (["Wall", "Door", "Wall"], ["a", "b", "c"])
+        library.update_placed_parts.return_value = True
+        library.needs_compile.return_value = True
+        with mock.patch.object(link_bundle, "plugin_library", lambda: library):
+            self.assertEqual({"wall": ["a", "c"], "door": ["b"]}, link_bundle.followers("bp"))
+            self.assertTrue(link_bundle.update_placed("bp", {"Wall", "Door"}))
+            library.update_placed_parts.assert_called_once_with("bp", ["Door", "Wall"])
+            self.assertTrue(link_bundle.needs_compile("bp"))
+        for old in (None, mock.Mock(spec=["run_bundle"])):
+            with mock.patch.object(link_bundle, "plugin_library", lambda: old):
+                self.assertIsNone(link_bundle.followers("bp"))
+                self.assertFalse(link_bundle.update_placed("bp", {"Wall"}))
+                self.assertFalse(link_bundle.needs_compile("bp"))
+                link_bundle.keep_loaded()
+
+
 if __name__ == "__main__":
     unittest.main()

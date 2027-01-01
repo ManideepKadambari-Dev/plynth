@@ -156,7 +156,8 @@ UnrealLinkSection::~UnrealLinkSection() = default;
 // Takes the project and the window state, reads the link's options and last report, and redraws.
 void UnrealLinkSection::setState(const UnrealSectionState& state)
 {
-    if (state.projectFolder != state_.projectFolder) {
+    const bool opened = state.projectFolder != state_.projectFolder;
+    if (opened) {
         error_.clear();
         syncLine_.clear();
         chosenId_.clear();
@@ -166,6 +167,8 @@ void UnrealLinkSection::setState(const UnrealSectionState& state)
     readOptions();
     readReport();
     rebuild();
+    if (opened)
+        warmLive();
 }
 
 // Greys the switches and buttons, or lets them follow the state again.
@@ -1320,8 +1323,8 @@ void UnrealLinkSection::updateEnabled()
         liveBox_->setToolTip(!blocked.isEmpty()
                                  ? blocked
                                  : tr("On: furniture and lights you move, turn or remove in Plynth, and copies of furniture "
-                                      "already sent, show in Unreal at once, without a build. So does a wall, floor or "
-                                      "ceiling painted with a material sent before. Other changes need a build. "
+                                      "already sent, show in Unreal at once, without a build. So do walls, windows, doors "
+                                      "and paint with a material sent before. Other changes need a build. "
                                       "Off: nothing changes in Unreal while you edit"));
     }
     const bool canSend = usable && !running && !state_.running && state_.notice.isEmpty() && chosenEditor().has_value() &&
@@ -1673,6 +1676,7 @@ void UnrealLinkSection::sent(const plynth::EngineLinkReport& report)
     endProgress();
     if (livePending_)
         liveTimer_->start();
+    warmLive();
     const int cleanStage = std::exchange(cleanStage_, 0);
     if (reportWritten(report)) {
         fresh_ = report;
@@ -1760,23 +1764,36 @@ void UnrealLinkSection::planChanged()
         liveTimer_->start();
 }
 
+// Gets ready for the first edit after a project opens or a send ends, so it shows as soon as the ones after it.
+void UnrealLinkSection::warmLive()
+{
+    if (!options_.liveSync || !options_.target || state_.projectFolder.empty())
+        return;
+    liveWarm_ = true;
+    if (!liveRunning_ && !runner_->running() && !liveTimer_->isActive())
+        liveTimer_->start();
+}
+
 // Hands the plan as it is now to the linked editor on a thread of its own. Without Live sync nothing is sent.
 void UnrealLinkSection::sendLive()
 {
-    if (!livePending_ || liveRunning_ || runner_->running() || !context_)
+    if ((!livePending_ && !liveWarm_) || liveRunning_ || runner_->running() || !context_)
         return;
-    livePending_ = false;
+    const bool edited = std::exchange(livePending_, false);
+    const bool warm = std::exchange(liveWarm_, false);
     LinkContext context = context_();
     if (context.projectFolder.empty())
         return;
     liveRunning_ = true;
-    liveWorker_ = std::jthread([this, context = std::move(context)](std::stop_token stop) {
+    liveWorker_ = std::jthread([this, edited, warm, context = std::move(context)](std::stop_token stop) {
         plynth::LiveReport report;
         report.skipped = true;
         const plynth::ExportOptionsRead read = plynth::readExportOptions(context.projectFolder);
         if (read.status.ok()) {
             const plynth::EngineLinkOptions options = plynth::engineLinkOptions(read.options, plynth::kUnrealLinkId);
-            if (options.liveSync && options.target)
+            if (warm && options.liveSync && options.target && context.library)
+                plynth::warmLiveLink(context.projectFolder, plynth::kUnrealLinkId, context.project, *context.library);
+            if (edited && options.liveSync && options.target)
                 report = plynth::runLiveLink(context.projectFolder, plynth::kUnrealLinkId, context.project, stop, context.library);
         }
         QMetaObject::invokeMethod(this, [this, report]() { liveDone(report); }, Qt::QueuedConnection);
@@ -1816,6 +1833,7 @@ void UnrealLinkSection::synced(const std::vector<plynth::EngineLinkReport>& repo
     endProgress();
     if (livePending_)
         liveTimer_->start();
+    warmLive();
     for (const plynth::EngineLinkReport& report : reports) {
         if (report.link != kLinkId)
             continue;

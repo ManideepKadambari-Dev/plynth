@@ -136,6 +136,44 @@ def hold_blueprint(blueprint, hold, changed=False):
         library.hold_blueprint(blueprint, hold, changed)
 
 
+# Shows changed, new and removed parts in the placed buildings without compiling the Blueprint. Returns False when the
+# plugin is not there, too old or could not do it, for the caller to compile.
+def update_placed(blueprint, names):
+    library = plugin_library()
+    if library is None or not hasattr(library, "update_placed_parts"):
+        return False
+    return bool(library.update_placed_parts(blueprint, sorted(names)))
+
+
+# The parts that follow a Blueprint's own parts, by lower case name, or None when the plugin cannot tell.
+def followers(blueprint):
+    library = plugin_library()
+    if library is None or not hasattr(library, "find_followers") or not hasattr(library, "hide_pattern"):
+        return None
+    found = {}
+    for name, part in zip(*library.find_followers(blueprint)):
+        found.setdefault(str(name).lower(), []).append(part)
+    return found
+
+
+# Hides from Unreal that a part is the pattern of others, or shows it again. Returns True when it was one.
+def hide_pattern(part, hide):
+    return bool(plugin_library().hide_pattern(part, hide))
+
+
+# True when a live change left the Blueprint to be compiled by the next send.
+def needs_compile(blueprint):
+    library = plugin_library()
+    return library is not None and hasattr(library, "needs_compile") and bool(library.needs_compile(blueprint))
+
+
+# Has the next run of the plugin leave its meshes loaded and unsaved.
+def keep_loaded():
+    library = plugin_library()
+    if library is not None and hasattr(library, "set_keep_loaded"):
+        library.set_keep_loaded(True)
+
+
 # Returns True when a job mesh entry's file is the link bundle itself: a native export has no mesh files, and the
 # plugin builds every mesh of the entry from the bundle.
 def is_bundle_file(name):

@@ -20,6 +20,7 @@
 #include "plynth/core/native/NativeBuild.h"
 #include "plynth/core/native/NativeKit.h"
 
+#include <future>
 #include <map>
 #include <memory>
 #include <set>
@@ -139,22 +140,26 @@ WholeNames wholeNames(const Project& project, const std::optional<LibraryPaths>&
     WholeNames out;
     const Library library(paths);
     const Project resolved = resolveBuild(project, library.choices).project;
-    {
+    Project built = project;
+    built.plan = builtPlanOf(resolved.plan);
+    // The plans do not need each other, and for a tower each takes a second.
+    std::future<void> build = std::async(std::launch::async, [&] {
         const SlotNameScope note(&out.build);
         const FaceLineScope lines(&out.lines);
         slabFaceJoins(library.planOf(resolved));
-    }
-    Project built = project;
-    built.plan = builtPlanOf(resolved.plan);
-    {
+    });
+    std::future<void> kit = std::async(std::launch::async, [&] {
+        const Library own(paths);
         const SlotNameScope note(&out.kit);
         const KitPieceScope pieces(&out.pieces);
-        modularKit(built, kitBuildPlan(built, library.assetSource, library.materialSource), KitKinds{true, true});
-    }
+        modularKit(built, kitBuildPlan(built, own.assetSource, own.materialSource), KitKinds{true, true});
+    });
     {
         const SlotNameScope note(&out.parts);
         makeBuildPlan(built, BuildAssetSource{});
     }
+    build.get();
+    kit.get();
     return out;
 }
 
@@ -181,6 +186,20 @@ FloorsMade makeFloors(const FloorsRequest& request, std::stop_token stop)
     Project built = request.send.project;
     built.plan = builtPlanOf(resolved.project.plan);
     const fs::path file = request.work / pathFromUtf8(kBuildGlbFileName);
+
+    // The kit and the slots of the parts are planned beside the scene, which needs neither.
+    nativeexport::State state;
+    fillState(state, request, built);
+    BuildPlan slotPlan;
+    std::future<void> kit = std::async(std::launch::async, [&] {
+        const FaceLineScope sameLines(request.names->lines);
+        planKit(state, request, built);
+    });
+    std::future<void> slots = std::async(std::launch::async, [&] {
+        const FaceLineScope sameLines(request.names->lines);
+        const SlotNameScope names(request.names->parts);
+        slotPlan = makeBuildPlan(built, BuildAssetSource{});
+    });
     {
         BuildPlan plan;
         {
@@ -208,16 +227,10 @@ FloorsMade makeFloors(const FloorsRequest& request, std::stop_token stop)
     }
     if (stopped()) return out;
 
-    nativeexport::State state;
-    fillState(state, request, built);
-    planKit(state, request, built);
-    BuildPlan slotPlan;
-    {
-        const SlotNameScope names(request.names->parts);
-        slotPlan = makeBuildPlan(built, BuildAssetSource{});
-    }
-    state.builtPlan = &slotPlan;
     GlbRead read = readBack(file, request.work / "images", buildFolder(request.send.projectFolder) / pathFromUtf8(kExportWorkFolder));
+    kit.get();
+    slots.get();
+    state.builtPlan = &slotPlan;
     if (!read.status.ok()) {
         out.status = read.status;
         return out;

@@ -153,6 +153,8 @@ def run(ctx):
             plan = update(ctx, blueprint)
             if bp.changes_anything(plan):
                 unreal.BlueprintEditorLibrary.compile_blueprint(blueprint)
+        if link_bundle.needs_compile(blueprint):
+            unreal.BlueprintEditorLibrary.compile_blueprint(blueprint)
     if ue.get_tag(blueprint, TAG_PLAN) != fingerprint:
         ue.set_tag(blueprint, TAG_PLAN, fingerprint)
     live.remember(ctx, path, fingerprint)
@@ -227,6 +229,7 @@ def update(ctx, blueprint, planned=None, static=None):
     plan = bp.diff(components.notes(found), planned, ctx.groups)
     plan["root"] = moved
     if plan["change"]:
+        ue.log("%d components to add, %d to change, %d to remove" % (len(plan["add"]), len(plan["change"]), len(plan["remove"])))
         ue.log("components changed since the last send: %s" % ", ".join(
             "%s (%s)" % (item["name"], item["kind"]) for item in plan["change"][:12]))
     link_bundle.hold_blueprint(blueprint, True)
@@ -256,10 +259,13 @@ def write_parts(ctx, blueprint, actor_root, root, found, plan):
         link_bundle.hold_blueprint(blueprint, False, True)
         link_bundle.hold_blueprint(blueprint, True)
     kept = {}
-    placed = placed_parts(blueprint) if plan["change"] else {}
+    placed = link_bundle.followers(blueprint) if plan["change"] or plan["add"] else {}
+    hide = link_bundle.hide_pattern if placed is not None else None
+    if placed is None:
+        placed = placed_parts(blueprint) if plan["change"] else {}
     for item in plan["change"]:
         key = item["name"].lower()
-        with ue.changing_template(quiet=True, copies=placed.get(key, ())):
+        with ue.changing_template(quiet=True, copies=placed.get(key, ()), hide=hide):
             record[key], values = components.guarded_write(ctx, found_template(found, item["name"]), item, record.get(key))
         if values:
             kept[item["name"]] = values
@@ -269,7 +275,7 @@ def write_parts(ctx, blueprint, actor_root, root, found, plan):
         key = item["name"].lower()
         parent = actor_root if item["kind"] in ("switch", "openings", "near_lights") else root
         _, template = components.add(blueprint, parent, bp.class_key(item), item["name"])
-        with ue.changing_template(quiet=True):
+        with ue.changing_template(quiet=True, copies=(), hide=hide):
             if key in remade:
                 record[key], values = components.guarded_write(ctx, template, item, record.get(key), remade[key],
                                                                component_state.TRANSFORM)
@@ -294,19 +300,25 @@ def placed_parts(blueprint):
     return found
 
 
-# Carries out a live change that adds, removes or rewrites whole components, then compiles the Blueprint. A component
+# Carries out a live change that adds, removes or rewrites whole components, and shows it in the placed copies: meshes at
+# once, with the compile left to the next send or to Unreal when Play starts, and anything else by compiling. A component
 # keeps its materials or takes those of the change's paint (live_paint.Paints), so only parts already in the building can be
 # added. Returns the user's own values that stayed.
 def write_live(blueprint, actor_root, found, plan, static, paints=None):
     root, _ = components.root(blueprint, actor_root, found, static)
     ctx = LiveContext(found, plan, paints)
+    parts = plan["add"] + plan["change"]
+    names = set(item["name"] for item in parts) | set(plan["remove"])
+    simple = (all(item["kind"] in ("mesh", "instanced") for item in parts) and
+              all(isinstance(found[name][1], unreal.StaticMeshComponent) for name in plan["remove"]))
     link_bundle.hold_blueprint(blueprint, True)
     try:
         with ue.changing_template(quiet=True):
             kept = write_parts(ctx, blueprint, actor_root, root, found, plan)
     finally:
         link_bundle.hold_blueprint(blueprint, False, bool(plan["add"] or plan["remove"]))
-    unreal.BlueprintEditorLibrary.compile_blueprint(blueprint)
+    if not (simple and link_bundle.update_placed(blueprint, names)):
+        unreal.BlueprintEditorLibrary.compile_blueprint(blueprint)
     return kept
 
 

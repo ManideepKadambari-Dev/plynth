@@ -746,7 +746,7 @@ void FreeUnusedAssets(const TArray<UPackage*>& Packages)
 }
 
 void BuildLinkMeshes(const FLinkBundle& Bundle, const TSet<FString>& Wanted, TArray<FLinkMeshResult>& Results, FLinkSteps& Steps,
-					 TArray<FLinkBatch>& Batches, const FLinkSlotMaterials& Materials)
+					 TArray<FLinkBatch>& Batches, const FLinkSlotMaterials& Materials, bool bKeepLoaded)
 {
 	TArray<TUniquePtr<FPending>> Batch;
 	TArray<FString> BatchPackages;
@@ -775,6 +775,12 @@ void BuildLinkMeshes(const FLinkBundle& Bundle, const TSet<FString>& Wanted, TAr
 		const FPlatformMemoryStats After = FPlatformMemory::GetStats();
 		Done.Report.UsedAfter = After.UsedPhysical;
 		Done.Report.PeakBytes = After.PeakUsedPhysical;
+		RunningEstimate -= Done.Report.EstimateBytes;
+		if (bKeepLoaded)
+		{
+			Batches.Add(Done.Report);
+			return;
+		}
 		FLinkStepTimer Timer(Steps, TEXT("release_memory"));
 		TArray<UPackage*> Packages;
 		for (const FString& Name : Done.Packages)
@@ -789,7 +795,6 @@ void BuildLinkMeshes(const FLinkBundle& Bundle, const TSet<FString>& Wanted, TAr
 		Done.Report.bReleased = true;
 		Done.Report.Ms = static_cast<int32>((FPlatformTime::Seconds() - Done.Start) * 1000.0);
 		Batches.Add(Done.Report);
-		RunningEstimate -= Done.Report.EstimateBytes;
 	};
 
 	// Finishes everything that runs and collects garbage.
@@ -799,7 +804,10 @@ void BuildLinkMeshes(const FLinkBundle& Bundle, const TSet<FString>& Wanted, TAr
 		{
 			FinishOldest();
 		}
-		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+		if (!bKeepLoaded)
+		{
+			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+		}
 	};
 
 	// True when a build of this size fits beside the running ones: in the share of memory builds may take together, and

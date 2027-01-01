@@ -209,6 +209,10 @@ void livePaint(const LiveBase& base, const Project& project, LiveChange& change)
 void liveFloors(const LiveBase& base, const std::filesystem::path& projectFolder, std::string_view link, const Project& project,
                 const std::optional<LibraryPaths>& library, LiveChange& change, std::stop_token stop = {});
 
+// Works out ahead what the first changed wall, window or door after a send would wait for. Does nothing when it is there.
+void warmLiveFloors(const LiveBase& base, const std::filesystem::path& projectFolder, std::string_view link, const Project& project,
+                    const LibraryPaths& library);
+
 // The message an engine's script reads.
 std::string liveChangeJson(const LiveChange& change);
 
@@ -228,5 +232,9 @@ struct LiveReport {
 // a second, and a few seconds when walls, windows or doors changed. Without the library those wait for a build.
 LiveReport runLiveLink(const std::filesystem::path& projectFolder, std::string_view link, const Project& project,
                        std::stop_token stop = {}, const std::optional<LibraryPaths>& library = std::nullopt);
+
+// Gets ready for the first live change of a project that was sent, without telling the editor anything. Blocks for a second or
+// two, so the app calls it on a thread of its own. Does nothing without a full send or when it was done before.
+void warmLiveLink(const std::filesystem::path& projectFolder, std::string_view link, const Project& project, const LibraryPaths& library);
 
 }
