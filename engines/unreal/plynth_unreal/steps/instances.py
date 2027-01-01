@@ -21,7 +21,6 @@ def run(ctx):
     shape_wear = bool((ctx.job.get("looks") or {}).get("shape_wear"))
     parent = ctx.parents["master"]
     mode = ue.get_tag(parent, TAG_SHADING_MODE)
-    ctx.not_exact = {}
     for entry in ctx.doc["materials"]:
         wanted = instance_plan.plan(entry, ctx.texture_assets, weathering, shape_wear)
         accent_glow.apply(ctx, entry, wanted)

@@ -26,13 +26,23 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Plynth Link")
 	static bool RunBundle(const FString& BundlePath, const TArray<FString>& MeshIds, bool bTextures, FString& ResultPath);
 
+	// Says which material the slots of meshes show that the next RunBundle makes, so each mesh is built and saved once with
+	// its materials. MeshPaths, Slots and Materials go together one to one. A slot that already shows a material keeps it.
+	UFUNCTION(BlueprintCallable, Category = "Plynth Link")
+	static void SetNextMaterials(const TArray<FString>& MeshPaths, const TArray<FString>& Slots, const TArray<UMaterialInterface*>& Materials);
+
 	// Makes room for work that needs about EstimateBytes: when the editor's available memory minus the estimate would
 	// fall under the free floor (6 GB), it finishes every pending compile, collects garbage and looks again. Returns
 	// false when the work still would not fit, so the caller stops with a plain message instead of starting it.
 	UFUNCTION(BlueprintCallable, Category = "Plynth Link")
 	static bool WaitForMemory(int64 EstimateBytes);
 
-	// Ends a batch of texture imports: finishes the texture and mesh compiles, saves the packages, unloads them and
+	// Starts compressing the imported textures of a batch in the background, so that runs while the batch before is packed and
+	// saved. Returns false, starting nothing, when there is no room for it yet; FinishTextureBatch then does it.
+	UFUNCTION(BlueprintCallable, Category = "Plynth Link")
+	static bool BeginTextureBatch(const TArray<FString>& PackagePaths);
+
+	// Ends a batch of texture imports: finishes the compiles of its textures, saves the packages, unloads them and
 	// collects garbage, so the next batch starts from a small editor. Returns one line for the send's notes: the
 	// packages, the editor's used memory in megabytes before and after, its peak and the time in ms.
 	UFUNCTION(BlueprintCallable, Category = "Plynth Link")

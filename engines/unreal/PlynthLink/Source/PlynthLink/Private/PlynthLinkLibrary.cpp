@@ -30,6 +30,7 @@
 #include "LinkTextures.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 #include "Runtime/Launch/Resources/Version.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
@@ -108,6 +109,24 @@ namespace
 	}
 }
 
+// The textures compressed at the same time may take this much memory.
+constexpr int64 kCompressGroupBytes = 3ll * 1024 * 1024 * 1024;
+
+// The materials for the meshes of the next RunBundle. Only the editor's main thread touches it.
+static FLinkSlotMaterials NextMaterials;
+
+void UPlynthLinkLibrary::SetNextMaterials(const TArray<FString>& MeshPaths, const TArray<FString>& Slots, const TArray<UMaterialInterface*>& Materials)
+{
+	NextMaterials.Empty();
+	for (int32 Index = 0; Index < FMath::Min3(MeshPaths.Num(), Slots.Num(), Materials.Num()); ++Index)
+	{
+		if (Materials[Index])
+		{
+			NextMaterials.FindOrAdd(MeshPaths[Index]).Add(FName(*Slots[Index]), TStrongObjectPtr<UMaterialInterface>(Materials[Index]));
+		}
+	}
+}
+
 int32 UPlynthLinkLibrary::GetProtocolVersion()
 {
 	return 1;
@@ -122,6 +141,10 @@ bool UPlynthLinkLibrary::RunBundle(const FString& BundlePath, const TArray<FStri
 	FLinkBundle Bundle;
 	FString Error;
 	bool bOk = true;
+	ON_SCOPE_EXIT
+	{
+		NextMaterials.Empty();
+	};
 	{
 		FLinkStepTimer Timer(Steps, TEXT("read_bundle"));
 		bOk = ReadLinkBundle(BundlePath, Bundle, Error);
@@ -132,7 +155,7 @@ bool UPlynthLinkLibrary::RunBundle(const FString& BundlePath, const TArray<FStri
 	}
 	else
 	{
-		BuildLinkMeshes(Bundle, TSet<FString>(MeshIds), Meshes, Steps, Batches);
+		BuildLinkMeshes(Bundle, TSet<FString>(MeshIds), Meshes, Steps, Batches, NextMaterials);
 		for (const FLinkMeshResult& Mesh : Meshes)
 		{
 			bOk &= Mesh.State != TEXT("failed");
@@ -358,11 +381,40 @@ FString UPlynthLinkLibrary::ReleaseMemory(const FString& ContentFolder)
 		Loaded, Left, Before / (1024 * 1024), FPlatformMemory::GetStats().UsedPhysical / (1024 * 1024));
 }
 
+// The memory compressing a texture takes: about 12 bytes for each pixel.
+static int64 CompressBytes(const UTexture* Texture)
+{
+	return static_cast<int64>(Texture->Source.GetSizeX()) * Texture->Source.GetSizeY() * 12;
+}
+
+bool UPlynthLinkLibrary::BeginTextureBatch(const TArray<FString>& PackagePaths)
+{
+	TArray<UTexture*> Textures;
+	int64 Bytes = 0;
+	for (const FString& Path : PackagePaths)
+	{
+		UPackage* Package = FindPackage(nullptr, *Path);
+		if (UTexture* Texture = Package ? Cast<UTexture>(Package->FindAssetInPackage()) : nullptr)
+		{
+			Textures.Add(Texture);
+			Bytes += CompressBytes(Texture);
+		}
+	}
+	if (Bytes > kCompressGroupBytes || FPlatformMemory::GetStats().AvailablePhysical < kLinkFreeFloorBytes + static_cast<uint64>(Bytes))
+	{
+		return false;
+	}
+	for (UTexture* Texture : Textures)
+	{
+		Texture->BeginCachePlatformData();
+	}
+	return true;
+}
+
 FString UPlynthLinkLibrary::FinishTextureBatch(const TArray<FString>& PackagePaths)
 {
 	const double Start = FPlatformTime::Seconds();
 	const uint64 Before = FPlatformMemory::GetStats().UsedPhysical;
-	FinishCompiles();
 	TArray<UPackage*> Packages;
 	for (const FString& Path : PackagePaths)
 	{
@@ -388,9 +440,8 @@ FString UPlynthLinkLibrary::FinishTextureBatch(const TArray<FString>& PackagePat
 	// Left for later, the first material to load them starts every compile at once and the editor runs out of memory.
 	int32 Compiled = 0;
 	{
-		// The compressors run side by side on every core: a group of textures is started together and then waited for. A
-		// group's estimated memory (width x height x 12 bytes each) is held to a share of what is free above the floor.
-		constexpr int64 kGroupBytes = 3ll * 1024 * 1024 * 1024;
+		// The compressors run side by side on every core: a group of textures is started together and then waited for. One
+		// that BeginTextureBatch started goes on from there.
 		TArray<UTexture*> Group;
 		int64 GroupBytes = 0;
 		const auto Run = [&]()
@@ -425,8 +476,8 @@ FString UPlynthLinkLibrary::FinishTextureBatch(const TArray<FString>& PackagePat
 			{
 				continue;
 			}
-			const int64 Estimate = static_cast<int64>(Texture->Source.GetSizeX()) * Texture->Source.GetSizeY() * 12;
-			if (!Group.IsEmpty() && GroupBytes + Estimate > kGroupBytes)
+			const int64 Estimate = CompressBytes(Texture);
+			if (!Group.IsEmpty() && GroupBytes + Estimate > kCompressGroupBytes)
 			{
 				Run();
 			}

@@ -2,6 +2,7 @@ import json
 import os
 import sys
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -402,6 +403,18 @@ class LinkBundleTests(unittest.TestCase):
         # The path the plugin built is the one the Blueprint's component uses.
         self.assertEqual(library_meshes.asset_folder(self.ctx, items[0]) + "/" + rug,
                          link_bundle.library_path(self.ctx, entries[0]))
+
+    # The plugin is told the material of every slot of the library meshes it is about to make, and of no others.
+    def test_new_library_meshes_get_their_materials_with_the_build(self):
+        told = []
+        rug = mesh_entry("library:rug", "SM_rug", folder="Assets/Rug", library={"asset": "rug", "variant": "", "key": "c" * 16})
+        rug["slots"] = ["Wool.001", "Unknown"]
+        self.ctx.library_made = {("rug", ""): ({"wool": "MI_wool"}, {"wool_001": "wool"}, {})}
+        plugin = mock.Mock(set_next_materials=lambda *found: told.append(found))
+        with mock.patch.object(link_bundle, "plugin_library", lambda: plugin):
+            link_bundle.expect_materials(self.ctx, [({"id": "rug", "variant": ""}, rug, "/Game/Rug/SM_rug"),
+                                                    ({"id": "lamp", "variant": ""}, rug, "/Game/Lamp/SM_lamp")])
+        self.assertEqual(told[0], (["/Game/Rug/SM_rug"], ["Wool.001"], ["MI_wool"]))
 
     def test_a_library_mesh_the_plugin_did_not_build_stops_the_send(self):
         self.write(bundle([mesh_entry("m1", "SM_House")]))

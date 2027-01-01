@@ -20,8 +20,8 @@ LIBRARY_MASTER = "master"
 
 # Makes the project's one master material and its default textures in Library/Master, and the night collection it
 # reads, when they are missing or out of date. The master is shared by every building, so it is not tagged as one
-# building's and cleanup never sees it.
-@step("master", 60, "material_failed", applies=lambda ctx: ctx.pack)
+# building's and cleanup never sees it. Runs before the library meshes, whose materials need it.
+@step("master", 51, "material_failed", applies=lambda ctx: ctx.pack)
 def run(ctx):
     ue.make_folder(ctx.master_folder)
     defaults = default_textures(ctx)

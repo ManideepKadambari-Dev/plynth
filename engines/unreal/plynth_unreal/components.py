@@ -645,3 +645,10 @@ def write_spline(template, values):
     space = ue.enum_value("SplineCoordinateSpace", "LOCAL")
     template.set_spline_points(points, space, True)
     template.set_closed_loop(bool(values.get("closed", True)), True)
+
+
+# Returns the parts of every placed copy of a Blueprint in the open level, each copy as name to component.
+def placed(blueprint):
+    actor_class = unreal.EditorAssetLibrary.load_blueprint_class(blueprint)
+    return [dict((part.get_name(), part) for part in actor.get_components_by_class(unreal.SceneComponent))
+            for actor in ue.actors().get_all_level_actors() if actor.get_class() == actor_class]

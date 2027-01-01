@@ -52,27 +52,44 @@ def finish(ctx, plan):
     wanted = [entry for entry in plan if entry["import"]]
     plugin = link_bundle.plugin_library()
     batches = split_batches(wanted)
+    begin = getattr(plugin, "begin_texture_batch", None) if plugin is not None else None
+    before = None
     for number, batch in enumerate(batches, start=1):
-        if plugin is not None and not plugin.wait_for_memory(sum(entry["bytes"] for entry in batch)):
-            raise LinkError("material_failed", "Not enough free memory to import %d textures (about %d MB). Close other "
-                            "programs and send again; textures already imported are kept." %
-                            (len(batch), sum(entry["bytes"] for entry in batch) // (1024 * 1024)))
-        textures = bring_in_batch(ctx, plugin, batch)
+        need = sum(entry["bytes"] for entry in batch)
+        if plugin is not None and not plugin.wait_for_memory(need):
+            if before is not None:
+                before = finish_batch(ctx, plugin, number - 1, len(batches), before)
+            if not plugin.wait_for_memory(need):
+                raise LinkError("material_failed", "Not enough free memory to import %d textures (about %d MB). Close other "
+                                "programs and send again; textures already imported are kept." %
+                                (len(batch), need // (1024 * 1024)))
+        bring_in_batch(ctx, plugin, batch)
         read_ahead(plugin, batches[number:number + BATCHES_AHEAD])
-        book = facts.book()
         for entry in batch:
-            book.change(entry["path"])
-        held = book.before_save([entry["path"] for entry in batch]) if plugin is not None else {}
-        # Python must let go of the textures first, or the engine cannot unload them and their source data stays.
-        textures = asset = None
-        gc.collect()
-        if plugin is not None:
-            summary = plugin.finish_texture_batch([entry["path"] for entry in batch])
-            book.saved(held)
-            ctx.result.note("Library texture batch %d: %s" % (number, summary))
-            ue.log("library texture batch %d of %d: %s" % (number, len(batches), summary))
+            facts.book().change(entry["path"])
+        # This batch is compressed in the background while the one before is packed and saved on the main thread.
+        if begin is not None:
+            begin([entry["path"] for entry in batch])
+        if before is not None:
+            finish_batch(ctx, plugin, number - 1, len(batches), before)
+        before = batch
+    if before is not None:
+        finish_batch(ctx, plugin, len(batches), len(batches), before)
     for entry in plan:
         ctx.result.asset(entry["path"], entry["kind"], entry["action"])
+
+
+# Has the plugin compile, save and unload one imported batch. Returns None.
+def finish_batch(ctx, plugin, number, total, batch):
+    book = facts.book()
+    held = book.before_save([entry["path"] for entry in batch]) if plugin is not None else {}
+    # Python must let go of the textures first, or the engine cannot unload them and their source data stays.
+    gc.collect()
+    if plugin is not None:
+        summary = plugin.finish_texture_batch([entry["path"] for entry in batch])
+        book.saved(held)
+        ctx.result.note("Library texture batch %d: %s" % (number, summary))
+        ue.log("library texture batch %d of %d: %s" % (number, total, summary))
 
 
 # Has the plugin decode the next batches while this one is compiled and saved. Stops at the first that has no room yet.

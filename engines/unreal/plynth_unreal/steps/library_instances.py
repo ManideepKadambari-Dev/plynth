@@ -9,14 +9,11 @@ from .library_meshes import asset_folder, freed_at_times, keep_or_change
 
 
 # Makes the material instances of each library asset, MI_<key>, in the asset's own folder, with the master as parent
-# and the textures of Library/Textures, then puts them on the slots of the library meshes together with the Nanite
-# setting library_meshes noted, so a mesh is built again only when that setting
-# changed. Meshes are saved and freed a few at a time. An instance the user changed is left as it is. Nothing
-# is deleted.
-@step("library_instances", 75, "material_failed",
+# and the textures of Library/Textures. Runs before library_meshes, so the plugin can build each new mesh with its
+# materials. An instance the user changed is left as it is. Nothing is deleted.
+@step("library_materials", 52, "material_failed",
       applies=lambda ctx: ctx.job["library"] is not None and ctx.pack and ctx.send_parts())
-def run(ctx):
-    started = time.monotonic()
+def make_materials(ctx):
     ctx.texture_cache = {}
     made = {}
     for entry in ctx.library_docs:
@@ -32,7 +29,20 @@ def run(ctx):
         entries = dict((material["key"], material) for material in entry["doc"]["materials"])
         made[(item["id"], item["variant"])] = (keys, slots, entries)
     ctx.texture_cache = None
-    instances_done = time.monotonic()
+    ctx.library_made = made
+    ue.log("instance times: %s" % ", ".join("%s %.1f s" % (k, v) for k, v in instances.TIMES.items()))
+
+
+# Puts the material instances on the slots of the library meshes together with the Nanite setting library_meshes noted,
+# so a mesh is built again only when that setting changed. A mesh the plugin just built has both already. Meshes are saved
+# and freed a few at a time.
+@step("library_instances", 75, "material_failed",
+      applies=lambda ctx: ctx.job["library"] is not None and ctx.pack and ctx.send_parts())
+def run(ctx):
+    started = time.monotonic()
+    if getattr(ctx, "library_made", None) is None:
+        make_materials(ctx)
+    made = ctx.library_made
     waiting = getattr(ctx, "library_nanite", {})
     ctx.library_slot_plans = {}
     done = []
@@ -47,9 +57,8 @@ def run(ctx):
         mesh = None
         done = freed_at_times(done, path)
     link_bundle.save_and_free(done)
-    ue.log("instance times: %s" % ", ".join("%s %.1f s" % (k, v) for k, v in instances.TIMES.items()))
-    ue.log("library instances: %.1f s making the material instances, %.1f s putting them on %d meshes" % (
-        instances_done - started, time.monotonic() - instances_done, len(ctx.library_meshes)))
+    ue.log("library instances: %.1f s checking or setting the slots of %d meshes" % (
+        time.monotonic() - started, len(ctx.library_meshes)))
 
 
 # True when what is known of a library mesh says every slot shows what it should and Nanite is as noted, so it need not be

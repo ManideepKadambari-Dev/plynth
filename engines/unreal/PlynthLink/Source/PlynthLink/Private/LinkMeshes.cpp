@@ -2,6 +2,7 @@
 
 #include "Async/Async.h"
 #include "Async/ParallelFor.h"
+#include "AssetCompilingManager.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/StaticMesh.h"
 #include "FileHelpers.h"
@@ -375,7 +376,8 @@ namespace
 		return Resolution;
 	}
 
-	void SetMeshSettings(UStaticMesh* Mesh, const FLinkBundle& Bundle, const FLinkMesh& Source, int32 Levels, bool bHasUv1, bool bHasTangents, bool bBigUv)
+	void SetMeshSettings(UStaticMesh* Mesh, const FLinkBundle& Bundle, const FLinkMesh& Source, int32 Levels, bool bHasUv1, bool bHasTangents, bool bBigUv,
+		const TMap<FName, TStrongObjectPtr<UMaterialInterface>>* Materials)
 	{
 		Mesh->SetNumSourceModels(Levels);
 		// A mesh with a third UV set carries the marks of its window panes in the second, not a lightmap.
@@ -440,6 +442,13 @@ namespace
 				if (Material.MaterialSlotName == FName(*Slot))
 				{
 					Kept = Material.MaterialInterface;
+				}
+			}
+			if (!Kept && Materials)
+			{
+				if (const TStrongObjectPtr<UMaterialInterface>* Found = Materials->Find(FName(*Slot)))
+				{
+					Kept = Found->Get();
 				}
 			}
 			Slots.Emplace(Kept, FName(*Slot), FName(*Slot));
@@ -534,15 +543,9 @@ namespace
 		Body->CreatePhysicsMeshes();
 	}
 
-	// Builds a batch with one build for each mesh, one after another or together through the async compiler.
-	void BuildBatch(const FLinkBundle& Bundle, TArray<TUniquePtr<FPending>>& Batch, TArray<FLinkMeshResult>& Results, FLinkSteps& Steps)
+	// Starts the builds of a batch, all together in the background, or one after another when the bundle asks for that.
+	void StartBatch(const FLinkBundle& Bundle, TArray<TUniquePtr<FPending>>& Batch, FLinkSteps& Steps)
 	{
-		if (Batch.IsEmpty())
-		{
-			return;
-		}
-		const bool bTogether = Bundle.Settings.bBuildInParallel && Batch.Num() > 1;
-		const double Start = FPlatformTime::Seconds();
 		TArray<UStaticMesh*> Meshes;
 		{
 			FLinkStepTimer Timer(Steps, TEXT("mesh_build"));
@@ -550,10 +553,10 @@ namespace
 			{
 				PresetSectionInfos(Pending->Mesh.Get(), Pending->Descriptions[0]);
 			}
-			if (bTogether)
+			if (Bundle.Settings.bBuildInParallel)
 			{
 				UStaticMesh::FCommitMeshDescriptionParams Commit;
-				Commit.bMarkPackageDirty = true;
+				Commit.bMarkPackageDirty = false;
 				Commit.bUseHashAsGuid = true;
 				for (TUniquePtr<FPending>& Pending : Batch)
 				{
@@ -561,18 +564,25 @@ namespace
 					for (int32 Level = 0; Level < Pending->Descriptions.Num(); ++Level)
 					{
 						Mesh->CreateMeshDescription(Level, MoveTemp(Pending->Descriptions[Level]));
-						Mesh->CommitMeshDescription(Level, Commit);
 					}
 					Meshes.Add(Mesh);
+				}
+				// Committing counts the corners of a mesh, which for heavy furniture is most of the work here. The engine allows it
+				// on any thread as long as each mesh stays on one.
+				ParallelFor(Meshes.Num(), [&](int32 Index)
+				{
+					for (int32 Level = 0; Level < Batch[Index]->Descriptions.Num(); ++Level)
+					{
+						Meshes[Index]->CommitMeshDescription(Level, Commit);
+					}
+				}, EParallelForFlags::Unbalanced);
+				for (UStaticMesh* Mesh : Meshes)
+				{
+					Mesh->MarkPackageDirty();
 				}
 				UStaticMesh::FBuildParameters Parameters;
 				Parameters.bInSilent = true;
 				UStaticMesh::BatchBuild(Meshes, Parameters);
-				FStaticMeshCompilingManager::Get().FinishCompilation(Meshes);
-				for (UStaticMesh* Mesh : Meshes)
-				{
-					SetSectionInfos(Mesh);
-				}
 			}
 			else
 			{
@@ -588,8 +598,27 @@ namespace
 						Descriptions.Add(&Description);
 					}
 					Pending->Mesh->BuildFromMeshDescriptions(Descriptions, Params);
-					Meshes.Add(Pending->Mesh.Get());
 				}
+			}
+		}
+	}
+
+	// Waits for the builds of a started batch, then gives each mesh its collision and tags and notes the result.
+	void FinishBatch(const FLinkBundle& Bundle, TArray<TUniquePtr<FPending>>& Batch, double Start, TArray<FLinkMeshResult>& Results, FLinkSteps& Steps)
+	{
+		const bool bTogether = Bundle.Settings.bBuildInParallel;
+		if (bTogether)
+		{
+			FLinkStepTimer Timer(Steps, TEXT("mesh_build"));
+			TArray<UStaticMesh*> Meshes;
+			for (const TUniquePtr<FPending>& Pending : Batch)
+			{
+				Meshes.Add(Pending->Mesh.Get());
+			}
+			FStaticMeshCompilingManager::Get().FinishCompilation(Meshes);
+			for (UStaticMesh* Mesh : Meshes)
+			{
+				SetSectionInfos(Mesh);
 			}
 		}
 		const int32 TotalMs = static_cast<int32>((FPlatformTime::Seconds() - Start) * 1000.0);
@@ -669,8 +698,26 @@ void EndFramesNow()
 	}
 }
 
+void FinishMeshes(const TArray<UPackage*>& Packages)
+{
+	TArray<UObject*> Meshes;
+	for (UPackage* Package : Packages)
+	{
+		if (UStaticMesh* Mesh = Cast<UStaticMesh>(Package->FindAssetInPackage()))
+		{
+			Meshes.Add(Mesh);
+		}
+	}
+	// The distance field starts when a mesh is built, and the surface cards when its distance field is done.
+	for (int32 Round = 0; Round < 2 && !Meshes.IsEmpty(); ++Round)
+	{
+		FAssetCompilingManager::Get().FinishCompilationForObjects(Meshes);
+	}
+}
+
 void FreeUnusedAssets(const TArray<UPackage*>& Packages)
 {
+	FinishMeshes(Packages);
 	// A saved asset is kept alive by its standalone flag; without it, collecting garbage frees what nothing uses.
 	TArray<TWeakObjectPtr<UObject>> Assets;
 	for (UPackage* Package : Packages)
@@ -699,7 +746,7 @@ void FreeUnusedAssets(const TArray<UPackage*>& Packages)
 }
 
 void BuildLinkMeshes(const FLinkBundle& Bundle, const TSet<FString>& Wanted, TArray<FLinkMeshResult>& Results, FLinkSteps& Steps,
-					 TArray<FLinkBatch>& Batches)
+					 TArray<FLinkBatch>& Batches, const FLinkSlotMaterials& Materials)
 {
 	TArray<TUniquePtr<FPending>> Batch;
 	TArray<FString> BatchPackages;
@@ -707,59 +754,85 @@ void BuildLinkMeshes(const FLinkBundle& Bundle, const TSet<FString>& Wanted, TAr
 	int64 BatchTriangles = 0;
 	const uint64 Budget = static_cast<uint64>(FMath::Max<int64>(Bundle.Settings.BatchMegabytes, 256)) * 1024 * 1024;
 
-	// Finishes every pending compile, saves and unloads the packages built since the last release, and collects garbage.
-	TArray<FString> Unsaved;
-	const auto Release = [&]()
+	// The batches whose builds run in the background, oldest first. The next one starts while an older one is finished, saved
+	// and unloaded, so one slow mesh does not keep the other cores waiting.
+	struct FRunning
 	{
+		TArray<TUniquePtr<FPending>> Meshes;
+		TArray<FString> Packages;
+		FLinkBatch Report;
+		double Start = 0.0;
+	};
+	TArray<FRunning> Running;
+	uint64 RunningEstimate = 0;
+
+	// Finishes the oldest running batch, notes its memory, then saves and unloads it, so the editor stays small.
+	const auto FinishOldest = [&]()
+	{
+		FRunning Done = MoveTemp(Running[0]);
+		Running.RemoveAt(0);
+		FinishBatch(Bundle, Done.Meshes, Done.Start, Results, Steps);
+		const FPlatformMemoryStats After = FPlatformMemory::GetStats();
+		Done.Report.UsedAfter = After.UsedPhysical;
+		Done.Report.PeakBytes = After.PeakUsedPhysical;
 		FLinkStepTimer Timer(Steps, TEXT("release_memory"));
-		FStaticMeshCompilingManager::Get().FinishAllCompilation();
 		TArray<UPackage*> Packages;
-		for (const FString& Name : Unsaved)
+		for (const FString& Name : Done.Packages)
 		{
 			if (UPackage* Package = FindPackage(nullptr, *Name))
 			{
 				Packages.Add(Package);
 			}
 		}
-		if (!Packages.IsEmpty())
-		{
-			UEditorLoadingAndSavingUtils::SavePackages(Packages, true);
-			FreeUnusedAssets(Packages);
-		}
-		else
-		{
-			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
-		}
-		Unsaved.Reset();
+		UEditorLoadingAndSavingUtils::SavePackages(Packages, true);
+		FreeUnusedAssets(Packages);
+		Done.Report.bReleased = true;
+		Done.Report.Ms = static_cast<int32>((FPlatformTime::Seconds() - Done.Start) * 1000.0);
+		Batches.Add(Done.Report);
+		RunningEstimate -= Done.Report.EstimateBytes;
 	};
 
-	// Builds what is waiting, notes its memory, then saves and unloads it, so the editor stays as small as one batch.
+	// Finishes everything that runs and collects garbage.
+	const auto Release = [&]()
+	{
+		while (!Running.IsEmpty())
+		{
+			FinishOldest();
+		}
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+	};
+
+	// True when a build of this size fits beside the running ones: in the share of memory builds may take together, and
+	// above the free floor.
+	const auto Fits = [&](uint64 Estimate)
+	{
+		return RunningEstimate + Estimate <= Budget * kLinkBatchesTogether
+			&& FPlatformMemory::GetStats().AvailablePhysical >= kLinkFreeFloorBytes + RunningEstimate + Estimate;
+	};
+
+	// Starts what is waiting, after finishing older batches until it fits beside the rest.
 	const auto Flush = [&]()
 	{
 		if (Batch.IsEmpty())
 		{
 			return;
 		}
-		FLinkBatch Report;
-		Report.Meshes = Batch.Num();
-		Report.Triangles = BatchTriangles;
-		Report.EstimateBytes = BatchEstimate;
-		Report.UsedBefore = FPlatformMemory::GetStats().UsedPhysical;
-		const double Start = FPlatformTime::Seconds();
-		BuildBatch(Bundle, Batch, Results, Steps);
-		for (const FString& Name : BatchPackages)
+		while (!Running.IsEmpty() && !Fits(BatchEstimate))
 		{
-			Unsaved.Add(Name);
+			FinishOldest();
 		}
-		BatchPackages.Reset();
-		const FPlatformMemoryStats After = FPlatformMemory::GetStats();
-		Report.Ms = static_cast<int32>((FPlatformTime::Seconds() - Start) * 1000.0);
-		Report.UsedAfter = After.UsedPhysical;
-		Report.PeakBytes = After.PeakUsedPhysical;
-		Release();
-		Report.bReleased = true;
-		Batches.Add(Report);
+		FRunning& Next = Running.AddDefaulted_GetRef();
+		Next.Start = FPlatformTime::Seconds();
+		Next.Report.Meshes = Batch.Num();
+		Next.Report.Triangles = BatchTriangles;
+		Next.Report.EstimateBytes = BatchEstimate;
+		Next.Report.UsedBefore = FPlatformMemory::GetStats().UsedPhysical;
+		Next.Meshes = MoveTemp(Batch);
+		Next.Packages = MoveTemp(BatchPackages);
+		RunningEstimate += BatchEstimate;
+		StartBatch(Bundle, Next.Meshes, Steps);
 		Batch.Reset();
+		BatchPackages.Reset();
 		BatchEstimate = 0;
 		BatchTriangles = 0;
 	};
@@ -920,7 +993,8 @@ void BuildLinkMeshes(const FLinkBundle& Bundle, const TSet<FString>& Wanted, TAr
 				Read.Pending->bExisted = Item.Existing != nullptr;
 				UStaticMesh* Mesh = Item.Existing ? Item.Existing : NewObject<UStaticMesh>(Package, FName(*Source.Asset), RF_Public | RF_Standalone | RF_Transactional);
 				Read.Pending->Mesh = TStrongObjectPtr<UStaticMesh>(Mesh);
-				SetMeshSettings(Mesh, Bundle, Source, Read.Pending->Descriptions.Num(), Read.bHasUv1, Read.bHasTangents, Read.bBigUv);
+				SetMeshSettings(Mesh, Bundle, Source, Read.Pending->Descriptions.Num(), Read.bHasUv1, Read.bHasTangents, Read.bBigUv,
+					Materials.Find(Item.PackagePath));
 				if (Read.bHasUv1 && Bundle.Settings.bLightmapUvs && Mesh->GetLightMapCoordinateIndex() == 1)
 				{
 					Mesh->SetLightMapResolution(LightmapResolution(Read.Pending->Descriptions[0]));
@@ -939,8 +1013,5 @@ void BuildLinkMeshes(const FLinkBundle& Bundle, const TSet<FString>& Wanted, TAr
 		Next = End;
 	}
 	Flush();
-	if (!Unsaved.IsEmpty())
-	{
-		Release();
-	}
+	Release();
 }

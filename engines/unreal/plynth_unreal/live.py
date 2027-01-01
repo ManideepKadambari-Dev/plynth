@@ -470,9 +470,7 @@ def template_of(blueprint, name):
 
 # Returns the parts of every placed copy of the building in the open level, each copy as name to component.
 def placed(blueprint):
-    actor_class = unreal.EditorAssetLibrary.load_blueprint_class(blueprint)
-    return [dict((part.get_name(), part) for part in actor.get_components_by_class(unreal.SceneComponent))
-            for actor in ue.actors().get_all_level_actors() if actor.get_class() == actor_class]
+    return components.placed(blueprint)
 
 
 # Reads the message file, applies it and prints the answer as one line. Returns 0 when the change shows.

@@ -13,8 +13,9 @@ def asset_folder(ctx, item):
 # Takes the mesh of each library asset variant from the link bundle: the Plynth Link plugin builds them all in one call
 # (issue 175), over the same path when the content key changed, so every building that uses one shows the new one. A mesh
 # of an unchanged key is not built again. Nothing is deleted. With pack with materials on, the Nanite setting is only
-# noted here and goes in with the slots in library_instances, so the mesh is built once for both.
-@step("library_meshes", 52, "import_failed", applies=lambda ctx: ctx.job["library"] is not None and ctx.send_parts())
+# noted here and goes in with the slots in library_instances, so the mesh is built once for both. The plugin gives a new
+# mesh the materials library_materials made before it builds it, so most meshes are saved once.
+@step("library_meshes", 53, "import_failed", applies=lambda ctx: ctx.job["library"] is not None and ctx.send_parts())
 def run(ctx):
     ue.make_folder(ctx.library_assets_folder)
     ctx.library_nanite = {}
@@ -105,6 +106,8 @@ def take_built(ctx, items):
                 facts.book().change(path)
                 ue.set_tag(mesh, library_manifest.TAG_LIBRARY, tag)
             ctx.result.asset(path, ue.kind_of(mesh), "unchanged" if state == "cached" else "updated")
+            if mesh is not None:
+                facts.book().learn(path, mesh)
             mesh = None
             done = freed_at_times(done, path)
     link_bundle.save_and_free(done)

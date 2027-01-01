@@ -82,6 +82,26 @@ def set_materials(mesh, changed):
     return bool(library.set_mesh_materials(mesh, [index for index, _ in changed], [material for _, material in changed]))
 
 
+# Tells the plugin which materials the library meshes it is about to build show on their slots, so each is saved once.
+# meshes are their bundle entries with the library asset and the package path of each.
+def expect_materials(ctx, meshes):
+    library = plugin_library()
+    made = getattr(ctx, "library_made", None)
+    if not made or library is None or not hasattr(library, "set_next_materials"):
+        return
+    from .steps.library_instances import slot_key
+    paths, slots, materials = [], [], []
+    for item, mesh, path in meshes:
+        keys, wanted, _ = made.get((item["id"], item["variant"]), ({}, {}, {}))
+        for slot in mesh.get("slots") or []:
+            material = keys.get(wanted.get(slot_key(slot)))
+            if material is not None:
+                paths.append(path)
+                slots.append(slot)
+                materials.append(material)
+    library.set_next_materials(paths, slots, materials)
+
+
 # Frees the meshes, textures, Blueprints and material instances under a folder that nothing uses, and returns what the
 # plugin says about it, or an empty text without the plugin. Python lets go of what it still holds first.
 def release_memory(folder):
@@ -283,6 +303,8 @@ def prepare(ctx, names, items=()):
             if entry["id"] not in same:
                 user_slots.remember(ctx, ctx.mesh_path(entry["asset"]))
         if ids or with_textures:
+            expect_materials(ctx, [(item, mesh, library_path(ctx, mesh)) for item, _, mesh in library
+                                   if mesh["id"] not in same])
             result = run_part(path, bundle, ids, with_textures)
     except Exception as error:
         raise LinkError("import_failed", "The Plynth Link plugin failed: %s" % error)

@@ -256,9 +256,10 @@ def write_parts(ctx, blueprint, actor_root, root, found, plan):
         link_bundle.hold_blueprint(blueprint, False, True)
         link_bundle.hold_blueprint(blueprint, True)
     kept = {}
+    placed = placed_parts(blueprint) if plan["change"] else {}
     for item in plan["change"]:
         key = item["name"].lower()
-        with ue.changing_template(quiet=True):
+        with ue.changing_template(quiet=True, copies=placed.get(key, ())):
             record[key], values = components.guarded_write(ctx, found_template(found, item["name"]), item, record.get(key))
         if values:
             kept[item["name"]] = values
@@ -278,6 +279,19 @@ def write_parts(ctx, blueprint, actor_root, root, found, plan):
             kept[item["name"]] = values
     save_record(blueprint, record)
     return kept
+
+
+# Returns the parts of the buildings placed in the open level by lower case name, to change together with the Blueprint's
+# own parts. Without them a placed building only follows when it is made again.
+def placed_parts(blueprint):
+    found = {}
+    try:
+        for copy in components.placed(ue.package_path(blueprint.get_path_name())):
+            for name, part in copy.items():
+                found.setdefault(name.lower(), []).append(part)
+    except Exception as error:
+        ue.warn("could not read the placed copies of %s: %s" % (blueprint.get_name(), error))
+    return found
 
 
 # Carries out a live change that adds, removes or rewrites whole components, then compiles the Blueprint. A component

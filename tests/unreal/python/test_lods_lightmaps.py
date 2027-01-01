@@ -205,7 +205,7 @@ class LightmapOrderTests(unittest.TestCase):
         order = dict((entry.name, entry.order) for entry in STEPS.ordered())
         for name in ("meshes", "far_proxy", "kit", "openings", "library_meshes"):
             self.assertLess(order[name], order["lightmaps"], name)
-        self.assertLess(order["lightmaps"], order["master"])
+        self.assertLess(order["lightmaps"], order["instances"])
 
     # A send walks the building's meshes with their lightmap settings and the library meshes it uses for the distance
     # field alone, each once.

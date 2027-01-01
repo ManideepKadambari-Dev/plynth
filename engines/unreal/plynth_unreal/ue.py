@@ -217,7 +217,7 @@ def save_folder(path):
 
 
 # How try_set writes right now, see changing_template.
-_template_writes = {"skip_equal": False, "quiet": False}
+_template_writes = {"skip_equal": False, "quiet": False, "copies": ()}
 
 
 # Says whether a property already holds a value.
@@ -231,11 +231,15 @@ def holds(obj, name, value):
 # While this is open, try_set leaves values alone that are already there, and with quiet it does not tell the engine
 # about each one. The engine answers every value set on a part of a placed Blueprint by building the whole placed
 # building again, which took minutes and gigabytes for a few hundred lights. The Blueprint must be compiled afterwards.
+# copies are the same part in the placed buildings. A copy that still holds the old value gets the new one with a quiet
+# write, as the engine would do. Without that the compile takes the old value for a change the user made and keeps it.
 @contextlib.contextmanager
-def changing_template(quiet=False):
+def changing_template(quiet=False, copies=None):
     before = dict(_template_writes)
     _template_writes.update(skip_equal=True, quiet=before["quiet"] or
                             (quiet and hasattr(unreal, "PropertyAccessChangeNotifyMode")))
+    if copies is not None:
+        _template_writes["copies"] = copies
     try:
         yield
     finally:
@@ -251,17 +255,28 @@ def try_set(obj, name, value):
     try:
         if _template_writes["skip_equal"] and holds(obj, name, value):
             return True
-        call = getattr(obj, OWN_CALLS[name], None) if _template_writes["quiet"] and name in OWN_CALLS else None
-        if call is not None:
-            call(value)
-        elif _template_writes["quiet"]:
-            obj.set_editor_property(name, value, unreal.PropertyAccessChangeNotifyMode.NEVER)
-        else:
+        if not _template_writes["quiet"]:
             obj.set_editor_property(name, value)
+            return True
+        following = []
+        if _template_writes["copies"]:
+            old = obj.get_editor_property(name)
+            following = [copy for copy in _template_writes["copies"] if holds(copy, name, old)]
+        for part in [obj] + following:
+            set_quietly(part, name, value)
         return True
     except Exception as error:
         warn("could not set %s on %s: %s" % (name, type(obj).__name__, error))
         return False
+
+
+# Sets an editor property without telling the engine about it.
+def set_quietly(obj, name, value):
+    call = getattr(obj, OWN_CALLS[name], None) if name in OWN_CALLS else None
+    if call is not None:
+        call(value)
+    else:
+        obj.set_editor_property(name, value, unreal.PropertyAccessChangeNotifyMode.NEVER)
 
 
 # Like try_set, but leaves the property alone when it already holds the value. Each set makes the engine rebuild a

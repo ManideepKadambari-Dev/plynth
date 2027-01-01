@@ -65,12 +65,14 @@ class Context:
         self.texture_list = []     # the textures to import, from the materials file
         self.texture_assets = {}   # texture file in the materials file to its asset name
         self.library = None        # the library manifest, read when the job has a library
+        self.library_made = None  # the material instances, slots and materials of each library asset, by id and variant
         self.library_docs = []     # the library items with their materials file and texture assets
         self.library_meshes = {}   # (asset id, variant, mesh name) to the package path of its library mesh
         self.slot_keys = {}        # slot name, lower case, to the materials file key it shows
         self.remembered = []       # the user's own slot materials noted before a mesh is imported again
         self.force_meshes = set()  # mesh paths imported again whatever their fingerprint says
         self.probe = None          # what the headless swap probe did, or None
+        self.not_exact = {}        # what a material shows that the master cannot carry, by instance name
         self.edited = []           # package paths of material instances the user changed, left as they are
         self.instance_doc = None   # the placements file, read when the job lists instances
         self.instance_meshes = {}  # instance mesh name to its kind, from the placements file

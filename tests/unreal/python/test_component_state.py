@@ -207,6 +207,21 @@ class ChangingTemplateTests(unittest.TestCase):
                 ue.try_set(template, "static_mesh", "chair")
         self.assertEqual(calls, [4000.0, "chair"])
 
+    # A placed building shows the new value, except where the user set their own.
+    def test_placed_copies_follow_a_quiet_write(self):
+        class Part(Template):
+            def set_editor_property(self, name, value, notify=None):
+                self.props[name] = value
+
+        template, same, own = Part(static_mesh="wall"), Part(static_mesh="wall"), Part(static_mesh="mine")
+        with mock.patch.object(unreal, "PropertyAccessChangeNotifyMode", mock.Mock(NEVER="never"), create=True):
+            with ue.changing_template(quiet=True, copies=[same, own]):
+                with ue.changing_template(quiet=True):
+                    ue.try_set(template, "static_mesh", "wall with a window")
+            ue.try_set(template, "static_mesh", "later")
+        self.assertEqual([template.props["static_mesh"], same.props["static_mesh"], own.props["static_mesh"]],
+                         ["later", "wall with a window", "mine"])
+
 
 class EngineList:
     # A list as the engine gives it, which is no Python list.
