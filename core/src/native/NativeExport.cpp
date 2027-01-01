@@ -11,6 +11,7 @@
 #include "ReplacedFiles.h"
 #include "ReportFacts.h"
 #include "SurfaceNumbers.h"
+#include "steps/BuildingGlass.h"
 #include "steps/ExportState.h"
 
 #include "plynth/core/Build.h"
@@ -916,6 +917,9 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
                 return report;
             }
         }
+    }
+    if (link && request.settings.write && state.glassFrame) {
+        nativeglass::keepGlassFrame(state.work / "kept" / "glass_frame.bin", context.scene, *state.glassFrame);
     }
     progress(ExportStage::Finishing);
     const NativeScene& scene = context.scene;

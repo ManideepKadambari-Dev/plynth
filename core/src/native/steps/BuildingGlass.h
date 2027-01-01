@@ -1,11 +1,16 @@
 #pragma once
 
+#include "ExportState.h"
 #include "FarBake.h"
 
 #include "plynth/core/native/NativeOpenings.h"
 #include "plynth/core/native/NativeScene.h"
 
+#include <filesystem>
+#include <optional>
+#include <string>
 #include <string_view>
+#include <vector>
 
 namespace plynth::nativeglass {
 
@@ -25,7 +30,25 @@ inline constexpr std::string_view kStillWord = "_Still";
 // index of the room the window lights in U, 0 for none. The values are the ones the far version's glow picture holds, so a
 // window is lit or dark alike near and far.
 //
-// Gives what the openings file says of the leaves; its rooms are the order of the given table.
-NativeOpeningsGlass joinBuildingGlass(NativeScene& scene, const nativefar::RoomTable& rooms);
+// Gives what the openings file says of the leaves; its rooms are the order of the given table. whole is the frame of the
+// whole building when the scene holds only a part of it, and used gets the frame the marks follow.
+NativeOpeningsGlass joinBuildingGlass(NativeScene& scene, const nativefar::RoomTable& rooms,
+                                      const nativeexport::GlassFrame* whole = nullptr, nativeexport::GlassFrame* used = nullptr);
+
+// Keeps the frame of an export with the hashes of the glass meshes it belongs to, so a live change can mark new panes alike.
+void keepGlassFrame(const std::filesystem::path& file, const NativeScene& scene, const nativeexport::GlassFrame& frame);
+
+// The frame kept for a glass mesh, or nothing when it was kept for another one.
+std::optional<nativeexport::GlassFrame> keptGlassFrame(const std::filesystem::path& file, const std::string& meshHash);
+
+// The building's glass with a change put in.
+struct GlassSwap {
+    std::optional<NativeMesh> mesh; // the sent glass with the change in it, or nothing when it did not fit
+    bool changed = false;           // false when the glass stays as it was sent
+};
+
+// Puts the difference between the glass of two versions of a part of the building into the glass of the whole. Every pane
+// that goes must be in the sent mesh, corner for corner. A mesh of a null pointer has no panes.
+GlassSwap swapGlass(const NativeMesh& sent, const NativeMesh* before, const NativeMesh* after);
 
 }
