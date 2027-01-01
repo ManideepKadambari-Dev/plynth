@@ -6,7 +6,9 @@
 #include "Zones.h"
 
 #include "../ConvertSupport.h"
+#include "../NativeGeometry.h"
 
+#include "plynth/core/BuildJob.h"
 #include "plynth/core/ProjectFiles.h"
 #include "plynth/core/native/NativeBuild.h"
 #include "plynth/core/native/SceneMaterials.h"
@@ -39,6 +41,7 @@ constexpr double kUndersideHeight = 0.05;  // metres above the lowest point wher
 constexpr double kUndersideNormal = -0.9;
 constexpr double kBehind = 0.02;           // metres between a door or window and its back plane
 constexpr double kPastEdge = 0.1;          // metres a closed opening reaches past its leaves, over the gaps round and under them
+constexpr double kUnderFloor = 0.02;       // metres under a floor's surface where the ground or the slab is closed
 constexpr double kSameWay = 0.85;          // the cosine between normals that look the same way
 constexpr double kSmallPart = 0.25;        // a way with less than this share of the largest one's area gets no plane
 constexpr double kCellEdge = 0.004;        // the share of a picture left out at its edges, so no neighbour shows
@@ -679,6 +682,51 @@ bool meets(const Backing& plane, const Point& from, const Point& way)
     return u >= plane.left && u <= plane.right && v >= plane.bottom && v <= plane.top;
 }
 
+// Adds a flat polygon at a height to the faces that block the view.
+void closeFlat(std::vector<std::array<Float3, 3>>& out, const std::vector<Vec2>& ring, const std::vector<std::vector<Vec2>>& openings, double z)
+{
+    const std::vector<Vec2> outline = nativegeo::cleanRing(ring);
+    if (outline.size() < 3) return;
+    std::vector<std::vector<Vec2>> holes;
+    std::vector<Vec2> points = outline;
+    for (const std::vector<Vec2>& opening : openings) {
+        std::vector<Vec2> hole = nativegeo::cleanRing(opening);
+        if (hole.size() < 3) continue;
+        points.insert(points.end(), hole.begin(), hole.end());
+        holes.push_back(std::move(hole));
+    }
+    for (const std::array<int, 3>& t : nativegeo::triangulate(outline, holes)) {
+        std::array<Float3, 3> face;
+        for (std::size_t k = 0; k < 3; ++k) {
+            const Vec2 p = points[static_cast<std::size_t>(t[k])];
+            face[k] = Float3{static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(z)};
+        }
+        out.push_back(face);
+    }
+}
+
+// The floors and slabs of a plan as faces that block the view. The lowest floor has no slab under it, so there the rooms, the
+// doorways and the walls close the ground. Stair wells and other holes stay open, and every face lies inside the solid.
+std::vector<std::array<Float3, 3>> closedFloors(const BuildPlan& plan)
+{
+    std::vector<std::array<Float3, 3>> out;
+    for (const FloorBuild& floor : plan.floors) {
+        for (const WorldPolygon& polygon : floor.slab.polygons) {
+            closeFlat(out, polygon.outline, polygon.holes, (floor.slab.bottom + floor.slab.top) / 2.0);
+        }
+        for (const RoomBuild& room : floor.rooms) {
+            for (const WorldPolygon& polygon : room.polygons) closeFlat(out, polygon.outline, polygon.holes, room.floorZ - kUnderFloor);
+        }
+        for (const OpeningBuild& opening : floor.openings) closeFlat(out, opening.threshold, {}, floor.elevation + opening.sill - kUnderFloor);
+        for (const WallSolid& solid : floor.wallSolids) {
+            std::vector<std::vector<Vec2>> holes;
+            for (const WallRing& hole : solid.holes) holes.push_back(hole.points);
+            closeFlat(out, solid.outline.points, holes, floor.elevation + solid.bottom - kUnderFloor);
+        }
+    }
+    return out;
+}
+
 // Adds the back planes of the doors, windows and fixed glass, one mesh for each floor.
 long long addBackings(NativeScene& scene, const FacesByPart& openings, const FacesByPart& panes, bool link,
                       const std::optional<ExportInteriors>& rooms)
@@ -805,7 +853,7 @@ std::vector<Backing> backingsOf(const std::vector<OutsideFace>& faces)
     return out;
 }
 
-ShellMade keepShell(NativeScene& scene, bool link, const std::optional<ExportInteriors>& rooms)
+ShellMade keepShell(NativeScene& scene, bool link, const std::optional<ExportInteriors>& rooms, const BuildPlan* plan)
 {
     ShellMade made;
     const long long before = sceneTriangles(scene);
@@ -823,13 +871,15 @@ ShellMade keepShell(NativeScene& scene, bool link, const std::optional<ExportInt
         places.push_back({&scene.meshes[inst.mesh], inst.transform});
     }
     places.insert(places.end(), glass.parts.begin(), glass.parts.end());
+    std::vector<std::array<Float3, 3>> blocking = plan ? closedFloors(*plan) : std::vector<std::array<Float3, 3>>{};
+    blocking.insert(blocking.end(), glass.blocking.begin(), glass.blocking.end());
     const auto isOpening = [&](std::size_t i) { return scene.instances[i].kind == "door" || scene.instances[i].kind == "window"; };
     std::vector<Seen> seen(scene.instances.size());
     std::vector<Closure> closures;
     {
         // The doors and windows are looked at as they stand first. Then each that shows is closed over its whole opening, and
         // one seen only through the gaps of another goes. Its own closure never hides an opening.
-        const nativefar::OpenView view(places, glass.blocking, {});
+        const nativefar::OpenView view(places, blocking, {});
         tbb::parallel_for(std::size_t(0), scene.instances.size(), [&](std::size_t i) {
             const NativeInstance& inst = scene.instances[i];
             if (inst.mesh >= scene.meshes.size() || !isOpening(i) || inst.group == "far") return;
@@ -847,7 +897,6 @@ ShellMade keepShell(NativeScene& scene, bool link, const std::optional<ExportInt
         });
     }
     {
-        std::vector<std::array<Float3, 3>> blocking = glass.blocking;
         for (const Closure& closure : closures) {
             for (const std::array<Float3, 3>& triangle : trianglesOf(closure.plane)) blocking.push_back(triangle);
         }
@@ -959,7 +1008,7 @@ public:
     {
         nativeexport::State* state = nativeexport::g_state;
         if (!state || !state->shellOnly) return {};
-        const nativeshell::ShellMade made = nativeshell::keepShell(context.scene, state->link, state->interiors);
+        const nativeshell::ShellMade made = nativeshell::keepShell(context.scene, state->link, state->interiors, state->builtPlan);
         if (context.scene.instances.empty()) return fail(ErrorCode::InvalidValue, "The building has nothing that can be seen from outside.");
         ExportShellOnly shell;
         shell.backPlanes = made.backPlanes;

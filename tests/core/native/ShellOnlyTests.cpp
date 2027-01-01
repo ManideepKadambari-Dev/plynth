@@ -8,6 +8,7 @@
 #include "native/steps/Zones.h"
 
 #include <plynth/core/Build.h>
+#include <plynth/core/BuildJob.h>
 #include <plynth/core/Export.h>
 #include <plynth/core/Project.h>
 #include <plynth/core/ProjectFiles.h>
@@ -349,6 +350,62 @@ TEST_CASE("an inside door does not show through the gaps of an outside door", "[
         CHECK(made.backPlanes == 1);
         CHECK(named(scene, "Sample_f1_Window_Backs") != nullptr);
     }
+}
+
+TEST_CASE("nothing inside shows through the floor of a doorway", "[core][native][shellonly]") {
+    BuildPlan plan;
+    FloorBuild floor;
+    floor.id = "f1";
+    for (const double x : {0.0, 2.1}) {
+        RoomBuild room;
+        room.id = x == 0.0 ? "r1" : "r2";
+        room.polygons = {WorldPolygon{{{x, 0}, {x == 0.0 ? 2.0 : 4.0, 0}, {x == 0.0 ? 2.0 : 4.0, 3}, {x, 3}}, {}}};
+        floor.rooms.push_back(room);
+    }
+    OpeningBuild doorway;
+    doorway.id = "o2";
+    doorway.threshold = {{2, 0}, {2.1, 0}, {2.1, 1}, {2, 1}};
+    floor.openings = {doorway};
+    WallSolid wall;
+    wall.height = 2.7;
+    wall.outline.points = {{2, 1}, {2.1, 1}, {2.1, 3}, {2, 3}};
+    floor.wallSolids = {wall};
+    plan.floors = {floor};
+    for (const bool withPlan : {false, true}) {
+        INFO(withPlan);
+        NativeScene scene = house();
+        for (NativeInstance& inst : scene.instances) {
+            if (inst.object == "f1_o2") inst.library = NativeLibrarySource{"door", "", ""};
+        }
+        // The floor faces of the two rooms end at the inside wall, and the ground under the door is open.
+        scene.instances.erase(scene.instances.begin());
+        addBox(scene, {0, 0, -0.2}, {2, 3, 0}, "Floor", "floor", "r1");
+        addBox(scene, {2.1, 0, -0.2}, {4, 3, 0}, "Floor", "floor", "r2");
+        const nativeshell::ShellMade made = nativeshell::keepShell(scene, true, std::nullopt, withPlan ? &plan : nullptr);
+        CHECK((named(scene, "f1_o2") == nullptr) == withPlan);
+        if (!withPlan) continue;
+        CHECK(named(scene, "f1_inner") == nullptr);
+        CHECK(named(scene, "f1_o1") != nullptr);
+        CHECK(made.backPlanes == 1);
+    }
+}
+
+TEST_CASE("a balcony over open ground keeps its underside", "[core][native][shellonly]") {
+    BuildPlan plan;
+    FloorBuild floor;
+    floor.id = "f1";
+    floor.slab.bottom = 1.2;
+    floor.slab.top = 1.4;
+    floor.slab.polygons = {WorldPolygon{{{0, 3.2}, {4, 3.2}, {4, 4.7}, {0, 4.7}}, {}}};
+    plan.floors = {floor};
+    NativeScene scene = house();
+    addBox(scene, {0, 3.2, 1.2}, {4, 4.7, 1.4}, "Roof", "slab", "balcony");
+    nativeshell::keepShell(scene, true, std::nullopt, &plan);
+    const NativeInstance* balcony = named(scene, "f1_balcony");
+    REQUIRE(balcony != nullptr);
+    CHECK(facesAt(scene.meshes[balcony->mesh], 2, 1.2f));
+    CHECK(facesAt(scene.meshes[balcony->mesh], 2, 1.4f));
+    CHECK(facesAt(scene.meshes[balcony->mesh], 1, 4.7f));
 }
 
 TEST_CASE("an all glass library panel gets a back plane in a link too", "[core][native][shellonly]") {

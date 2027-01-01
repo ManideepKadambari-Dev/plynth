@@ -8,6 +8,10 @@
 #include <string>
 #include <vector>
 
+namespace plynth {
+struct BuildPlan;
+}
+
 // Making a building into nothing but its outside, for games whose buildings are never entered. What a viewer outside can
 // see from any place stays; furniture and everything else goes, and a back plane behind each door and window hides the
 // empty inside. Fixed glass in front of an inside, such as a curtain wall or a glazed roof, counts as closed like a window.
@@ -44,7 +48,8 @@ struct ShellMade {
 // inside gets back planes too, shared by neighbouring panes; in a link only the glass of an all glass library asset needs them,
 // as the link shows rooms in all other glass. A library asset is kept whole or
 // dropped whole. rooms says how the room pictures lie in their picture; with it each back plane shows a part of one, without
-// it the back planes keep UVs in metres. link is true for an engine link.
-ShellMade keepShell(NativeScene& scene, bool link, const std::optional<ExportInteriors>& rooms);
+// it the back planes keep UVs in metres. link is true for an engine link. plan is the plan the building was built from: with
+// it nothing is seen through the floors and slabs where a doorway or a wall leaves a gap in their faces.
+ShellMade keepShell(NativeScene& scene, bool link, const std::optional<ExportInteriors>& rooms, const BuildPlan* plan = nullptr);
 
 }
