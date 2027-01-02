@@ -16,7 +16,9 @@
 #include "plynth/core/native/MixedGlow.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
+#include <condition_variable>
 #include <fstream>
 #include "UvFix.h"
 #include <map>
@@ -69,6 +71,43 @@ long long freeMemoryBytes()
 std::string extensionOf(const fs::path& path)
 {
     return glbi::lowerExtension(path);
+}
+
+// The pixels of a picture and whether it has 16 bits a channel.
+struct PictureSize {
+    long long pixels = 0;
+    bool deep = false;
+};
+
+// Reads the size of a PNG or JPEG file from its header. Zero pixels for any other file.
+PictureSize pictureSizeOf(const fs::path& file)
+{
+    std::ifstream in(file, std::ios::binary);
+    std::array<unsigned char, 26> head{};
+    in.read(reinterpret_cast<char*>(head.data()), static_cast<std::streamsize>(head.size()));
+    if (in.gcount() < static_cast<std::streamsize>(head.size())) return {};
+    const auto number = [](const unsigned char* at, int count) {
+        long long value = 0;
+        for (int i = 0; i < count; ++i) value = value * 256 + at[i];
+        return value;
+    };
+    if (head[0] == 0x89 && head[1] == 'P' && head[2] == 'N' && head[3] == 'G') {
+        return {number(head.data() + 16, 4) * number(head.data() + 20, 4), head[24] > 8};
+    }
+    if (head[0] != 0xFF || head[1] != 0xD8) return {};
+    in.seekg(2);
+    std::array<unsigned char, 9> block{};
+    while (in.read(reinterpret_cast<char*>(block.data()), 4) && block[0] == 0xFF) {
+        const unsigned char marker = block[1];
+        const long long length = number(block.data() + 2, 2);
+        if (length < 2) return {};
+        if (marker >= 0xC0 && marker <= 0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC) {
+            if (!in.read(reinterpret_cast<char*>(block.data()) + 4, 5)) return {};
+            return {number(block.data() + 5, 2) * number(block.data() + 7, 2), false};
+        }
+        in.seekg(length - 2, std::ios::cur);
+    }
+    return {};
 }
 
 // The asset folder of an id.
@@ -557,6 +596,36 @@ int blenderConversionsAtOnce(long long freeMemoryBytes, unsigned cores)
     return static_cast<int>(std::clamp<long long>(fits, 1, 6));
 }
 
+long long blenderConversionMemory(const fs::path& assetFolder)
+{
+    // Measured on 20 library assets: the textures decide, and a picture of 16 bits takes twice as much.
+    constexpr long long kBase = 4LL * 1024 * 1024 * 1024;
+    constexpr long long kPerPixel = 10;
+    constexpr long long kPerDeepPixel = 20;
+    long long bytes = kBase;
+    std::error_code ec;
+    fs::path folder = assetFolder / pathFromUtf8(kAssetMapsFolder);
+    if (!fs::is_directory(folder, ec)) folder = assetFolder / "textures";
+    for (fs::recursive_directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
+        std::error_code entry;
+        if (!it->is_regular_file(entry)) continue;
+        const PictureSize size = pictureSizeOf(it->path());
+        bytes += size.pixels * (size.deep ? kPerDeepPixel : kPerPixel);
+    }
+    return bytes;
+}
+
+std::optional<std::size_t> nextBlenderConversion(const std::vector<long long>& waiting, long long usedBytes, int running,
+                                                 long long freeMemoryBytes)
+{
+    if (waiting.empty()) return std::nullopt;
+    if (running == 0) return 0;
+    for (std::size_t i = 0; i < waiting.size(); ++i) {
+        if (usedBytes + waiting[i] <= freeMemoryBytes) return i;
+    }
+    return std::nullopt;
+}
+
 std::vector<AssetConvertOutcome> convertAssetsToGlb(const LibraryPaths& library, const std::vector<std::string>& ids,
                                                     const std::optional<BlenderInstall>& blender,
                                                     const std::function<void(int done, int total)>& onProgress, std::stop_token stop)
@@ -571,26 +640,62 @@ std::vector<AssetConvertOutcome> convertAssetsToGlb(const LibraryPaths& library,
     }
     std::mutex lock;
     int done = 0;
-    const auto work = [&](const std::vector<std::size_t>& list, std::atomic<std::size_t>& next) {
+    const auto convert = [&](std::size_t i) {
+        AssetConvertOutcome made = convertAssetToGlb(library, ids[i], blender, stop);
+        const std::lock_guard<std::mutex> guard(lock);
+        out[i] = std::move(made);
+        ++done;
+        if (onProgress) onProgress(done, static_cast<int>(ids.size()));
+    };
+    std::atomic<std::size_t> nextWithout{0};
+    const auto workWithout = [&] {
         while (!stop.stop_requested()) {
-            const std::size_t at = next.fetch_add(1);
-            if (at >= list.size()) return;
-            const std::size_t i = list[at];
-            AssetConvertOutcome made = convertAssetToGlb(library, ids[i], blender, stop);
-            const std::lock_guard<std::mutex> guard(lock);
-            out[i] = std::move(made);
-            ++done;
-            if (onProgress) onProgress(done, static_cast<int>(ids.size()));
+            const std::size_t at = nextWithout.fetch_add(1);
+            if (at >= without.size()) return;
+            convert(without[at]);
+        }
+    };
+    const long long freeMemory = freeMemoryBytes();
+    std::vector<long long> needs;
+    for (const std::size_t i : withBlender) needs.push_back(blenderConversionMemory(itemFolder(library, ids[i])));
+    std::mutex turnLock;
+    std::condition_variable turn;
+    long long used = 0;
+    int running = 0;
+    const auto workWithBlender = [&] {
+        while (true) {
+            std::size_t i = 0;
+            long long need = 0;
+            {
+                std::unique_lock<std::mutex> guard(turnLock);
+                std::optional<std::size_t> at;
+                turn.wait(guard, [&] {
+                    at = nextBlenderConversion(needs, used, running, freeMemory);
+                    return at || needs.empty() || stop.stop_requested();
+                });
+                if (!at || stop.stop_requested()) return;
+                i = withBlender[*at];
+                need = needs[*at];
+                withBlender.erase(withBlender.begin() + static_cast<std::ptrdiff_t>(*at));
+                needs.erase(needs.begin() + static_cast<std::ptrdiff_t>(*at));
+                used += need;
+                ++running;
+            }
+            convert(i);
+            {
+                const std::lock_guard<std::mutex> guard(turnLock);
+                used -= need;
+                --running;
+            }
+            turn.notify_all();
         }
     };
     const unsigned cores = std::max(1u, std::thread::hardware_concurrency());
-    std::atomic<std::size_t> nextWithBlender{0};
-    std::atomic<std::size_t> nextWithout{0};
     std::vector<std::thread> threads;
-    const std::size_t blenders = std::min<std::size_t>(withBlender.size(), static_cast<std::size_t>(blenderConversionsAtOnce(freeMemoryBytes(), cores)));
-    for (std::size_t t = 0; t < blenders; ++t) threads.emplace_back([&] { work(withBlender, nextWithBlender); });
+    const std::size_t blenders = std::min<std::size_t>(withBlender.size(), static_cast<std::size_t>(blenderConversionsAtOnce(freeMemory, cores)));
+    for (std::size_t t = 0; t < blenders; ++t) threads.emplace_back(workWithBlender);
     const std::size_t others = std::min<std::size_t>(without.size(), cores);
-    for (std::size_t t = 0; t < others; ++t) threads.emplace_back([&] { work(without, nextWithout); });
+    for (std::size_t t = 0; t < others; ++t) threads.emplace_back(workWithout);
     for (std::thread& t : threads) t.join();
     return out;
 }
