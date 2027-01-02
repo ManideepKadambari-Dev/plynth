@@ -1,6 +1,6 @@
 import unreal
 
-from .. import texture_settings, ue
+from .. import kept, texture_settings, ue
 from ..parameters import EXTRA_MAPS, MAP_PARAMETERS
 from ..registry import check
 from ..steps import instances
@@ -95,6 +95,7 @@ def run(ctx):
         if wanted is None:
             continue
         checked += 1
+        instance = kept.real(instance)
         if master is not None and ue.try_get(instance, "parent") is not master:
             problems.append("%s does not have the master as parent" % instance.get_name())
         problems += problems_of(ctx, instance.get_name(), instance, wanted, names)

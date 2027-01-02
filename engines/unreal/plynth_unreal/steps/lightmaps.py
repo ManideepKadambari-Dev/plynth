@@ -1,7 +1,6 @@
 from .. import link_bundle, ue
 from ..lod_rules import lightmap_index, lightmap_resolution
 from ..registry import step
-from .library_meshes import freed_at_times
 
 
 # The build setting that makes Unreal's distance field treat every face as seen from both sides.
@@ -15,28 +14,19 @@ TWO_SIDED_FIELD = "generate_distance_field_as_if_two_sided"
 # brings no bounced light to the ceiling and it renders black (issue 212). Runs after every mesh import of the send,
 # so the kit pieces, door leaves and library meshes it imports get the setting on the same send. Library meshes keep
 # their own lightmap settings and only get the distance field.
-@step("lightmaps", 53, "import_failed")
+@step("lightmaps", 54, "import_failed")
 def run(ctx):
+    # The plugin sets the lightmap UVs and the two sided distance field of every mesh before it builds it, so for a bundle
+    # job there is nothing left to set, and loading hundreds of meshes only to see that takes seconds.
+    if link_bundle.bundle_job(getattr(ctx, "job", None) or {}):
+        return
     tools = ue.mesh_tools()
-    bundled = link_bundle.bundle_job(getattr(ctx, "job", None) or {})
-    done = []
     for path, own in mesh_paths(ctx):
-        # The plugin sets the lightmap UVs and the two sided distance field before its build and keeps them on a mesh it
-        # found unchanged, so for a bundle job this only looks over the meshes it built this send, a few at a time.
-        if bundled and link_bundle.state_of_path(ctx, path) != "built":
-            continue
         mesh = ue.load(path)
         if mesh is None:
             continue
-        index = None if bundled else lightmap_index(tools.get_num_uv_channels(mesh, 0))
-        changed = apply(mesh, tools, index, False if bundled else own)
-        if changed:
+        if apply(mesh, tools, lightmap_index(tools.get_num_uv_channels(mesh, 0)), own):
             ctx.touched(mesh, path)
-        mesh = None
-        if bundled:
-            done = freed_at_times(done, path)
-    if bundled:
-        link_bundle.save_and_free(done)
 
 
 # Returns (package path, made by Plynth) for every mesh of the send once: the building's meshes, kit pieces, moving

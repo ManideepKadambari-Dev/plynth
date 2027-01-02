@@ -207,7 +207,9 @@ std::vector<BuildAssetMaterial> assetMaterialsOf(const fs::path& folder)
 // A BuildAssetSource that asks the catalog.
 BuildAssetSource buildAssetSourceFor(const AssetCatalog& catalog)
 {
-    return [&catalog](std::string_view assetId) -> std::optional<BuildAssetState> {
+    // A tower places a few assets thousands of times, so each is read once for the life of the source.
+    auto cache = std::make_shared<std::map<std::string, std::optional<BuildAssetState>, std::less<>>>();
+    const auto stateOf = [&catalog](std::string_view assetId) -> std::optional<BuildAssetState> {
         const std::optional<AssetRecord> record = catalog.asset(assetId);
         if (!record) return std::nullopt;
         BuildAssetState state;
@@ -235,6 +237,10 @@ BuildAssetSource buildAssetSourceFor(const AssetCatalog& catalog)
             state.size = ItemSize{record->size.width, record->size.depth, record->size.height};
         }
         return state;
+    };
+    return [cache, stateOf](std::string_view assetId) -> std::optional<BuildAssetState> {
+        const auto found = cache->find(assetId);
+        return found != cache->end() ? found->second : cache->emplace(std::string(assetId), stateOf(assetId)).first->second;
     };
 }
 
@@ -552,6 +558,7 @@ BuildReport runBuild(const BuildRequest& request, const std::function<void(const
     GlbWriteOptions options;
     options.embedTextures = false;
     options.extras = true;
+    options.meshFolder = std::string(kBuildMeshFolderName);
     const fs::path glb = folder / pathFromUtf8(kBuildGlbFileName);
     if (Status written = writeGlb(outcome.scene, glb, options); !written.ok()) {
         report.status = written;

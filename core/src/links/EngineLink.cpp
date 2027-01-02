@@ -2,17 +2,21 @@
 
 #include "BuildLockFiles.h"
 #include "FileIo.h"
+#include "links/LinkShaping.h"
 
 #include "plynth/core/BlenderJob.h"
 #include "plynth/core/Build.h"
 #include "plynth/core/ExportAssembly.h"
+#include "plynth/core/LiveLink.h"
 #include "plynth/core/ProjectFiles.h"
 
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <exception>
 #include <fstream>
 #include <functional>
+#include <future>
 #include <map>
 #include <mutex>
 #include <sstream>
@@ -569,22 +573,13 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
     prepare.projectFolder = request.projectFolder;
     prepare.project = project;
     prepare.settings = request.settings;
-    prepare.settings.profile = link->profile();
-    prepare.settings.shaping = link->shaping();
-    prepare.settings.shaping.mergeParts = prepare.settings.shaping.mergeParts && options.mergeParts;
-    prepare.settings.shaping.atlas = read.options.shared.atlas;
-    prepare.settings.shaping.trimSheet = read.options.shared.trimSheets;
-    prepare.settings.shaping.bakeWear = read.options.shared.bakeWear;
-    prepare.settings.shaping.splitInterior = read.options.shared.splitInterior;
-    prepare.settings.shaping.exteriorOnly = read.options.shared.exteriorVersion;
-    prepare.settings.shaping.fakeInteriors = options.fakeInteriors;
-    prepare.settings.shaping.fakeInteriorsFolder = options.interiorsFolder;
-    prepare.settings.shaping.fakeInteriorsCell = kInteriorPictureSize;
     prepare.library = request.library;
     prepare.outputFolder = work / pathFromUtf8(kLinkOutputFolder);
-    prepare.kit = options.kit;
-    prepare.gameplay = options.gameplay;
-    prepare.lightRules = LightRules{true, options.shadowsPerRoom, options.allShadows};
+    SharedExportOptions shared = read.options.shared;
+    shared.shellOnly = request.shellOnly.value_or(shared.shellOnly);
+    applyLinkOptions(prepare, *link, options, shared);
+    // A live change sends no glass colours, so only a full send asks for this.
+    prepare.settings.shaping.roomColour = options.farGlassDistance > 0.0 && !options.fakeInteriors && !shared.shellOnly;
     prepare.reuse = request.reuse;
     report.reportFile = work / pathFromUtf8(kLinkReportFileName);
     const auto exportStart = std::chrono::steady_clock::now();
@@ -617,7 +612,7 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
     delivery.projectFolder = request.projectFolder;
     delivery.project = project;
     delivery.options = options;
-    delivery.shared = read.options.shared;
+    delivery.shared = shared;
     delivery.grouped = report.grouped;
     delivery.editor = *chosen;
     delivery.exported = &report.exported;
@@ -646,6 +641,18 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
     delivery.reuse = request.reuse;
     report.jobId = delivery.jobId;
     progress(EngineLinkStage::Delivering, "Sending the building to " + name + ".");
+    // What live paint needs is worked out while the editor is busy, so the send does not wait for it.
+    const bool complete = sendSet.shell && sendSet.openings && sendSet.props;
+    std::future<LivePaintFacts> paint;
+    if (complete && !report.exported.materialsFile.empty()) {
+        paint = std::async(std::launch::async, [&request, file = report.exported.materialsFile]() -> LivePaintFacts {
+            try {
+                return livePaintFacts(request.project, file, request.library);
+            } catch (const std::exception&) {
+                return {};
+            }
+        });
+    }
     const auto deliverStart = std::chrono::steady_clock::now();
     const Status delivered = link->deliver(delivery, report, [&](const EngineLinkProgress& p) {
         if (onProgress) onProgress(p);
@@ -654,6 +661,10 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
     if (report.timing) {
         timing.libraryMs = report.timing->libraryMs;
         timing.editorMs = report.timing->editorMs;
+        if (report.timing->buildingMs > 0) {
+            timing.buildingMs = report.timing->buildingMs +
+                                std::chrono::duration_cast<std::chrono::milliseconds>(deliverStart - started).count();
+        }
     }
     report.timing = timing;
     {
@@ -680,6 +691,9 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
         return record();
     }
     report.parts = deliveredParts(delivery.send);
+    // A forced send may hand over an older build than the plan, and a live change must not start from that plan.
+    const bool asPlanned = report.exported.buildFingerprint.empty() || report.exported.buildFingerprint == report.exported.planFingerprint;
+    keepLiveBase(request.projectFolder, request.link, request.project, report, complete && asPlanned, paint.valid() ? paint.get() : LivePaintFacts{});
     report.status = storeTarget(request.projectFolder, request.link, chosen->target);
     return record();
 }
@@ -828,6 +842,7 @@ Json engineLinkReportToJson(const EngineLinkReport& report)
         const EngineLinkReport::Timing& t = *report.timing;
         json["timing"] = Json{{"export_ms", t.exportMs}, {"worker_ms", t.workerMs}, {"library_ms", t.libraryMs},
                               {"editor_ms", t.editorMs}, {"deliver_ms", t.deliverMs}};
+        if (t.buildingMs > 0) json["timing"]["building_ms"] = t.buildingMs;
     }
     json["export"] = report.exported.jobId.empty() && report.exported.status.ok() ? Json(nullptr) : exportReportToJson(report.exported);
     Json assets = Json::array();
@@ -1033,6 +1048,11 @@ EngineLinkReportRead readEngineLinkReport(const fs::path& projectFolder, std::st
                 const Json& v = member(timing, name, "/timing");
                 if (!v.is_number_integer() || v.get<long long>() < 0) throw std::string("/timing/") + name;
                 *field = v.get<long long>();
+            }
+            if (timing.contains("building_ms")) {
+                const Json& v = timing["building_ms"];
+                if (!v.is_number_integer() || v.get<long long>() < 0) throw std::string("/timing/building_ms");
+                t.buildingMs = v.get<long long>();
             }
             report.timing = t;
         }

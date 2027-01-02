@@ -406,6 +406,7 @@ TEST_CASE("every link setting round trips and a link at its defaults is left out
     link.kit = false;
     link.gameplay = false;
     link.syncAfterBuild = false;
+    link.liveSync = false;
     link.target = EngineTarget{"MyGame", pathFromUtf8("C:/Unreal/MyGame"), "5.8.0"};
     const Json json = exportOptionsToJson(options);
     REQUIRE(schemaProblem("export-options.schema.json", plain(json)).empty());
@@ -413,6 +414,7 @@ TEST_CASE("every link setting round trips and a link at its defaults is left out
     CHECK(json["links"]["unreal"]["grouped"] == true);
     CHECK(json["links"]["unreal"]["kit"] == false);
     CHECK(json["links"]["unreal"]["sync_after_build"] == false);
+    CHECK(json["links"]["unreal"]["live_sync"] == false);
     CHECK(json["links"]["unreal"]["target"]["project_name"] == "MyGame");
     CHECK(json["links"]["unreal"]["target"]["project_root"] == "C:/Unreal/MyGame");
     CHECK(json["links"]["unreal"]["target"]["engine_version"] == "5.8.0");
@@ -903,6 +905,28 @@ TEST_CASE("saved shared choices switch on the export shaping and never switch on
     CHECK_FALSE(shaping.exteriorOnly);
 }
 
+TEST_CASE("shell only round trips, is unknown to version 6 and reaches the shaping", "[core][exportoptions][shared][shellonly]") {
+    ExportOptions options;
+    options.shared.shellOnly = true;
+    const Json json = exportOptionsToJson(options);
+    CHECK(json.at("version") == 7);
+    CHECK(json.at("shared") == Json{{"shell_only", true}});
+    CHECK(schemaProblem("export-options.schema.json", plain(json)).empty());
+    const ExportOptionsRead back = exportOptionsFromJson(json);
+    REQUIRE(back.status.ok());
+    CHECK(back.options == options);
+    CHECK_FALSE(exportOptionsFromJson(Json::parse(
+        R"({"format": "plynth-export-options", "version": 6, "links": {"unreal": {"shell_only": true}}})")).status.ok());
+    CHECK_FALSE(exportOptionsFromJson(Json::parse(
+        R"({"format": "plynth-export-options", "version": 7, "shared": {"shell_only": 1}})")).status.ok());
+
+    ExportShaping shaping;
+    applySharedExportOptions(shaping, SharedExportOptions{});
+    CHECK_FALSE(shaping.shellOnly);
+    applySharedExportOptions(shaping, options.shared);
+    CHECK(shaping.shellOnly);
+}
+
 TEST_CASE("the variation, copy variations, far glass and fake interiors round trip and are left out at their defaults", "[core][exportoptions][looks]") {
     CHECK(EngineLinkOptions{}.variation == EngineVariation{});
     CHECK(EngineLinkOptions{}.farGlassDistance == kDefaultFarGlassDistance);
@@ -996,6 +1020,35 @@ TEST_CASE("the packed level switch stays in version 6, is written only when on a
         Json::parse(R"({"format": "plynth-export-options", "version": 6, "links": {"unreal": {"packed_level": "yes"}}})"));
     CHECK(bad.status.code == ErrorCode::BadFile);
     CHECK(bad.status.where == "/links/unreal/packed_level");
+}
+
+TEST_CASE("the rooms floor by floor switch stays in version 7, is written only when on and must be a boolean", "[core][exportoptions][floors]") {
+    CHECK_FALSE(EngineLinkOptions{}.interiorFloors);
+    ExportOptions off;
+    off.links[std::string(kUnrealLinkId)].nanite = false;
+    CHECK_FALSE(exportOptionsToJson(off)["links"]["unreal"].contains("interior_floors"));
+
+    ExportOptions options;
+    options.links[std::string(kUnrealLinkId)].interiorFloors = true;
+    const Json json = exportOptionsToJson(options);
+    CHECK(json["version"] == kExportOptionsVersion);
+    CHECK(json["links"]["unreal"]["interior_floors"] == true);
+    CHECK(schemaProblem("export-options.schema.json", plain(json)).empty());
+    const ExportOptionsRead back = exportOptionsFromJson(json);
+    REQUIRE(back.status.ok());
+    CHECK(back.options == options);
+
+    const auto bad = exportOptionsFromJson(
+        Json::parse(R"({"format": "plynth-export-options", "version": 7, "links": {"unreal": {"interior_floors": "yes"}}})"));
+    CHECK(bad.status.code == ErrorCode::BadFile);
+    CHECK(bad.status.where == "/links/unreal/interior_floors");
+
+    // A building needs enough floors for it.
+    ExportShaping shaping;
+    CHECK_FALSE(setsFloorsApart(shaping, 40));
+    shaping.interiorFloors = true;
+    CHECK_FALSE(setsFloorsApart(shaping, kInteriorFloorsLeast - 1));
+    CHECK(setsFloorsApart(shaping, kInteriorFloorsLeast));
 }
 
 TEST_CASE("the light scale stays in version 6, is written only when set and must be auto or a number up to 100", "[core][exportoptions][lights]") {

@@ -1,6 +1,7 @@
 #include "ExportState.h"
 
 #include "../FileCopy.h"
+#include "../KeptWork.h"
 
 #include "plynth/core/ProjectFiles.h"
 #include "plynth/core/ExportBudgetReport.h"
@@ -15,7 +16,9 @@
 #include <algorithm>
 #include <cctype>
 #include <fstream>
+#include <optional>
 #include <set>
+#include <string_view>
 #include <oneapi/tbb/parallel_for.h>
 
 namespace plynth {
@@ -52,7 +55,8 @@ bool readPlane(const fs::path& file, int width, int height, cv::Mat& plane, int&
 // Packs the occlusion, roughness and metallic maps of each material that has two or more of them into one picture,
 // <Material>_ORM.png in red, green and blue, with no loss: 16 bits a channel when a map has more than 8, the widest width
 // and tallest height of its maps, a value from the material for a missing map. The pictures go in work and the material's
-// texture list then names the ORM picture in their place.
+// texture list then names the ORM picture in their place. A picture an earlier export packed from the same maps stays as it
+// is, so nothing that copies it has to copy it again.
 Status packOrmTextures(NativeScene& scene, const fs::path& work, nativeexport::State& state)
 {
     std::error_code ec;
@@ -94,12 +98,58 @@ Status packOrmTextures(NativeScene& scene, const fs::path& work, nativeexport::S
     std::vector<LibraryTexture> made(jobs.size());
     std::vector<long long> saved(jobs.size(), 0);
     std::vector<long long> sourcePixels(jobs.size(), 0);
+    keptwork::Records records(state.work.empty() ? fs::path() : state.work / "kept" / "orm_made.bin");
     tbb::parallel_for(std::size_t(0), jobs.size(), [&](std::size_t k) {
         const Job& job = jobs[k];
         const NativeMaterial& material = scene.materials[job.material];
+        const float defaults[3] = {1.0f, material.roughness, material.metallic};
+        keptwork::Packer inputs;
+        inputs.text("orm 1");
+        for (std::size_t c = 0; c < 3; ++c) {
+            const int index = job.source[c];
+            inputs.value(static_cast<char>(index < 0 ? 0 : 1));
+            if (index < 0) {
+                inputs.value(defaults[c]);
+                continue;
+            }
+            const LibraryTexture& t = material.textures[static_cast<std::size_t>(index)];
+            inputs.text(keptwork::fileText(t.file));
+            inputs.text(t.hash);
+            inputs.value(t.width);
+            inputs.value(t.height);
+        }
+        const std::string recordName = pathToUtf8(job.target.filename());
+        const std::string recordInputs = sha1Hex(inputs.bytes);
         int width = 0;
         int height = 0;
         long long separate = 0;
+        for (const int index : job.source) {
+            if (index < 0) continue;
+            const LibraryTexture& t = material.textures[static_cast<std::size_t>(index)];
+            separate += static_cast<long long>(t.width) * t.height;
+        }
+        const auto finish = [&](int bits, const std::string& hash) {
+            LibraryTexture texture;
+            texture.file = job.target;
+            texture.role = "orm";
+            texture.colourSpace = "linear";
+            texture.bits = bits;
+            texture.width = width;
+            texture.height = height;
+            texture.hash = hash;
+            made[k] = texture;
+            sourcePixels[k] = separate;
+            saved[k] = textureMemoryBytes(separate) - textureMemoryBytes(static_cast<long long>(width) * height);
+        };
+        if (const auto kept = records.find(recordName, recordInputs)) {
+            const std::optional<keptwork::FileMark> mark = keptwork::markOf(job.target);
+            if (mark && keptwork::markText(mark) == kept->at("mark").get<std::string>()) {
+                width = kept->at("width").get<int>();
+                height = kept->at("height").get<int>();
+                finish(kept->at("bits").get<int>(), kept->at("hash").get<std::string>());
+                return;
+            }
+        }
         for (const int index : job.source) {
             if (index < 0) continue;
             const LibraryTexture& t = material.textures[static_cast<std::size_t>(index)];
@@ -116,7 +166,6 @@ Status packOrmTextures(NativeScene& scene, const fs::path& work, nativeexport::S
         }
         cv::Mat planes[3];
         int bits = 8;
-        const float defaults[3] = {1.0f, material.roughness, material.metallic};
         for (int c = 0; c < 3; ++c) {
             const int index = job.source[static_cast<std::size_t>(c)];
             if (index < 0) {
@@ -129,7 +178,6 @@ Status packOrmTextures(NativeScene& scene, const fs::path& work, nativeexport::S
                 return;
             }
             bits = std::max(bits, depth);
-            separate += static_cast<long long>(material.textures[static_cast<std::size_t>(index)].width) * material.textures[static_cast<std::size_t>(index)].height;
         }
         const double top = bits == 16 ? 65535.0 : 255.0;
         std::vector<cv::Mat> channels(3);
@@ -153,22 +201,12 @@ Status packOrmTextures(NativeScene& scene, const fs::path& work, nativeexport::S
                 return;
             }
         }
-        LibraryTexture texture;
-        texture.file = job.target;
-        texture.role = "orm";
-        texture.colourSpace = "linear";
-        texture.bits = bits;
-        texture.width = width;
-        texture.height = height;
-        std::ifstream in(job.target, std::ios::binary);
-        std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-        Sha1 sha;
-        sha.add(bytes);
-        texture.hash = sha.finish().substr(0, 16);
-        made[k] = texture;
-        sourcePixels[k] = separate;
-        saved[k] = textureMemoryBytes(separate) - textureMemoryBytes(static_cast<long long>(width) * height);
+        const std::string hash = sha1Hex(std::string_view(reinterpret_cast<const char*>(encoded.data()), encoded.size())).substr(0, 16);
+        finish(bits, hash);
+        records.put(recordName, recordInputs,
+                    {{"mark", keptwork::markText(keptwork::markOf(job.target))}, {"width", width}, {"height", height}, {"bits", bits}, {"hash", hash}});
     });
+    records.save();
     for (const std::string& file : failed) {
         if (!file.empty()) return fail(ErrorCode::BadFile, "The picture " + file + " could not be read to pack the ORM image.");
     }
@@ -250,7 +288,7 @@ public:
                     continue;
                 }
                 if (context.stop.stop_requested()) return fail(ErrorCode::Cancelled, "The export was stopped.");
-                fs::create_directories(folder, ec);
+                if (copies.empty()) fs::create_directories(folder, ec);
                 std::string name = fileSafe(pathToUtf8(t.file.filename()));
                 std::string lower = name;
                 std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });

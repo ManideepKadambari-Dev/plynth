@@ -8,6 +8,8 @@
 #include "Sha1.h"
 #include "StepSupport.h"
 
+#include <oneapi/tbb/parallel_for.h>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -456,8 +458,11 @@ NativeKitAdded addKitToScene(NativeScene& scene, const ModularKit& kit, const Na
 
     // The pieces.
     std::map<std::string, std::size_t> meshOf;
-    for (const KitPiece& piece : kit.pieces) {
-        NativeKitPieceMesh made = makeKitPieceMesh(piece, options);
+    std::vector<NativeKitPieceMesh> pieces(kit.pieces.size());
+    tbb::parallel_for(std::size_t(0), pieces.size(), [&](std::size_t i) { pieces[i] = makeKitPieceMesh(kit.pieces[i], options); });
+    for (std::size_t i = 0; i < pieces.size(); ++i) {
+        const KitPiece& piece = kit.pieces[i];
+        NativeKitPieceMesh& made = pieces[i];
         if (!made.status.ok()) {
             added.status = made.status;
             return added;
@@ -495,16 +500,17 @@ NativeKitAdded addKitToScene(NativeScene& scene, const ModularKit& kit, const Na
         if (!isAssetMaterial(m)) tileOf.emplace(m.slot, m.tileSize);
     }
     if (options.mergeParts) {
+        std::map<std::string, std::vector<const KitPlacement*>> placementsOf;
+        for (const KitPlacement& placement : kit.placements) placementsOf[placement.piece].push_back(&placement);
         for (const KitPiece& piece : kit.pieces) {
             if (surfaceOf(piece.kind).empty()) continue;
             const NativeMesh& mesh = scene.meshes[meshOf[piece.id]];
             bool all = true;
-            for (const KitPlacement& placement : kit.placements) {
-                if (placement.piece != piece.id) continue;
+            for (const KitPlacement* placement : placementsOf[piece.id]) {
                 for (const NativeSubmesh& sub : mesh.submeshes) {
                     const auto at = std::find(piece.slotNames.begin(), piece.slotNames.end(), sub.slot);
-                    const std::size_t i = at == piece.slotNames.end() ? placement.slotNames.size() : static_cast<std::size_t>(at - piece.slotNames.begin());
-                    if (i >= placement.slotNames.size() || keyOfSlot.count(placement.slotNames[i]) == 0) all = false;
+                    const std::size_t i = at == piece.slotNames.end() ? placement->slotNames.size() : static_cast<std::size_t>(at - piece.slotNames.begin());
+                    if (i >= placement->slotNames.size() || keyOfSlot.count(placement->slotNames[i]) == 0) all = false;
                 }
             }
             if (all) merged.insert(piece.id);
@@ -560,8 +566,16 @@ NativeKitAdded addKitToScene(NativeScene& scene, const ModularKit& kit, const Na
         scene.instances.push_back(std::move(instance));
         ++added.placements;
     }
-    for (const auto& [where, joined] : joins) {
-        NativeMesh mesh = joinedMesh(joined, "SM_" + scene.building + "_" + where.first + "_" + where.second + "_Kit");
+    std::vector<decltype(joins)::const_iterator> shells;
+    for (auto it = joins.cbegin(); it != joins.cend(); ++it) shells.push_back(it);
+    std::vector<NativeMesh> shellMeshes(shells.size());
+    tbb::parallel_for(std::size_t(0), shells.size(), [&](std::size_t i) {
+        const auto& where = shells[i]->first;
+        shellMeshes[i] = joinedMesh(shells[i]->second, "SM_" + scene.building + "_" + where.first + "_" + where.second + "_Kit");
+    });
+    for (std::size_t i = 0; i < shells.size(); ++i) {
+        const auto& where = shells[i]->first;
+        NativeMesh& mesh = shellMeshes[i];
         if (mesh.indices.empty()) continue;
         NativeInstance instance;
         instance.mesh = scene.meshes.size();
@@ -582,7 +596,7 @@ NativeKitAdded addKitToScene(NativeScene& scene, const ModularKit& kit, const Na
 
 std::string nativeKitLayoutText(const ModularKit& kit, std::string_view projectName, std::string_view kitFile)
 {
-    return kitLayoutToJson(kit, projectName, kitFile).dump(2, ' ', false, Json::error_handler_t::replace) + "\n";
+    return kitLayoutText(kit, projectName, kitFile) + "\n";
 }
 
 }

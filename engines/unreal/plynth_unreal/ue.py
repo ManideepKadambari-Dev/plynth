@@ -98,14 +98,32 @@ def package_path(path):
 
 # Returns True when an asset exists at the package path.
 def exists(path):
-    return bool(assets().does_asset_exist(path))
+    return in_memory(path) is not None or bool(assets().does_asset_exist(path))
 
 
 # Loads the asset at the package path, or returns None.
 def load(path):
+    found = in_memory(path)
+    if found is not None:
+        return found
     if not exists(path):
         return None
     return assets().load_asset(path)
+
+
+# Returns the asset at a path when it is in memory and the plugin can say so, or None, which says nothing.
+def in_memory(path):
+    library = getattr(unreal, "PlynthLinkLibrary", None)
+    find = getattr(library, "find_loaded_asset", None)
+    return find(path) if find is not None else None
+
+
+# Returns the asset at a package path when it is loaded already, or None. Never loads anything.
+def loaded(path):
+    try:
+        return unreal.find_object(None, path + "." + path.rsplit("/", 1)[-1])
+    except Exception:
+        return None
 
 
 # Makes a content folder when it is missing.
@@ -131,6 +149,20 @@ def delete(path):
     return bool(assets().delete_asset(path))
 
 
+# Deletes the assets at many package paths and returns the paths that are gone. Unreal looks through everything loaded for
+# what uses an asset, and for a list it does so once.
+def delete_all(paths):
+    paths = list(paths)
+    found = [asset for asset in (load(path) for path in paths) if asset is not None] if len(paths) > 1 else []
+    if len(found) > 1:
+        try:
+            assets().delete_loaded_assets(found)
+        except Exception as error:
+            warn("could not delete %d assets at once: %s" % (len(found), error))
+    del found
+    return set(path for path in paths if delete(path))
+
+
 # Moves an asset to another package path. Returns True when it is there afterwards.
 def rename(old, new):
     return bool(assets().rename_asset(old, new))
@@ -148,14 +180,19 @@ def dirty_packages():
     return set(str(package.get_name()) for package in unreal.EditorLoadingAndSavingUtils.get_dirty_content_packages())
 
 
+# Returns the package paths of the levels with unsaved changes in the editor.
+def dirty_maps():
+    return set(str(package.get_name()) for package in unreal.EditorLoadingAndSavingUtils.get_dirty_map_packages())
+
+
 # Returns the size and change time of an asset's saved package file, so an edit saved in the editor is noticed.
-# Returns None when the asset has unsaved changes or the file cannot be read.
-def package_state(path, dirty):
+# Returns None when the asset has unsaved changes or the file cannot be read. A level's file ends in .umap.
+def package_state(path, dirty, ending=".uasset"):
     path = package_path(path)
     if path in dirty or not path.startswith("/Game/"):
         return None
     try:
-        stat = os.stat(disk_path(path) + ".uasset")
+        stat = os.stat(disk_path(path) + ending)
     except Exception:
         return None
     return "%d:%d" % (stat.st_size, stat.st_mtime_ns)
@@ -204,13 +241,22 @@ def save_folder(path):
 
 
 # How try_set writes right now, see changing_template.
-_template_writes = {"skip_equal": False, "quiet": False}
+_template_writes = {"skip_equal": False, "quiet": False, "copies": (), "hide": None}
+
+
+# Values the engine hands out as a struct that never counts as equal to another one, with the list inside that says what
+# they hold.
+LISTS_INSIDE = {"custom_primitive_data": "data"}
 
 
 # Says whether a property already holds a value.
 def holds(obj, name, value):
     try:
-        return bool(obj.get_editor_property(name) == value)
+        found = obj.get_editor_property(name)
+        inside = LISTS_INSIDE.get(name)
+        if inside is not None:
+            return list(found.get_editor_property(inside)) == list(value.get_editor_property(inside))
+        return bool(found == value)
     except Exception:
         return False
 
@@ -218,29 +264,69 @@ def holds(obj, name, value):
 # While this is open, try_set leaves values alone that are already there, and with quiet it does not tell the engine
 # about each one. The engine answers every value set on a part of a placed Blueprint by building the whole placed
 # building again, which took minutes and gigabytes for a few hundred lights. The Blueprint must be compiled afterwards.
+# copies are the same part in the placed buildings. A copy that still holds the old value gets the new one with a quiet
+# write, as the engine would do. Without that the compile takes the old value for a change the user made and keeps it.
+# hide is given when copies are all the parts that follow this one. It hides a part from the engine's own search for them,
+# which goes through every loaded part for every value.
 @contextlib.contextmanager
-def changing_template(quiet=False):
+def changing_template(quiet=False, copies=None, hide=None):
     before = dict(_template_writes)
-    _template_writes.update(skip_equal=True, quiet=quiet and hasattr(unreal, "PropertyAccessChangeNotifyMode"))
+    _template_writes.update(skip_equal=True, quiet=before["quiet"] or
+                            (quiet and hasattr(unreal, "PropertyAccessChangeNotifyMode")))
+    if copies is not None:
+        _template_writes["copies"] = copies
+    _template_writes["hide"] = hide if _template_writes["quiet"] else None
     try:
         yield
     finally:
         _template_writes.update(before)
 
 
+# The engine keeps a copy of these values, which a quiet write would leave as it was, so each goes through its own call.
+OWN_CALLS = {"ld_max_draw_distance": "set_cull_distance", "static_mesh": "set_static_mesh"}
+
+
 # Sets an editor property and returns True, or logs and returns False when this engine has no such property.
 def try_set(obj, name, value):
     try:
-        if _template_writes["skip_equal"] and holds(obj, name, value):
-            return True
-        if _template_writes["quiet"]:
-            obj.set_editor_property(name, value, unreal.PropertyAccessChangeNotifyMode.NEVER)
-        else:
-            obj.set_editor_property(name, value)
+        set_value(obj, name, value)
         return True
     except Exception as error:
         warn("could not set %s on %s: %s" % (name, type(obj).__name__, error))
         return False
+
+
+# Sets an editor property the way changing_template asks for, on the copies that follow it too.
+def set_value(obj, name, value):
+    if _template_writes["skip_equal"] and holds(obj, name, value):
+        return
+    if not _template_writes["quiet"]:
+        obj.set_editor_property(name, value)
+        return
+    following = []
+    if _template_writes["copies"]:
+        old = obj.get_editor_property(name)
+        following = [copy for copy in _template_writes["copies"] if holds(copy, name, old)]
+    for part in [obj] + following:
+        set_quietly(part, name, value)
+
+
+# Sets an editor property without telling the engine about it.
+def set_quietly(obj, name, value):
+    call = getattr(obj, OWN_CALLS[name], None) if name in OWN_CALLS else None
+    if call is not None:
+        call(value)
+        return
+    hide = _template_writes["hide"]
+    if hide is not None and hide(obj, True):
+        try:
+            obj.set_editor_property(name, value, unreal.PropertyAccessChangeNotifyMode.NEVER)
+            return
+        except Exception:
+            pass  # a few values can only be written to a pattern
+        finally:
+            hide(obj, False)
+    obj.set_editor_property(name, value, unreal.PropertyAccessChangeNotifyMode.NEVER)
 
 
 # Like try_set, but leaves the property alone when it already holds the value. Each set makes the engine rebuild a

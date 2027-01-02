@@ -89,6 +89,25 @@ def dump(record):
     return json.dumps(record, sort_keys=True, separators=(",", ":"))
 
 
+# Returns the values of a component with its empty material slots filled from the plan. A slot is empty when the material it
+# showed was deleted, which is no choice of the user's. Plynth's own materials on the other slots then follow the plan too,
+# as what Plynth wrote can no longer be compared.
+def without_lost_materials(before, after):
+    held, planned = before.get("override_materials"), after.get("override_materials")
+    if not held or not planned or not any(item is None and wanted is not None for item, wanted in zip(held, planned)):
+        return before
+    filled = [planned[index] if index < len(planned) and (item is None or made_by_plynth(item)) else item
+              for index, item in enumerate(held)]
+    # The engine's own list is handed back where it can be, as a list of another type has another fingerprint.
+    return dict(before, override_materials=planned if filled == list(planned) else filled)
+
+
+# True for an asset in the folder Plynth writes to.
+def made_by_plynth(asset):
+    path = getattr(asset, "get_path_name", None)
+    return callable(path) and str(path()).startswith("/Game/Plynth/")
+
+
 # Works out which values of one component stay as the user set them. before and after are the component's values
 # before and after Plynth wrote the plan into it, last the fingerprints Plynth noted the last time (None when it noted
 # none, as for a component made before 0.6.1 or a new one, which then is Plynth's). A value stays when the user changed

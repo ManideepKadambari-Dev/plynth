@@ -1,6 +1,6 @@
 import unreal
 
-from .. import shader_budget, ue
+from .. import kept, shader_budget, ue
 from ..master import MODE_EXPRESSION, TAG_SHADING_MODE
 from ..parameters import BLEND_MODES, SHADING_MODELS
 from ..registry import step
@@ -17,7 +17,7 @@ def run(ctx):
         if wanted is not None:
             found.append(shader_budget.plan_combination(wanted, by_override))
             continue
-        read = read_combination(instance, by_override)
+        read = read_combination(kept.real(instance), by_override)
         if read is not None:
             found.append(read)
     permutations = shader_budget.count(found)

@@ -623,14 +623,18 @@ Status readSharedFlags(const Json& json, const std::string& where, SharedExportO
     return {};
 }
 
+// Shell only came with version 7, so a version 6 link never has it.
+constexpr const char* kShellOnlyKey = "shell_only";
+
 // Reads the version 7 "shared" object.
 Status readShared(const Json& json, SharedExportOptions& out)
 {
     const std::string where = "/shared";
     if (!json.is_object()) return fail(ErrorCode::BadFile, "\"shared\" must be an object.", where);
-    if (Status s = checkFields(json, {"atlas", "trim_sheets", "bake_wear", "split_interior", "exterior_version"}, where); !s.ok()) return s;
+    if (Status s = checkFields(json, {"atlas", "trim_sheets", "bake_wear", "split_interior", "exterior_version", kShellOnlyKey}, where); !s.ok()) return s;
     SharedExportOptions shared;
     if (Status s = readSharedFlags(json, where, shared); !s.ok()) return s;
+    if (Status s = readFlag(json, kShellOnlyKey, where, shared.shellOnly); !s.ok()) return s;
     out = shared;
     return {};
 }
@@ -649,11 +653,11 @@ Status readEngineLink(const Json& json, const std::string& where, EngineLinkOpti
     for (const auto& item : json.items()) {
         if (known(item.key().c_str())) continue;
         static constexpr const char* kLinkKeys[] = {
-            "pack_materials", "grouped", "kit", "gameplay", "starter_level", "sync_after_build", "target",
+            "pack_materials", "grouped", "kit", "gameplay", "starter_level", "sync_after_build", "live_sync", "target",
             "send", "door_class", "window_class", "light_class", "spatially_loaded", "hlod_layer", "building_type",
             "variation", "copy_variations", "far_glass_distance", "fake_interiors", "interiors_folder",
             "nanite", "lods", "light_distance", "openings", "openings_radius",
-            "cheap_small_props", "packed_level", "light_scale", "merge_parts", "shadows_per_room", "light_shadows"};
+            "cheap_small_props", "packed_level", "light_scale", "merge_parts", "shadows_per_room", "light_shadows", "interior_floors"};
         if (std::none_of(std::begin(kLinkKeys), std::end(kLinkKeys), [&](const char* k) { return item.key() == k; })) {
             return fail(ErrorCode::BadFile, "Unknown field \"" + item.key() + "\".", where + "/" + item.key());
         }
@@ -668,6 +672,7 @@ Status readEngineLink(const Json& json, const std::string& where, EngineLinkOpti
     if (Status s = readFlag(json, "gameplay", where, link.gameplay); !s.ok()) return s;
     if (Status s = readFlag(json, "starter_level", where, link.starterLevel); !s.ok()) return s;
     if (Status s = readFlag(json, "sync_after_build", where, link.syncAfterBuild); !s.ok()) return s;
+    if (Status s = readFlag(json, "live_sync", where, link.liveSync); !s.ok()) return s;
     if (const auto send = json.find("send"); send != json.end()) {
         if (!send->is_array()) return fail(ErrorCode::BadFile, "\"send\" must be a list of names.", where + "/send");
         std::vector<std::string> names;
@@ -716,6 +721,7 @@ Status readEngineLink(const Json& json, const std::string& where, EngineLinkOpti
     if (Status s = readFlag(json, "lods", where, link.lods); !s.ok()) return s;
     if (Status s = readFlag(json, "cheap_small_props", where, link.cheapSmallProps); !s.ok()) return s;
     if (Status s = readFlag(json, "merge_parts", where, link.mergeParts); !s.ok()) return s;
+    if (Status s = readFlag(json, "interior_floors", where, link.interiorFloors); !s.ok()) return s;
     if (const auto lightDistance = json.find("light_distance"); lightDistance != json.end()) {
         if (!lightDistance->is_number() || lightDistance->get<double>() < 0.0 || lightDistance->get<double>() > kMaxLightDistance) {
             return fail(ErrorCode::BadFile, "\"light_distance\" must be a distance in metres from 0 to 10000.", where + "/light_distance");
@@ -796,6 +802,7 @@ Json engineLinkToJson(const EngineLinkOptions& link)
     json["gameplay"] = link.gameplay;
     json["starter_level"] = link.starterLevel;
     json["sync_after_build"] = link.syncAfterBuild;
+    if (!link.liveSync) json["live_sync"] = false;
     if (link.send != EngineSendSet{}) json["send"] = engineSendSetNames(link.send);
     if (!link.doorClass.empty()) json["door_class"] = link.doorClass;
     if (!link.windowClass.empty()) json["window_class"] = link.windowClass;
@@ -820,6 +827,7 @@ Json engineLinkToJson(const EngineLinkOptions& link)
     if (!link.openingsNear) json["openings"] = "always";
     if (link.openingsRadius != kDefaultOpeningsRadius) json["openings_radius"] = link.openingsRadius;
     if (link.packedLevel) json["packed_level"] = true;
+    if (link.interiorFloors) json["interior_floors"] = true;
     if (link.lightScale) json["light_scale"] = *link.lightScale;
     if (link.shadowsPerRoom != kDefaultShadowsPerRoom) json["shadows_per_room"] = link.shadowsPerRoom;
     if (link.allShadows) json["light_shadows"] = "all";
@@ -956,6 +964,7 @@ void applySharedExportOptions(ExportShaping& shaping, const SharedExportOptions&
     shaping.bakeWear = shaping.bakeWear || shared.bakeWear;
     shaping.splitInterior = shaping.splitInterior || shared.splitInterior;
     shaping.exteriorOnly = shaping.exteriorOnly || shared.exteriorVersion;
+    shaping.shellOnly = shaping.shellOnly || shared.shellOnly;
 }
 
 // Whether a link sends the grouped export.
@@ -1005,6 +1014,7 @@ Json exportOptionsToJson(const ExportOptions& options)
         for (const SharedKey& entry : kSharedKeys) {
             if (options.shared.*entry.member) shared[entry.key] = true;
         }
+        if (options.shared.shellOnly) shared[kShellOnlyKey] = true;
         json["shared"] = std::move(shared);
     }
     if (options.plain != PlainExportOptions{}) {

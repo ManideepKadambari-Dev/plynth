@@ -1,6 +1,7 @@
 #include "FileIo.h"
 
 #include "plynth/core/EngineLink.h"
+#include "plynth/core/LiveLink.h"
 #include "plynth/core/ProjectFiles.h"
 #include "plynth/core/UnrealLink.h"
 #include "plynth/core/UnrealPlugin.h"
@@ -10,7 +11,11 @@
 #include <chrono>
 #include <fstream>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <string_view>
+#include <thread>
+#include <vector>
 
 namespace plynth {
 
@@ -20,6 +25,11 @@ namespace {
 
 // How long the editor may take to import one building before the run counts as failed.
 constexpr std::chrono::seconds kUnrealDeliveryTimeout{30 * 60};
+// How long the editor gets to draw the building before the job with the furniture keeps it busy again.
+constexpr std::chrono::milliseconds kUnrealDrawTime{2000};
+// What a message adds when the send ended after the building came in and before its furniture did.
+constexpr std::string_view kUnrealFurnitureMissing =
+    " The building is in Unreal with plain boxes in place of its furniture. Send it again to bring the furniture in.";
 // How many of the editor's last output lines a failure message quotes.
 constexpr std::size_t kQuotedOutputLines = 3;
 
@@ -46,6 +56,37 @@ std::vector<std::string> resultNotes(const Json& answer)
         if (std::find(out.begin(), out.end(), note.get<std::string>()) == out.end()) out.push_back(note.get<std::string>());
     }
     return out;
+}
+
+// Joins what the job that showed the building did to the result of the job after it, so the report reads like that of one
+// send: what the first made counts as made, though the second found it there.
+void joinFirstJob(UnrealResult& result, const UnrealResult& first)
+{
+    for (const EngineAssetResult& made : first.assets) {
+        const auto same = std::find_if(result.assets.begin(), result.assets.end(), [&](const EngineAssetResult& a) { return a.path == made.path; });
+        if (same == result.assets.end()) {
+            result.assets.push_back(made);
+        } else if (same->action == "unchanged" || (same->action == "updated" && made.action == "created")) {
+            same->action = made.action;
+        }
+    }
+    for (const EngineActorResult& placed : first.actors) {
+        const auto same = std::find_if(result.actors.begin(), result.actors.end(), [&](const EngineActorResult& a) { return a.label == placed.label; });
+        if (same == result.actors.end()) result.actors.push_back(placed);
+        else if (same->action == "kept") same->action = placed.action;
+    }
+    for (const std::string& level : first.oldActorsElsewhere) {
+        if (std::find(result.oldActorsElsewhere.begin(), result.oldActorsElsewhere.end(), level) == result.oldActorsElsewhere.end())
+            result.oldActorsElsewhere.push_back(level);
+    }
+    result.ms += first.ms;
+}
+
+// Waits for a time, or until the run is stopped.
+void waitOrStop(std::chrono::milliseconds time, std::stop_token stop)
+{
+    const auto until = std::chrono::steady_clock::now() + time;
+    while (!stop.stop_requested() && std::chrono::steady_clock::now() < until) std::this_thread::sleep_for(std::chrono::milliseconds(50));
 }
 
 // The editor's node with the session of its Plynth Link: the project's link.json when it names this editor's process,
@@ -76,6 +117,18 @@ bool editorIsOpen(const UnrealEditorNode& node)
     const std::vector<UnrealProcess> running = runningUnrealProcesses();
     return std::any_of(running.begin(), running.end(), [&](const UnrealProcess& p) { return std::to_string(p.pid) == node.nodeId; });
 }
+
+// One command at a time goes to the editor, whose plugin refuses a second one.
+std::mutex& editorTurn()
+{
+    static std::mutex turn;
+    return turn;
+}
+
+// The script that takes live changes, how its answer line starts, and how long the editor may take.
+constexpr std::string_view kUnrealLiveScript = "plynth_live.py";
+constexpr std::string_view kUnrealLiveAnswer = "plynth_live: ";
+constexpr std::chrono::seconds kUnrealLiveTimeout{30};
 
 // The Unreal Engine link: finds the open editors and runs the Plynth script inside one through its Plynth Link plugin.
 class UnrealLink final : public EngineLink {
@@ -134,17 +187,21 @@ public:
         return checkUnrealPluginReady(node);
     }
 
-    // Writes the Unreal job, runs the Plynth script in the editor and reads what it did.
+    // Writes the Unreal job, runs the Plynth script in the editor and reads what it did. The first send of a building with
+    // much new furniture takes two jobs: the script shows the building with plain boxes for the furniture, then the same
+    // job runs again and builds the real furniture in their place.
     Status deliver(const EngineDelivery& delivery, EngineLinkReport& report,
                    const std::function<void(const EngineLinkProgress&)>& onProgress, std::stop_token stop) const override
     {
-        const auto progress = [&](std::string message) {
+        const auto progress = [&](std::string message, bool buildingShown = false) {
             if (!onProgress) return;
             EngineLinkProgress p;
             p.stage = EngineLinkStage::Delivering;
             p.message = std::move(message);
+            p.buildingShown = buildingShown;
             onProgress(p);
         };
+        const auto deliverStart = std::chrono::steady_clock::now();
         const fs::path scripts = unrealScriptsFolder();
         if (scripts.empty()) {
             return fail(ErrorCode::NotFound, "The Plynth scripts for Unreal Engine were not found. Install Plynth again.");
@@ -156,7 +213,6 @@ public:
         fs::create_directories(delivery.workFolder, ec);
         const fs::path jobFile = delivery.workFolder / pathFromUtf8(kUnrealJobFileName);
         const fs::path resultFile = delivery.workFolder / pathFromUtf8(kUnrealResultFileName);
-        fs::remove(resultFile, ec);
 
         EngineLinkReport::Timing timing;
         UnrealJobChecks checks;
@@ -186,40 +242,62 @@ public:
                 report.libraryReused = delivery.exported->libraryReused;
             }
         }
-        const Json job = makeUnrealJob(delivery, checks, resultFile);
+        Json job = makeUnrealJob(delivery, checks, resultFile);
         report.contentPath = job["content_path"].get<std::string>();
         const bool cleaning = delivery.action == EngineAction::CleanShared;
         const bool removing = delivery.action == EngineAction::Remove || cleaning;
         if (!removing && job["meshes"].empty()) {
             return fail(ErrorCode::InvalidValue, "The export wrote no building file to send to Unreal Engine.");
         }
-        if (const Status written = fileio::writeAtomic(jobFile, job.dump(2) + "\n"); !written.ok()) return written;
 
         const std::string command = "\"" + pathToUtf8(scripts / pathFromUtf8(kUnrealLinkScript)) + "\" \"" + pathToUtf8(jobFile) + "\"";
         const std::string project = node.projectName.empty() ? std::string("Unreal Engine") : node.projectName;
         progress(cleaning ? "Looking for unused shared materials in " + project + "."
                          : removing ? "Taking the building out of " + project + "." : "Importing the building into " + project + ".");
-        const UnrealCommandResult ran = runUnrealCommand(node, command, UnrealExecMode::ExecuteFile, kUnrealDeliveryTimeout, stop);
+        const std::lock_guard<std::mutex> turn(editorTurn());
         report.timing = timing;
-
         report.logFile = delivery.workFolder / L"editor.log";
         std::string log;
-        for (const std::string& line : ran.output) log += line + "\n";
-        if (!ran.result.empty()) log += "Result: " + ran.result + "\n";
-        fileio::writeAtomic(report.logFile, log);
-        if (!ran.status.ok()) return ran.status;
+        Json answer;
+        UnrealResult result;
+        // Runs the job in the editor and reads its result. The log keeps the lines of every job of the send.
+        const auto runJob = [&]() -> Status {
+            std::error_code old;
+            fs::remove(resultFile, old);
+            if (const Status written = fileio::writeAtomic(jobFile, job.dump(2) + "\n"); !written.ok()) return written;
+            const UnrealCommandResult ran = runUnrealCommand(node, command, UnrealExecMode::ExecuteFile, kUnrealDeliveryTimeout, stop);
+            for (const std::string& line : ran.output) log += line + "\n";
+            if (!ran.result.empty()) log += "Result: " + ran.result + "\n";
+            fileio::writeAtomic(report.logFile, log);
+            if (!ran.status.ok()) return ran.status;
 
-        std::ifstream in(resultFile, std::ios::binary);
-        if (!in) {
-            return fail(ErrorCode::EngineFailed, "Unreal Engine ran the Plynth script, but it wrote no result. " + lastLines(ran.output));
-        }
-        const Json answer = Json::parse(in, nullptr, false);
-        if (answer.is_discarded()) {
-            return fail(ErrorCode::EngineFailed, "The result of the Plynth script in Unreal Engine is not JSON. " + lastLines(ran.output));
-        }
-        const UnrealResult result = readUnrealResult(answer, delivery.jobId);
-        if (!result.status.ok()) {
-            return fail(ErrorCode::EngineFailed, result.status.message + " " + lastLines(ran.output));
+            std::ifstream in(resultFile, std::ios::binary);
+            if (!in) {
+                return fail(ErrorCode::EngineFailed, "Unreal Engine ran the Plynth script, but it wrote no result. " + lastLines(ran.output));
+            }
+            answer = Json::parse(in, nullptr, false);
+            if (answer.is_discarded()) {
+                return fail(ErrorCode::EngineFailed, "The result of the Plynth script in Unreal Engine is not JSON. " + lastLines(ran.output));
+            }
+            result = readUnrealResult(answer, delivery.jobId);
+            if (!result.status.ok()) {
+                return fail(ErrorCode::EngineFailed, result.status.message + " " + lastLines(ran.output));
+            }
+            return {};
+        };
+        if (const Status ran = runJob(); !ran.ok()) return ran;
+        const bool buildingFirst = result.ok && result.standIns > 0;
+        if (buildingFirst) {
+            const UnrealResult first = result;
+            timing.buildingMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - deliverStart).count();
+            timing.editorMs = first.ms;
+            report.timing = timing;
+            progress("The building is in " + project + ". The furniture is still coming.", true);
+            waitOrStop(kUnrealDrawTime, stop);
+            job.erase("quick_first");
+            const Status ran = stop.stop_requested() ? fail(ErrorCode::Cancelled, "The send was stopped.") : runJob();
+            if (!ran.ok()) return fail(ran.code, ran.message + std::string(kUnrealFurnitureMissing));
+            joinFirstJob(result, first);
         }
         if (!result.contentPath.empty()) report.contentPath = result.contentPath;
         timing.editorMs = result.ms;
@@ -256,9 +334,54 @@ public:
                                : removing ? "Removing the building in Unreal Engine failed." : "The import in Unreal Engine failed.";
             // The script stops before its first step when the editor has not loaded the plugin, and says why.
             const ErrorCode code = result.errorCode == "plugin_not_loaded" ? ErrorCode::EnginePluginMissing : ErrorCode::EngineFailed;
-            return fail(code, result.errorMessage.empty() ? std::string(what) : result.errorMessage);
+            return fail(code, (result.errorMessage.empty() ? std::string(what) : result.errorMessage) +
+                                  (buildingFirst ? std::string(kUnrealFurnitureMissing) : std::string()));
         }
         return {};
+    }
+
+    // Runs a live change in the editor that has the linked project open. The project's link file names that editor.
+    LiveReport live(const EngineTarget& target, const fs::path& message, std::stop_token stop) const override
+    {
+        LiveReport report;
+        const auto skip = [&](std::string why) {
+            report.skipped = true;
+            report.message = std::move(why);
+            return report;
+        };
+        const UnrealLinkFile link = readUnrealLinkFile(target.projectRoot);
+        UnrealEditorNode node;
+        node.nodeId = std::to_string(link.pid);
+        node.projectRoot = target.projectRoot;
+        node.projectName = target.projectName;
+        if (!link.status.ok() || !editorIsOpen(node)) return skip(std::string(kUnrealClosed));
+        node.port = link.port;
+        node.token = link.token;
+        const fs::path scripts = unrealScriptsFolder();
+        if (scripts.empty()) {
+            report.status = fail(ErrorCode::NotFound, "The Plynth scripts for Unreal Engine were not found. Install Plynth again.");
+            return report;
+        }
+        const std::string command = "\"" + pathToUtf8(scripts / pathFromUtf8(kUnrealLiveScript)) + "\" \"" + pathToUtf8(message) + "\"";
+        const std::unique_lock<std::mutex> turn(editorTurn(), std::try_to_lock);
+        if (!turn.owns_lock()) return skip("A send to Unreal Engine is running.");
+        const UnrealCommandResult ran = runUnrealCommand(node, command, UnrealExecMode::ExecuteFile, kUnrealLiveTimeout, stop);
+        if (!ran.status.ok()) {
+            report.status = ran.status;
+            return report;
+        }
+        for (const std::string& line : ran.output) {
+            const std::size_t at = line.find(kUnrealLiveAnswer);
+            if (at == std::string::npos) continue;
+            const Json answer = Json::parse(line.substr(at + kUnrealLiveAnswer.size()), nullptr, false);
+            if (!answer.is_object()) continue;
+            report.changed = answer.value("changed", 0);
+            report.needsBuild = answer.value("needs_build", false);
+            report.message = answer.value("message", std::string());
+            return report;
+        }
+        report.status = fail(ErrorCode::EngineFailed, "Unreal Engine did not answer the live change. " + lastLines(ran.output));
+        return report;
     }
 };
 

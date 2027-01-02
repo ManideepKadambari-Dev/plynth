@@ -4,7 +4,7 @@ import os
 
 import unreal
 
-from .. import assembly, components, copy_values, importing, instance_plan, looks, shared_content, texture_settings, ue
+from .. import assembly, components, copy_values, facts, importing, instance_plan, interior_floors, kept, looks, shared_content, texture_settings, ue
 from .. import user_slots
 from .. import openings_near as near
 from .. import blueprint_plan as bp
@@ -62,9 +62,11 @@ def run(ctx):
         return entry is not None and instance_plan.kit_tiling(entry) is not None
 
     back = ctx.slot_key(BACK_SLOT) if ctx.pack else None
+    to_edge = draws_to_edge()
+    ctx.components, limits = interior_floors.limited(ctx.components, found, assembly.glass_reach_m, bp.is_inside, to_edge)
     ctx.components, needed = looks.apply(ctx.components, found, lambda item: mesh_keys(ctx, item), is_glass,
                                          needs_kit, lambda key: is_glass(key) or (back is not None and key == back),
-                                         assembly.glass_reach_m, draws_to_edge())
+                                         assembly.glass_reach_m, to_edge)
     for key, kind in needed:
         make_version(ctx, entries, key, kind, interiors)
     shared = share_copy_values(ctx, entries)
@@ -79,6 +81,13 @@ def run(ctx):
     if shared:
         summary.append("%d materials show their colour and roughness from the components' custom data on a shared "
                        "instance" % shared)
+    if limits:
+        ctx.result.note("%s: the rooms of each floor stop drawing from %g m away, when the floor's windows are closed."
+                        % (bp.blueprint_name(ctx.building), max(limits.values())))
+    elif any(interior_floors.part_of(item) for item in ctx.components):
+        ctx.result.note("%s: the rooms of each floor draw at any distance, because the windows stay clear at any distance. "
+                        "Set a far glass distance so the floors can stop drawing far away."
+                        % bp.blueprint_name(ctx.building))
     if summary:
         ctx.result.note("%s looks: %s." % (bp.blueprint_name(ctx.building), "; ".join(summary)))
 
@@ -90,11 +99,14 @@ def mesh_keys(ctx, item):
     path = item["values"].get("mesh")
     if bp.send_group(item["group"]) not in (getattr(ctx, "groups", None) or bp.SEND_GROUPS):
         return []
-    mesh = ue.load(path) if path else None
-    if mesh is None:
+    slots = facts.book().get(path, "slots") if path else None
+    if slots is None:
         return []
-    library = library_slot_keys(ctx)
-    return [shown_key(ctx, slot, library) for slot in ue.try_get(mesh, "static_materials", []) or []]
+    docs = getattr(ctx, "library_docs", None)
+    held = getattr(ctx, "library_keys", None)
+    if held is None or held[0] is not docs:
+        held = ctx.library_keys = (docs, library_slot_keys(ctx))
+    return [key_of_slot(ctx, names, shown, held[1]) for _, names, shown in slots]
 
 
 # Returns the key of a mesh slot: the one the materials file, or a library asset's own, gives its exact name, or the one
@@ -102,15 +114,19 @@ def mesh_keys(ctx, item):
 # (issue 283): the many slots of a library asset, such as a car, all shortened to one key of another slot, and its far
 # glass twin put that one material on every slot. "" when no key fits.
 def shown_key(ctx, slot, library):
-    names = user_slots.slot_names(slot)
+    return key_of_slot(ctx, user_slots.slot_names(slot), user_slots.material_path(ue.try_get(slot, "material_interface")),
+                       library)
+
+
+# Returns what shown_key does for a slot given as its names and the package path of its material.
+def key_of_slot(ctx, names, shown, library):
     for name in names:
         exact = ctx.slot_keys.get(name.lower()) or library.get(name.lower())
         if exact:
             return exact
-    shown = user_slots.material_path(ue.try_get(slot, "material_interface"))
     for name in names:
         key = ctx.slot_key(name)
-        if key and shown and shown == user_slots.material_path(ctx.instances.get(key)):
+        if key and shown and shown == kept.path_of(ctx.instances, key):
             return key
     return ""
 
@@ -133,7 +149,7 @@ def make_version(ctx, entries, key, kind, interiors):
     weathering = (ctx.doc or {}).get("weathering") is not None
     wanted = instance_plan.plan(entry, ctx.texture_assets, weathering, ctx.looks["shape_wear"])
     if kind == looks.FAR:
-        version_plan = instance_plan.opaque_glass_plan(entry, wanted)
+        version_plan = instance_plan.opaque_glass_plan(entry, wanted, ctx.looks.get("room_colour"))
     elif kind == looks.INTERIOR:
         version_plan = instance_plan.interior_plan(entry, wanted, interiors)
     else:
@@ -193,7 +209,7 @@ def copy_split(ctx, entry, weathering):
         return None
     if ctx.library is not None and instance_plan.shared_reference(entry) is not None:
         return None
-    own = user_slots.material_path(ctx.instances.get(entry["key"]))
+    own = kept.path_of(ctx.instances, entry["key"])
     if not shared_content.is_shared(own) or own in ctx.edited:
         return None
     return copy_values.split(instance_plan.plan(entry, ctx.texture_assets, weathering, ctx.looks["shape_wear"]))
@@ -203,18 +219,14 @@ def copy_split(ctx, entry, weathering):
 # for a slot that shows something else, such as the user's own material.
 def own_slot_keys(ctx, item):
     path = item["values"].get("mesh")
-    mesh = ue.load(path) if path else None
-    if mesh is None:
-        return []
     keys = []
-    for slot in ue.try_get(mesh, "static_materials", []) or []:
+    for _, names, shown in (facts.book().get(path, "slots") if path else None) or []:
         key = ""
-        for name in user_slots.slot_names(slot):
+        for name in names:
             key = ctx.slot_key(name) or ""
             if key:
                 break
-        shown = user_slots.material_path(ue.try_get(slot, "material_interface"))
-        keys.append(key if key and shown and shown == user_slots.material_path(ctx.instances.get(key)) else "")
+        keys.append(key if key and shown and shown == kept.path_of(ctx.instances, key) else "")
     return keys
 
 

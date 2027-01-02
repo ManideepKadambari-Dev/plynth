@@ -22,6 +22,14 @@ def is_user_material(ctx, material):
     return ue.get_tag(material, ue.TAG_BUILDING) != ctx.building
 
 
+# Returns what is_user_material says of the material at a package path, an empty text for none.
+def is_user_path(ctx, path):
+    from . import facts
+    if not path or path in ENGINE_DEFAULTS or facts.book().tag(path, TAG_LIBRARY):
+        return False
+    return facts.book().tag(path, ue.TAG_BUILDING) != ctx.building
+
+
 # Returns the names a mesh slot is known by, the slot's own name first.
 def slot_names(slot):
     names = []

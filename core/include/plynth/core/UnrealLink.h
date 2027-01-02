@@ -168,7 +168,7 @@ struct UnrealJobChecks {
 //    "looks": {"variation": null or {"tint": [r, g, b], "wear", "dirt", "random"},
 //              "copies": [{"label": "My_Flat2", "tint", "wear", "dirt", "random"}], "shape_wear": true,
 //              "far_glass": null or {"distance": 60}, "fake_interiors": false}
-//             (issues 245, 253 and 257; only when one of them is set, unrealLooksJson),
+//             (issues 245, 253 and 257; only when one of them is set, unrealLooksJson), shell_only (only when true),
 //    "nanite": false, "lods": false, "light_distance": 25 (each only when the link's setting is not the default: Nanite
 //              on, distance versions on, lights fading out at kDefaultLightDistance metres),
 //    "cheap_small_props": false (issue 274, only when the link turns it off: small props keep Lumen's distance
@@ -179,6 +179,9 @@ struct UnrealJobChecks {
 //              and become real actors within kDefaultOpeningsRadius metres of the player),
 //    "packed_level": true (issue 276, only when the link's packedLevel is on: also make LV_<Building>_Packed and
 //              BPP_<Building> in the building's folder),
+//    "quick_first": true (0.7.0, only with action "send" and a library manifest: when this is the first send of the
+//              building and making its library furniture would take long, show the building with plain boxes in place of
+//              the missing furniture and answer with "stand_ins"; the same job without this key then builds the rest),
 //    "light_scale": 0.005 (0.6.0, only when the link sets one: every light gets that share of its real lumens instead
 //              of the share the editor side takes from the level's sun or moon),
 //    "export_choices": {"streaming_textures": [...], "far_proxy": {...}, "cull_classes": [{"name": "tiny",
@@ -208,9 +211,10 @@ Json makeUnrealJob(const EngineDelivery& delivery, const UnrealJobChecks& checks
                    const std::filesystem::path& resultFile);
 
 // The job's "looks" from a link's options: the Blueprint's variation, the placed copies with their own, whether the
-// meshes carry the baked shape layer (shared.bakeWear), the far glass distance and the fake interiors. Null when none of
-// them is set.
-Json unrealLooksJson(const EngineLinkOptions& options, const SharedExportOptions& shared = {});
+// meshes carry the baked shape layer (shared.bakeWear), the far glass distance with the mean colour of the rooms
+// behind it when that is known, and the fake interiors. Null when none of them is set.
+Json unrealLooksJson(const EngineLinkOptions& options, const SharedExportOptions& shared = {},
+                     const std::optional<std::array<double, 3>>& roomColour = {});
 
 // One check the script ran (headless test only). status "pass", "warning" or "fail". Ids: "scale" (the meshes'
 // box in centimetres holds expected_bounds times 100, Y mirrored as Unreal's FBX import does, within 0.5 cm,
@@ -256,6 +260,7 @@ struct UnrealCheck {
 //                 when the open level has no World Partition),
 //    "packed": {"blueprint": "/Game/Plynth/My_Flat/BPP_My_Flat", "level": "/Game/Plynth/My_Flat/LV_My_Flat_Packed"}
 //              (optional, version 2, issue 276: only when the job asked for packed_level and both were made),
+//    "stand_ins": 42 (optional, version 2, 0.7.0: only after a quick_first job that left library meshes as plain boxes),
 //    "checks": [{"id", "status", "message"}], "screenshot": null or "D:/.../shot.png", "ms": 5400}
 // Error codes: "not_editor" (run outside the editor), "bad_job", "folder_taken" (the folder belongs to another
 // project), "import_failed", "material_failed", "level_failed", "plugin_not_loaded" (the Plynth Link plugin is not loaded
@@ -272,6 +277,7 @@ struct UnrealResult {
     std::vector<EngineActorResult> actors;
     std::vector<EngineSlotResult> userSlots;
     int instances = 0; // instances placed
+    int standIns = 0;  // library meshes that are plain boxes until the job runs again without quick_first
     int shaderPermutations = 0; // switch and override combinations of the master the instances use
     // Result version 2.
     std::string blueprint;                         // the Blueprint's path; empty when none was made

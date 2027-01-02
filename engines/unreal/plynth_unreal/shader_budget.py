@@ -13,6 +13,11 @@ MASTERS = {
         "reason": "The far version of a building keeps one baked picture on a plain rough surface, so it needs no switch "
                   "and no instance of the master, and it draws only beyond the far distance.",
     },
+    "M_Plynth_Hidden_Live": {
+        "maker": "live_meshes.py",
+        "reason": "A live change of a window hides the old panes in the building's one glass mesh with a material that "
+                  "draws nothing. It is masked, which the master is not, and the next full send deletes it.",
+    },
     "M_Plynth_HLOD_Far1": {
         "maker": "steps/hlod_material.py",
         "reason": "The simplified far mesh of Plynth's parent HLOD layer is drawn by the engine's own HLOD flatten "

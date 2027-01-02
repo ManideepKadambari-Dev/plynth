@@ -16,7 +16,10 @@
 #include <fstream>
 #include <limits>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <set>
+#include <string_view>
 #include <system_error>
 #include <thread>
 #include <utility>
@@ -34,6 +37,9 @@ constexpr double kSmallestMap = 32.0;
 constexpr double kLargestMap = 2048.0;
 constexpr int kPaddingTexels = 2;
 constexpr std::size_t kDenseTriangles = 50000;
+constexpr std::string_view kCacheFolder = "cache";
+constexpr std::string_view kLinkLayouts = "lightmaps-link";
+constexpr std::string_view kPlainLayouts = "lightmaps-plain";
 constexpr char kLayoutMark[8] = {'P', 'L', 'Y', 'L', 'M', 'A', 'P', '2'};
 
 // Frees an atlas when it goes out of use.
@@ -225,9 +231,17 @@ std::optional<LightmapLayout> readLightmapLayout(const fs::path& file) {
     return layout;
 }
 
+fs::path sentLightmapFolder(const fs::path& build) {
+    return build / kCacheFolder / kLinkLayouts;
+}
+
 }
 
 namespace {
+
+using nativekit::kCacheFolder;
+using nativekit::kLinkLayouts;
+using nativekit::kPlainLayouts;
 
 constexpr int kLightmapOrder = 95;
 constexpr int kLateLightmapOrder = 290;
@@ -284,6 +298,50 @@ std::vector<std::size_t> meshesToUnwrap(const NativeScene& scene, const nativeex
     return out;
 }
 
+// The layouts of small meshes that live changes made, kept while the program runs, since the next change needs most again.
+class LiveLayouts {
+public:
+    std::shared_ptr<const nativekit::LightmapLayout> find(const std::string& name) {
+        const std::lock_guard<std::mutex> guard(lock_);
+        const auto at = layouts_.find(name);
+        return at == layouts_.end() ? nullptr : at->second;
+    }
+
+    void keep(const std::string& name, std::shared_ptr<const nativekit::LightmapLayout> layout) {
+        const std::lock_guard<std::mutex> guard(lock_);
+        if (points_ > kMostPoints) {
+            layouts_.clear();
+            points_ = 0;
+        }
+        points_ += layout->uv.size();
+        layouts_.emplace(name, std::move(layout));
+    }
+
+private:
+    static constexpr std::size_t kMostPoints = 2000000;
+    std::mutex lock_;
+    std::map<std::string, std::shared_ptr<const nativekit::LightmapLayout>> layouts_;
+    std::size_t points_ = 0;
+};
+
+// The layout of a mesh of a live change. One that was sent has the layout of the send. A large mesh that differs goes without
+// until the next send, since cutting it up takes longer than everything else a live change does.
+std::shared_ptr<const nativekit::LightmapLayout> liveLayout(const NativeMesh& mesh, const fs::path& sent) {
+    static LiveLayouts kept;
+    const std::string name = layoutFileName(mesh);
+    if (std::shared_ptr<const nativekit::LightmapLayout> known = kept.find(name)) {
+        return known;
+    }
+    std::optional<nativekit::LightmapLayout> made =
+        mesh.indices.size() / 3 >= kKeptTriangles ? nativekit::readLightmapLayout(sent / name) : nativekit::makeLightmapLayout(mesh);
+    if (!made) {
+        return nullptr;
+    }
+    auto layout = std::make_shared<const nativekit::LightmapLayout>(std::move(*made));
+    kept.keep(name, layout);
+    return layout;
+}
+
 // Gives the meshes of an export a UV map for baked light, in which no two surfaces share a spot. It runs before the
 // distance versions, which share the points of the full mesh, and once more after the steps that add meshes. The unwrap of
 // a large mesh is kept in the build folder, so an export after a small change works out only the meshes that changed.
@@ -301,8 +359,10 @@ public:
         }
         NativeScene& scene = context.scene;
         const std::vector<std::size_t> todo = meshesToUnwrap(scene, *state);
-        const fs::path kept = state->work.empty() ? fs::path()
-                                                  : state->work.parent_path() / "cache" / (state->link ? "lightmaps-link" : "lightmaps-plain");
+        const bool live = !state->sentLightmaps.empty();
+        const fs::path kept = live || state->work.empty()
+                                  ? fs::path()
+                                  : state->work.parent_path() / kCacheFolder / (state->link ? kLinkLayouts : kPlainLayouts);
         std::error_code ec;
         if (!kept.empty() && !todo.empty()) {
             fs::create_directories(kept, ec);
@@ -320,6 +380,14 @@ public:
                     return;
                 }
                 NativeMesh& mesh = scene.meshes[todo[k]];
+                if (live) {
+                    const std::shared_ptr<const nativekit::LightmapLayout> layout = liveLayout(mesh, state->sentLightmaps);
+                    if (layout && nativekit::applyLightmapLayout(mesh, *layout)) {
+                        done[k] = 1;
+                        setMeshHash(mesh);
+                    }
+                    continue;
+                }
                 if (!kept.empty() && mesh.indices.size() / 3 >= kKeptTriangles) {
                     files[k] = layoutFileName(mesh);
                     const std::optional<nativekit::LightmapLayout> before = nativekit::readLightmapLayout(kept / files[k]);

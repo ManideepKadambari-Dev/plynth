@@ -25,7 +25,7 @@ class Template:
             raise AttributeError(name)
         return self.props[name]
 
-    def set_editor_property(self, name, value):
+    def set_editor_property(self, name, value, notify=None):
         self.props[name] = value
 
 
@@ -184,6 +184,110 @@ class ChangingTemplateTests(unittest.TestCase):
             ue.try_set(template, "attenuation_radius", 500.0)
         self.assertEqual(writes, [("intensity", "never"), ("attenuation_radius", None)])
         self.assertEqual(template.props["intensity"], 900.0)
+
+    # The engine keeps its own copy of the draw distance and the mesh, which only its own calls bring in line.
+    def test_a_quiet_draw_distance_and_mesh_go_through_the_engine_calls(self):
+        calls = []
+
+        class Part(Template):
+            def set_cull_distance(self, value):
+                calls.append(value)
+                self.props["ld_max_draw_distance"] = value
+
+            def set_static_mesh(self, mesh):
+                calls.append(mesh)
+                self.props["static_mesh"] = mesh
+                return True
+
+        template = Part(ld_max_draw_distance=0.0, static_mesh=None)
+        with mock.patch.object(unreal, "PropertyAccessChangeNotifyMode", mock.Mock(NEVER="never"), create=True):
+            with ue.changing_template(quiet=True):
+                ue.try_set(template, "ld_max_draw_distance", 4000.0)
+                ue.try_set(template, "ld_max_draw_distance", 4000.0)
+                ue.try_set(template, "static_mesh", "chair")
+        self.assertEqual(calls, [4000.0, "chair"])
+
+    # A placed building shows the new value, except where the user set their own.
+    def test_placed_copies_follow_a_quiet_write(self):
+        class Part(Template):
+            def set_editor_property(self, name, value, notify=None):
+                self.props[name] = value
+
+        template, same, own = Part(static_mesh="wall"), Part(static_mesh="wall"), Part(static_mesh="mine")
+        with mock.patch.object(unreal, "PropertyAccessChangeNotifyMode", mock.Mock(NEVER="never"), create=True):
+            with ue.changing_template(quiet=True, copies=[same, own]):
+                with ue.changing_template(quiet=True):
+                    ue.try_set(template, "static_mesh", "wall with a window")
+            ue.try_set(template, "static_mesh", "later")
+        self.assertEqual([template.props["static_mesh"], same.props["static_mesh"], own.props["static_mesh"]],
+                         ["later", "wall with a window", "mine"])
+
+    # A part is hidden from the engine's search while it is written and shown again after, also for a value that can only be
+    # written to a pattern.
+    def test_a_part_is_hidden_while_it_is_written(self):
+        class Part(Template):
+            hidden = False
+
+            def set_editor_property(self, name, value, notify=None):
+                writes.append((name, self.hidden))
+                if name == "pattern_only" and self.hidden:
+                    raise RuntimeError("not on a placed part")
+                self.props[name] = value
+
+        def hide(part, on):
+            part.hidden = on
+            return True
+
+        writes, part = [], Part(intensity=1.0, pattern_only=True)
+        with mock.patch.object(unreal, "PropertyAccessChangeNotifyMode", mock.Mock(NEVER="never"), create=True):
+            with ue.changing_template(quiet=True, hide=hide):
+                self.assertTrue(ue.try_set(part, "intensity", 2.0))
+                self.assertTrue(ue.try_set(part, "pattern_only", False))
+            ue.try_set(part, "intensity", 3.0)
+        self.assertEqual([("intensity", True), ("pattern_only", True), ("pattern_only", False), ("intensity", False)], writes)
+        self.assertEqual((False, 3.0, False), (part.hidden, part.props["intensity"], part.props["pattern_only"]))
+
+
+class EngineList:
+    # A list as the engine gives it, which is no Python list.
+    def __init__(self, items):
+        self.items = items
+
+    def __iter__(self):
+        return iter(self.items)
+
+    def __len__(self):
+        return len(self.items)
+
+    def __getitem__(self, index):
+        return self.items[index]
+
+    def __str__(self):
+        return str([item and item.path for item in self.items])
+
+
+class LostMaterials(unittest.TestCase):
+    # A slot the plan leaves empty is not lost, and a repaired part is not reported as changed by the user.
+    def test_the_engines_own_list_is_compared(self):
+        old, new = Material("/Game/Plynth/Old"), Material("/Game/Plynth/New")
+        before = {"override_materials": EngineList([None, old])}
+        same = state.without_lost_materials(before, {"override_materials": EngineList([None, new])})
+        self.assertIs(same, before)
+        after = {"override_materials": EngineList([new, new])}
+        filled = state.without_lost_materials(before, after)
+        self.assertEqual(state.decide(filled, after, {"override_materials": "x"})[0], [])
+
+    # A slot whose material was deleted is filled from the plan, and a slot with the user's own material keeps it.
+    def test_an_empty_slot_is_no_choice_of_the_user(self):
+        old, new, mine = Material("/Game/Plynth/Old"), Material("/Game/Plynth/New"), Material("/Game/Mine")
+        last = {"override_materials": state.fingerprint([old, old])}
+        for held, stays in (([None, old], []), ([None, None], []), ([None, mine], ["override_materials"])):
+            template = Template(override_materials=held)
+            with mock.patch.object(components, "write",
+                                   lambda ctx, made, item: made.set_editor_property("override_materials", [new, new])):
+                _, kept = components.guarded_write(None, template, {"name": "Shell"}, last)
+            self.assertEqual(kept, stays)
+            self.assertEqual(template.props["override_materials"], [new, mine if stays else new])
 
 
 if __name__ == "__main__":

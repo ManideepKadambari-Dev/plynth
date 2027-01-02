@@ -98,7 +98,8 @@
         "trim_sheets": { "description": "Put the pictures of trims on shared trim sheets in every export and send.", "const": true },
         "bake_wear": { "description": "Write the vertex colour layer Plynth_Shape in every export and send.", "const": true },
         "split_interior": { "description": "Rooms as separate meshes: cut the building into the faces that look into rooms and the rest, so the engine can hide the rooms while the player is outside.", "const": true },
-        "exterior_version": { "description": "Also make an outside only version of the building with every opening closed by a back plane.", "const": true }
+        "exterior_version": { "description": "Also make an outside only version of the building with every opening closed by a back plane.", "const": true },
+        "shell_only": { "description": "0.7.0. Make nothing but the outside of the building, with pictures of its rooms behind the windows, in every export and send.", "const": true }
       },
       "default": {}
     },
@@ -154,9 +155,11 @@
         "openings": { "description": "How doors and windows reach Unreal Engine. near: they are still meshes of the building and become real door and window actors only near the player. always: every one is a real actor everywhere. Written only when always.", "enum": ["near", "always"], "default": "near" },
         "openings_radius": { "description": "The distance in metres from the player within which doors and windows are real actors. Written only when not 30.", "type": "number", "exclusiveMinimum": 0, "maximum": 10000, "default": 30 },
         "packed_level": { "description": "Issue 276: also send the building as a packed level (LV_<Building>_Packed and the Packed Level Actor BPP_<Building>) made of its still meshes, for static buildings nobody enters. Written only when true.", "const": true },
+        "interior_floors": { "description": "0.7.0. The inside of a building with 4 floors or more is sent to Unreal Engine apart, one Blueprint for each floor, so a game can load and draw it floor by floor. Written only when true.", "const": true },
         "light_scale": { "description": "0.6.0. A fixed multiplier on the real lumens of every light the link sends to Unreal Engine, in place of the rule that follows the level's sun or moon. Written only when set; missing or auto is that rule.", "oneOf": [ { "const": "auto" }, { "type": "number", "exclusiveMinimum": 0, "maximum": 100 } ], "default": "auto" },
         "shadows_per_room": { "description": "0.6.1 (issue 281). How many real lights in one room cast shadows in Unreal Engine, the room's main light first; 0 for none. Written only when not 1.", "type": "integer", "minimum": 0, "maximum": 16, "default": 1 },
         "light_shadows": { "description": "0.6.1 (issue 281). all: every real light casts shadows with no limit, as before 0.6.1. Written only when all.", "enum": ["room", "all"], "default": "room" },
+        "live_sync": { "description": "0.7.0. Show changes of furniture, lights, paint, walls, windows and doors in the target editor while the plan is edited in the app, without a build, once the building has been sent and while that editor is open. Written only when off.", "type": "boolean", "default": true },
         "sync_after_build": { "description": "Update the building in the target editor after every successful build while that editor is open.", "type": "boolean", "default": true },
         "target": {
           "description": "The editor project the building was last delivered into. null before the first delivery.",

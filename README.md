@@ -69,6 +69,8 @@ The plan is kept in metres in a plain JSON project. Building and exporting need 
 - **Lighter exports with the same look.** Repeated items share one mesh, equal materials and pictures are written once, and nothing visible changes.
 - **A shared Unreal library.** One master material, material instances, and every shared asset and texture go once into `Content/Plynth/Library/`. A second building sends only what is new.
 - **Nanite ready.** Building meshes are split by floor and arrive in Unreal with Nanite on, at full detail.
+- **Live sync.** Moves, paint, lights, walls, windows and doors show in the open Unreal editor as you edit, without a build or a send.
+- **Large buildings.** Send the rooms floor by floor, so a game loads them near the player, or only the outside with pictures of the rooms behind the windows.
 
 ## Features
 

@@ -12,6 +12,8 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 
+#include <algorithm>
+
 namespace plynth::app {
 
 namespace {
@@ -107,7 +109,10 @@ void InspectorSection::addRow(const QString& label, QWidget* field, const QStrin
     t.setText(name, TextRole::Label);
     Theme::setRole(name, Role::Hint);
     name->setFixedWidth(t.labelColumn());
-    name->setMinimumHeight(t.controlHeight());
+    // A label wider than its column takes more lines instead of being cut off.
+    const QRect lines = name->fontMetrics().boundingRect(QRect(0, 0, t.labelColumn(), QWIDGETSIZE_MAX), Qt::TextWordWrap, label);
+    name->setWordWrap(name->fontMetrics().horizontalAdvance(label) > t.labelColumn());
+    name->setMinimumHeight(std::max(t.controlHeight(), lines.height()));
     name->setBuddy(field);
     grid_->addWidget(name, rows_, 0, Qt::AlignLeft | Qt::AlignVCenter);
     grid_->addWidget(field, rows_, 1);

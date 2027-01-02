@@ -1,4 +1,4 @@
-from .. import instance_plan, ue
+from .. import instance_plan, stand_ins, ue
 from ..registry import check
 from ..steps.library_meshes import asset_folder
 
@@ -12,8 +12,11 @@ def run(ctx):
     problems = []
     for item in ctx.library["assets"]:
         for mesh in item["meshes"]:
-            if ue.load(asset_folder(ctx, item) + "/" + mesh["name"]) is None:
+            path = asset_folder(ctx, item) + "/" + mesh["name"]
+            if ue.load(path) is None:
                 problems.append("%s is missing" % mesh["name"])
+            elif stand_ins.is_stand_in(path):
+                problems.append("%s is still a plain box" % mesh["name"])
     for entry in (ctx.doc or {}).get("materials", []):
         reference = instance_plan.shared_reference(entry)
         instance = ctx.instances.get(entry["key"])

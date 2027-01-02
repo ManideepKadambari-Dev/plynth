@@ -1,5 +1,7 @@
 #include "FarBake.h"
 
+#include <plynth/core/ProjectFiles.h>
+
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
 #include <xatlas.h>
@@ -108,6 +110,11 @@ public:
         return ok_ ? base_.cols : 1;
     }
 
+    // Reads the picture now instead of at its first use.
+    void ready() {
+        std::call_once(loaded_, [&] { load(); });
+    }
+
 private:
     static int wrap(int i, int n) {
         i %= n;
@@ -123,8 +130,12 @@ private:
     void load() {
         std::ifstream in(file_, std::ios::binary);
         if (!in) return;
-        std::vector<char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-        if (bytes.empty()) return;
+        in.seekg(0, std::ios::end);
+        const std::streamoff length = in.tellg();
+        if (length <= 0) return;
+        std::vector<char> bytes(static_cast<std::size_t>(length));
+        in.seekg(0);
+        if (!in.read(bytes.data(), static_cast<std::streamsize>(length))) return;
         cv::Mat decoded = cv::imdecode(cv::Mat(1, static_cast<int>(bytes.size()), CV_8U, bytes.data()), cv::IMREAD_UNCHANGED);
         if (decoded.empty()) return;
         if (decoded.depth() == CV_16U) {
@@ -472,7 +483,7 @@ ColourSampler::ColourSampler(std::vector<BakeMaterial> materials) : impl_(std::m
     std::map<std::string, int> byFile;
     for (std::size_t m = 0; m < impl_->materials.size(); ++m) {
         if (impl_->materials[m].texture.empty()) continue;
-        const auto found = byFile.emplace(impl_->materials[m].texture.generic_string(), static_cast<int>(impl_->textures.size()));
+        const auto found = byFile.emplace(pathToUtf8(impl_->materials[m].texture), static_cast<int>(impl_->textures.size()));
         if (found.second) impl_->textures.push_back(std::make_unique<Texture>(impl_->materials[m].texture));
         impl_->textureOf[m] = found.first->second;
     }
@@ -641,17 +652,17 @@ struct OpenView::Impl {
         split(children + 1);
     }
 
-    // Says whether a copy in or under a node is in the way of a ray.
-    bool blocked(std::size_t at, V3 origin, V3 dir) const {
+    // Says whether a copy in or under a node is in the way of a ray of a length.
+    bool blocked(std::size_t at, V3 origin, V3 dir, float length = 1e5f) const {
         const Node& node = nodes[at];
         if (!node.box.meets(origin, dir)) return false;
-        if (node.children != 0) return blocked(node.children, origin, dir) || blocked(node.children + 1, origin, dir);
+        if (node.children != 0) return blocked(node.children, origin, dir, length) || blocked(node.children + 1, origin, dir, length);
         for (std::size_t i = node.first; i < node.last; ++i) {
             const Copy& copy = copies[i];
             if (!copy.box.meets(origin, dir)) continue;
             const Shared& own = shared[copy.shared];
             const auto blocks = [&](std::uint32_t t) { return !ignored || !ignored(placed(*own.mesh, copy.toWorld, t)); };
-            if (own.tree->meets(turned(copy.toMesh, origin, true), turned(copy.toMesh, dir, false), 1e5f, blocks)) return true;
+            if (own.tree->meets(turned(copy.toMesh, origin, true), turned(copy.toMesh, dir, false), length, blocks)) return true;
         }
         return false;
     }
@@ -730,11 +741,80 @@ OpenView::OpenView(const std::vector<Place>& places, const std::vector<std::arra
 
 OpenView::~OpenView() = default;
 
+bool OpenView::open(const std::array<double, 3>& from, const std::array<double, 3>& way, double length) const {
+    const V3 origin{static_cast<float>(from[0]), static_cast<float>(from[1]), static_cast<float>(from[2])};
+    const V3 dir{static_cast<float>(way[0]), static_cast<float>(way[1]), static_cast<float>(way[2])};
+    const float most = static_cast<float>(length);
+    if (impl_->loose->meets(origin, dir, most, [](std::uint32_t) { return true; })) return false;
+    return impl_->nodes.empty() || !impl_->blocked(0, origin, dir, most);
+}
+
 bool OpenView::sees(const std::array<Float3, 3>& p) const {
     return looksOut(p[0], p[1], p[2], [&](V3 origin, V3 dir) {
         if (impl_->loose->meets(origin, dir, 1e5f, [](std::uint32_t) { return true; })) return true;
         return !impl_->nodes.empty() && impl_->blocked(0, origin, dir);
     });
+}
+
+namespace {
+
+constexpr int kViewDirections = 32;
+constexpr double kViewSampleSpacing = 0.75; // metres between the points looked from
+constexpr int kViewMostSteps = 8;
+
+// Directions spread evenly over the half sphere round the z axis, the straight one first.
+std::array<V3, kViewDirections> halfSphere() {
+    std::array<V3, kViewDirections> out{};
+    const double golden = 3.14159265358979323846 * (3.0 - std::sqrt(5.0));
+    for (int i = 0; i < kViewDirections; ++i) {
+        const double z = 1.0 - 0.95 * i / (kViewDirections - 1);
+        const double r = std::sqrt(std::max(0.0, 1.0 - z * z));
+        out[static_cast<std::size_t>(i)] = {static_cast<float>(r * std::cos(golden * i)), static_cast<float>(r * std::sin(golden * i)), static_cast<float>(z)};
+    }
+    return out;
+}
+
+}
+
+bool OpenView::seesFromAnywhere(const std::array<Float3, 3>& p, const Stops& alsoBlocked) const {
+    static const std::array<V3, kViewDirections> directions = halfSphere();
+    const V3 a = fromFloat3(p[0]);
+    const V3 b = fromFloat3(p[1]);
+    const V3 c = fromFloat3(p[2]);
+    const V3 ab = sub(b, a);
+    const V3 ac = sub(c, a);
+    const V3 bc = sub(c, b);
+    const V3 cr = cross3(ab, ac);
+    const float length = std::sqrt(dot3(cr, cr));
+    if (length < 1e-12f) return false;
+    const V3 n{cr.x / length, cr.y / length, cr.z / length};
+    // Two directions along the triangle, whichever axis the normal is farthest from.
+    const V3 helper = std::abs(n.z) < 0.9f ? V3{0.0f, 0.0f, 1.0f} : V3{1.0f, 0.0f, 0.0f};
+    V3 t = cross3(helper, n);
+    const float size = std::sqrt(dot3(t, t));
+    t = {t.x / size, t.y / size, t.z / size};
+    const V3 s = cross3(n, t);
+    const double side = std::sqrt(static_cast<double>(std::max({dot3(ab, ab), dot3(ac, ac), dot3(bc, bc)})));
+    const int steps = std::clamp(static_cast<int>(std::ceil(side / kViewSampleSpacing)), 2, kViewMostSteps);
+    const auto looks = [&](float u, float v) {
+        const V3 origin{a.x + ab.x * u + ac.x * v + n.x * 1e-3f, a.y + ab.y * u + ac.y * v + n.y * 1e-3f, a.z + ab.z * u + ac.z * v + n.z * 1e-3f};
+        for (const V3& d : directions) {
+            const V3 dir{t.x * d.x + s.x * d.y + n.x * d.z, t.y * d.x + s.y * d.y + n.y * d.z, t.z * d.x + s.z * d.y + n.z * d.z};
+            const bool blocked = impl_->loose->meets(origin, dir, 1e5f, [](std::uint32_t) { return true; }) ||
+                                 (!impl_->nodes.empty() && impl_->blocked(0, origin, dir));
+            if (!blocked && !(alsoBlocked && alsoBlocked({origin.x, origin.y, origin.z}, {dir.x, dir.y, dir.z}))) return true;
+        }
+        return false;
+    };
+    // The points run close to the edges, where a narrow strip beside a window frame shows.
+    for (int i = 0; i <= steps; ++i) {
+        for (int j = 0; i + j <= steps; ++j) {
+            const float u = 0.02f + 0.94f * static_cast<float>(i) / static_cast<float>(steps);
+            const float v = 0.02f + 0.94f * static_cast<float>(j) / static_cast<float>(steps);
+            if (looks(u, v)) return true;
+        }
+    }
+    return false;
 }
 
 BakeResult bakeFar(const BakeRequest& request) {
@@ -855,11 +935,19 @@ BakeResult bakeFar(const BakeRequest& request) {
         std::map<std::string, int> byFile;
         for (std::size_t m = 0; m < request.materials.size(); ++m) {
             if (request.materials[m].texture.empty()) continue;
-            const std::string key = request.materials[m].texture.generic_string();
+            const std::string key = pathToUtf8(request.materials[m].texture);
             const auto found = byFile.emplace(key, static_cast<int>(textures.size()));
             if (found.second) textures.push_back(std::make_unique<Texture>(request.materials[m].texture));
             textureOf[m] = found.first->second;
         }
+        // The pictures the sources show are read side by side, or every thread would wait for one after the other.
+        std::vector<char> shown(textures.size(), 0);
+        for (const SourceTri& s : sources) {
+            if (const int t = textureOf[static_cast<std::size_t>(s.material)]; t >= 0) shown[static_cast<std::size_t>(t)] = 1;
+        }
+        tbb::parallel_for(std::size_t(0), textures.size(), [&](std::size_t t) {
+            if (shown[t]) textures[t]->ready();
+        });
     }
 
     const std::size_t pixels = static_cast<std::size_t>(size) * static_cast<std::size_t>(size);
@@ -870,8 +958,10 @@ BakeResult bakeFar(const BakeRequest& request) {
     const float cage = static_cast<float>(request.cage);
     const std::size_t triangles = result.indices.size() / 3;
 
-    tbb::parallel_for(tbb::blocked_range<std::size_t>(0, triangles, 8), [&](const tbb::blocked_range<std::size_t>& range) {
-        for (std::size_t k = range.begin(); k < range.end(); ++k) {
+    // Triangles that share an edge paint the same pixels, so each thread takes whole rows and goes through the triangles
+    // in their order. The last one always wins and the picture is the same every time.
+    tbb::parallel_for(tbb::blocked_range<int>(0, size, 8), [&](const tbb::blocked_range<int>& rows) {
+        for (std::size_t k = 0; k < triangles; ++k) {
             const std::uint32_t i0 = result.indices[3 * k];
             const std::uint32_t i1 = result.indices[3 * k + 1];
             const std::uint32_t i2 = result.indices[3 * k + 2];
@@ -891,8 +981,8 @@ BakeResult bakeFar(const BakeRequest& request) {
             const float texelWorld = std::sqrt(std::max(0.5f * faceLength / uvArea, 1e-12f));
             const int x0 = std::max(0, static_cast<int>(std::floor(std::min({a.x, b.x, c.x}))));
             const int x1 = std::min(size - 1, static_cast<int>(std::ceil(std::max({a.x, b.x, c.x}))));
-            const int y0 = std::max(0, static_cast<int>(std::floor(std::min({a.y, b.y, c.y}))));
-            const int y1 = std::min(size - 1, static_cast<int>(std::ceil(std::max({a.y, b.y, c.y}))));
+            const int y0 = std::max(rows.begin(), static_cast<int>(std::floor(std::min({a.y, b.y, c.y}))));
+            const int y1 = std::min(rows.end() - 1, static_cast<int>(std::ceil(std::max({a.y, b.y, c.y}))));
             for (int y = y0; y <= y1; ++y) {
                 for (int x = x0; x <= x1; ++x) {
                     const double px = x + 0.5;

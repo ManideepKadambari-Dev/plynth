@@ -349,6 +349,10 @@
         "inside_openings": { "type": "array", "items": { "type": "string" } }
       }
     },
+    "room_colour": {
+      "description": "The mean linear colour of the building's largest rooms, which closed window glass shows from far away. Written only when a send asked for it and the building has rooms.",
+      "type": "array", "items": { "type": "number", "minimum": 0 }, "minItems": 3, "maxItems": 3
+    },
     "interiors": {
       "description": "Issue 257: the room pictures behind the windows. Written only when the export was asked for them (the Unreal link's fake interiors). rooms is 0 and atlas null when the building has no room large enough to picture; the other fields are then missing.",
       "type": "object",
@@ -361,6 +365,19 @@
         "rows": { "type": "integer", "minimum": 1 },
         "room_size": { "description": "Width, height and depth in metres every room of the atlas is shown at.", "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" } },
         "file": { "description": "<Stem>_interiors.json, absolute: how an engine reads the atlas (format plynth-interiors).", "type": "string", "minLength": 1 }
+      }
+    },
+    "shell_only": {
+      "description": "0.7.0: what a shell only export holds, without the far version. Written only when the export made nothing but the outside of the building.",
+      "type": "object",
+      "required": ["triangles", "meshes", "textures", "back_planes", "left_out_triangles"],
+      "additionalProperties": false,
+      "properties": {
+        "triangles": { "description": "For every placement.", "type": "integer", "minimum": 0 },
+        "meshes": { "description": "Different meshes.", "type": "integer", "minimum": 0 },
+        "textures": { "description": "Pictures in the export's Textures folder.", "type": "integer", "minimum": 0 },
+        "back_planes": { "description": "Planes that close the doors and windows, which show the pictures of the rooms.", "type": "integer", "minimum": 0 },
+        "left_out_triangles": { "description": "What cannot be seen from outside, for every placement.", "type": "integer", "minimum": 0 }
       }
     },
     "parts": {

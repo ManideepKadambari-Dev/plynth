@@ -42,7 +42,7 @@ class Collection:
     def get_editor_property(self, name):
         return self.props[name]
 
-    def set_editor_property(self, name, value):
+    def set_editor_property(self, name, value, notify=None):
         self.props[name] = list(value)
 
     def get_name(self):

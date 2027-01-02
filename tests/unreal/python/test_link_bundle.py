@@ -2,13 +2,14 @@ import json
 import os
 import sys
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import fake_engine  # noqa: E402
 from fake_engine import StaticMesh, Store, context, engine, temp_folder, write_json  # noqa: E402
-from plynth_unreal import assembly, jobfile, library_manifest, link, link_bundle, result  # noqa: E402
+from plynth_unreal import assembly, jobfile, library_manifest, link, link_bundle, result, ue  # noqa: E402
 from plynth_unreal import openings_near as near  # noqa: E402
 from plynth_unreal.errors import LinkError  # noqa: E402
 from plynth_unreal.steps import library_meshes  # noqa: E402
@@ -403,6 +404,34 @@ class LinkBundleTests(unittest.TestCase):
         self.assertEqual(library_meshes.asset_folder(self.ctx, items[0]) + "/" + rug,
                          link_bundle.library_path(self.ctx, entries[0]))
 
+    # The plugin is told the material of every slot of the library meshes it is about to make, and of no others.
+    def test_new_library_meshes_get_their_materials_with_the_build(self):
+        told = []
+        rug = mesh_entry("library:rug", "SM_rug", folder="Assets/Rug", library={"asset": "rug", "variant": "", "key": "c" * 16})
+        rug["slots"] = ["Wool.001", "Unknown"]
+        self.ctx.library_made = {("rug", ""): ({"wool": "MI_wool"}, {"wool_001": "wool"}, {})}
+        plugin = mock.Mock(set_next_materials=lambda *found: told.append(found))
+        with mock.patch.object(link_bundle, "plugin_library", lambda: plugin):
+            link_bundle.expect_materials(self.ctx, [({"id": "rug", "variant": ""}, rug, "/Game/Rug/SM_rug"),
+                                                    ({"id": "lamp", "variant": ""}, rug, "/Game/Lamp/SM_lamp")])
+        self.assertEqual(told[0], (["/Game/Rug/SM_rug"], ["Wool.001"], ["MI_wool"]))
+
+    # The building's own meshes get their materials and tags before the plugin saves them, and the claim that follows
+    # writes only what is missing.
+    def test_the_plugin_gets_the_materials_and_tags_of_the_buildings_meshes(self):
+        told, tags = [], []
+        self.ctx.slot_keys = {"oak": "Oak"}
+        self.ctx.instances["Oak"] = "MI_oak"
+        plugin = mock.Mock(set_next_materials=lambda *found: told.append(found), set_next_tags=lambda *found: tags.append(found))
+        with mock.patch.object(link_bundle, "plugin_library", lambda: plugin):
+            link_bundle.expect_materials(self.ctx, [], [({"slots": ["Oak", "Unknown"]}, "/Game/House/SM_Walls")])
+        self.assertEqual([(["/Game/House/SM_Walls"], ["Oak"], ["MI_oak"])], told)
+        made = dict(zip(*tags[0]))
+        self.assertEqual(self.ctx.own_tags(), made)
+        with mock.patch.object(ue, "get_tag", lambda asset, tag: made.get(tag, "")), mock.patch.object(ue, "set_tag") as write:
+            self.ctx.claim(mock.Mock(), "/Game/House/SM_Walls", "updated", "hash")
+        self.assertEqual([ue.TAG_SOURCE], [call.args[1] for call in write.call_args_list])
+
     def test_a_library_mesh_the_plugin_did_not_build_stops_the_send(self):
         self.write(bundle([mesh_entry("m1", "SM_House")]))
         items = [{"id": "lamp_a", "variant": "", "key": "k", "plugin_built": True,
@@ -410,6 +439,41 @@ class LinkBundleTests(unittest.TestCase):
         link_bundle.prepare(self.ctx, [], items)
         with self.assertRaises(LinkError):
             library_meshes.take_built(self.ctx, items)
+
+
+class PlacedParts(unittest.TestCase):
+    # Parts come back in order. A refusal or an older plugin leaves them to be added one by one.
+    def test_add_parts(self):
+        library = mock.Mock(spec=["add_parts"])
+        with mock.patch.object(link_bundle, "plugin_library", lambda: library):
+            library.add_parts.return_value = ["a", "b"]
+            self.assertEqual(["a", "b"], link_bundle.add_parts("bp", "Root", ["Wall", "Lamp"], ["mesh", "light"]))
+            library.add_parts.return_value = []
+            self.assertIsNone(link_bundle.add_parts("bp", "Root", ["Wall", "Lamp"], ["mesh", "light"]))
+            library.add_parts.reset_mock()
+            self.assertIsNone(link_bundle.add_parts("bp", "Root", [], []))
+            library.add_parts.assert_not_called()
+        for old in (None, mock.Mock(spec=["run_bundle"])):
+            with mock.patch.object(link_bundle, "plugin_library", lambda: old):
+                self.assertIsNone(link_bundle.add_parts("bp", "Root", ["Wall"], ["mesh"]))
+
+    # The parts that follow come by lower case name. An older plugin cannot tell, so the caller does it the slow way.
+    def test_followers(self):
+        library = mock.Mock(spec=["find_followers", "hide_pattern", "update_placed_parts", "needs_compile"])
+        library.find_followers.return_value = (["Wall", "Door", "Wall"], ["a", "b", "c"])
+        library.update_placed_parts.return_value = True
+        library.needs_compile.return_value = True
+        with mock.patch.object(link_bundle, "plugin_library", lambda: library):
+            self.assertEqual({"wall": ["a", "c"], "door": ["b"]}, link_bundle.followers("bp"))
+            self.assertTrue(link_bundle.update_placed("bp", {"Wall", "Door"}))
+            library.update_placed_parts.assert_called_once_with("bp", ["Door", "Wall"])
+            self.assertTrue(link_bundle.needs_compile("bp"))
+        for old in (None, mock.Mock(spec=["run_bundle"])):
+            with mock.patch.object(link_bundle, "plugin_library", lambda: old):
+                self.assertIsNone(link_bundle.followers("bp"))
+                self.assertFalse(link_bundle.update_placed("bp", {"Wall"}))
+                self.assertFalse(link_bundle.needs_compile("bp"))
+                link_bundle.keep_loaded()
 
 
 if __name__ == "__main__":

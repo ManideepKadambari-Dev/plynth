@@ -74,14 +74,14 @@ def run(ctx):
     if not os.path.isfile(texture_file):
         raise LinkError("import_failed", "The far version file %s is missing." % texture_file)
     mesh_path = ctx.mesh_path(mesh_name)
-    texture, texture_changed = bring_in_texture(ctx, texture_file, texture_name)
-    glow, glow_changed = bring_in_glow(ctx, entry)
+    texture = bring_in_texture(ctx, texture_file, texture_name)
+    glow = bring_in_glow(ctx, entry)
     mesh, mesh_changed = bring_in_mesh(ctx, mesh_name)
     material_path = ctx.materials_folder + "/" + material_name
     material = ue.load(material_path)
     wanted_tag = GLOW_VERSION if glow is not None else ""
-    if (material is None or texture_changed or glow_changed or master.missing_usages(material)
-            or ue.get_tag(material, GLOW_TAG) != wanted_tag):
+    if (material is None or master.missing_usages(material) or ue.get_tag(material, GLOW_TAG) != wanted_tag
+            or not shows(material, [texture, glow])):
         material = make_material(ctx, material_name, texture, glow)
         mesh_changed = True
     else:
@@ -105,41 +105,57 @@ def run(ctx):
                     % (mesh_name, entry["triangles"], int(round(float(entry["distance"])))))
 
 
-# Imports the far picture as a colour texture, unless the file did not change. Returns the texture and whether it
-# was imported.
+# Says whether the far material shows these pictures the way they are read now. A picture that only got new content keeps
+# its asset, so the material shows it already; making the material again compiles its shaders, which takes seconds.
+def shows(material, textures):
+    library = unreal.MaterialEditingLibrary
+    nodes = [node for node in (ue.try_call(library, "get_material_expressions", material) or [])
+             if ue.try_get(node, "texture") is not None]
+    wanted = [texture for texture in textures if texture is not None]
+    if len(nodes) != len(wanted):
+        return False
+    for texture in wanted:
+        virtual = bool(ue.try_get(texture, "virtual_texture_streaming"))
+        if not any(ue.try_get(node, "texture") == texture
+                   and ("VIRTUAL" in str(ue.try_get(node, "sampler_type")).upper()) == virtual for node in nodes):
+            return False
+    return True
+
+
+# Imports the far picture as a colour texture, unless the file did not change. Returns the texture.
 def bring_in_texture(ctx, filename, name):
     path = ctx.textures_folder + "/" + name
     source_hash = file_hash(filename, "far_texture")
     asset = ue.load(path)
     if ctx.unchanged(asset, source_hash):
         ctx.claim(asset, path, "unchanged")
-        return asset, False
+        return asset
     action = "created" if asset is None else "updated"
     asset = importing.import_texture(filename, ctx.textures_folder, name)
     texture_settings.apply(asset, "base_color", True)
     ctx.claim(asset, path, action, source_hash)
-    return asset, True
+    return asset
 
 
 # Imports the glow picture of the far version when the export wrote one, as a linear mask. Returns the texture, or None
-# when there is none, and whether it was imported.
+# when there is none.
 def bring_in_glow(ctx, entry):
     name = glow_file_name(entry["texture"])
     filename = ctx.source("Textures/" + name)
     if not os.path.isfile(filename):
-        return None, False
+        return None
     asset_name = "T_" + name[:-len(".png")]
     path = ctx.textures_folder + "/" + asset_name
     source_hash = file_hash(filename, "far_glow")
     asset = ue.load(path)
     if ctx.unchanged(asset, source_hash):
         ctx.claim(asset, path, "unchanged")
-        return asset, False
+        return asset
     action = "created" if asset is None else "updated"
     asset = importing.import_texture(filename, ctx.textures_folder, asset_name)
     texture_settings.apply(asset, "roughness", False)
     ctx.claim(asset, path, action, source_hash)
-    return asset, True
+    return asset
 
 
 # Has the plugin build the far mesh from the link bundle, which it leaves alone when nothing changed. Returns the mesh

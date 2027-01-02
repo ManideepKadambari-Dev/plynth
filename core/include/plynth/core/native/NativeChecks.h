@@ -4,6 +4,7 @@
 #include "NativeScene.h"
 
 #include <array>
+#include <filesystem>
 #include <optional>
 #include <vector>
 
@@ -30,8 +31,11 @@ struct NativeCheckParams {
     // between the two. Missing means the corners stay sharp.
     std::optional<std::array<double, 3>> wallsMinRounded;
     std::optional<std::array<double, 3>> wallsMaxRounded;
+    bool wallsLeftOut = false; // a shell only building drops the walls nobody sees, so they may reach less far than the plan says
     // A plain export's files: every object must fall into one of them. Null for a link, whose objects need a send group.
     const std::vector<ExportGroup>* groups = nullptr;
+    // Where the measures of each mesh are kept between exports. Empty measures every mesh again.
+    std::filesystem::path keptFile;
 };
 
 // Every check in order, as QualityCheckResult with phase Scene.

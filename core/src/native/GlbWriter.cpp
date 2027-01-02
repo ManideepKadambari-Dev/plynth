@@ -8,11 +8,14 @@
 #include "plynth/core/native/SceneMaterials.h"
 
 #include <nlohmann/json.hpp>
+#include <oneapi/tbb/parallel_for.h>
 
+#include <algorithm>
 #include <cstring>
 #include <fstream>
 #include <functional>
 #include <map>
+#include <memory>
 #include <set>
 #include <sstream>
 
@@ -29,28 +32,111 @@ constexpr int kComponentUint = 5125;
 constexpr int kTargetArray = 34962;
 constexpr int kTargetElements = 34963;
 constexpr std::uint64_t kMaxGlbBytes = 0xFFFFFFFFull;
+constexpr std::size_t kOwnFileBytes = 64 * 1024; // a library mesh with less data than this stays in the GLB
+constexpr std::string_view kMeshListName = "used.txt"; // the mesh files the GLB beside the folder names
 
-// A glTF document and its binary chunk, built up piece by piece.
+// How the values of a list change on their way into the file.
+enum class Turn {
+    None,    // as they are
+    Points,  // Float3 in Plynth axes to glTF axes
+    Tangents, // Float4 in Plynth axes to glTF axes
+    Unpainted, // Float4 colours with alpha 0
+};
+
+// The bytes one element of a list takes, in memory and in the file alike.
+std::size_t elementBytes(Turn turn)
+{
+    return turn == Turn::None ? 1 : (turn == Turn::Points ? sizeof(Float3) : sizeof(Float4));
+}
+
+// Writes elements first to last of a list into the file's bytes.
+void putTurned(Turn turn, const void* source, std::size_t first, std::size_t last, char* out)
+{
+    if (turn == Turn::None) {
+        std::memcpy(out, static_cast<const char*>(source) + first, last - first);
+        return;
+    }
+    if (turn == Turn::Points) {
+        // (x, y, z) becomes (x, z, -y).
+        const Float3* points = static_cast<const Float3*>(source);
+        for (std::size_t i = first; i < last; ++i, out += sizeof(float) * 3) {
+            const float turned[3] = {points[i].x, points[i].z, -points[i].y};
+            std::memcpy(out, turned, sizeof turned);
+        }
+        return;
+    }
+    const Float4* values = static_cast<const Float4*>(source);
+    for (std::size_t i = first; i < last; ++i, out += sizeof(float) * 4) {
+        const Float4& v = values[i];
+        const float tangent[4] = {v.x, v.z, -v.y, v.w};
+        const float colour[4] = {v.x, v.y, v.z, 0.0f};
+        std::memcpy(out, turn == Turn::Tangents ? tangent : colour, sizeof tangent);
+    }
+}
+
+// A glTF document and its binary chunk, planned piece by piece. The lists stay where they are until the file's bytes are
+// put together, so planning a file costs next to nothing and its bytes are only ever written once.
 class Builder {
 public:
-    std::string bin;
     Json views = Json::array();
     Json accessors = Json::array();
 
-    // Adds bytes as one buffer view, aligned to 4. Gives the view index and where it starts in the binary chunk.
-    int addView(const void* data, std::size_t bytes, int target, std::uint64_t* offset = nullptr)
+    // Adds a list as one buffer view, aligned to 4. Gives the view index and where it starts in the binary chunk. The list
+    // must live until fill ran, or come with an owner that keeps it.
+    int addView(const void* data, std::size_t bytes, int target, std::uint64_t* offset = nullptr, Turn turn = Turn::None,
+                std::shared_ptr<const void> owner = {})
     {
-        while (bin.size() % 4 != 0) bin.push_back('\0');
-        const std::uint64_t at = bin.size();
-        if (bytes > 0) bin.append(static_cast<const char*>(data), bytes);
+        Buffer& buffer = buffers_[current_];
+        buffer.size = (buffer.size + 3) & ~std::uint64_t(3);
+        const std::uint64_t at = buffer.size;
+        if (bytes > 0) buffer.pieces.push_back(Piece{at, bytes, data, turn, std::move(owner)});
+        buffer.size += bytes;
         Json view = Json::object();
-        view["buffer"] = 0;
+        view["buffer"] = current_;
         view["byteOffset"] = at;
         view["byteLength"] = bytes;
         if (target != 0) view["target"] = target;
         views.push_back(std::move(view));
         if (offset) *offset = at;
         return static_cast<int>(views.size()) - 1;
+    }
+
+    // Lets the next views go into a new buffer, which is a file of its own, until closeBuffer.
+    void openBuffer()
+    {
+        buffers_.emplace_back();
+        current_ = buffers_.size() - 1;
+    }
+
+    void closeBuffer() { current_ = 0; }
+
+    // How many buffers there are; the first is the binary chunk of the GLB.
+    std::size_t buffers() const { return buffers_.size(); }
+
+    // The size of a buffer, which ends on a multiple of 4.
+    std::uint64_t size(std::size_t buffer = 0) const { return (buffers_[buffer].size + 3) & ~std::uint64_t(3); }
+
+    // Writes a whole buffer, size() bytes, side by side.
+    void fill(char* out, std::size_t buffer = 0) const
+    {
+        struct Part {
+            const Piece* piece;
+            std::size_t first;
+            std::size_t last;
+        };
+        constexpr std::size_t atOnce = 4 * 1024 * 1024;
+        std::vector<Part> parts;
+        for (const Piece& piece : buffers_[buffer].pieces) {
+            const std::size_t count = piece.bytes / elementBytes(piece.turn);
+            const std::size_t step = atOnce / elementBytes(piece.turn);
+            for (std::size_t first = 0; first < count; first += step) parts.push_back({&piece, first, std::min(count, first + step)});
+            const std::uint64_t end = piece.at + piece.bytes;
+            std::memset(out + end, 0, static_cast<std::size_t>(((end + 3) & ~std::uint64_t(3)) - end));
+        }
+        tbb::parallel_for(std::size_t(0), parts.size(), [&](std::size_t i) {
+            const Part& part = parts[i];
+            putTurned(part.piece->turn, part.piece->data, part.first, part.last, out + part.piece->at + part.first * elementBytes(part.piece->turn));
+        });
     }
 
     // Adds an accessor over a view.
@@ -68,19 +154,40 @@ public:
         accessors.push_back(std::move(accessor));
         return static_cast<int>(accessors.size()) - 1;
     }
+
+private:
+    struct Piece {
+        std::uint64_t at;
+        std::size_t bytes;
+        const void* data;
+        Turn turn;
+        std::shared_ptr<const void> owner;
+    };
+
+    struct Buffer {
+        std::vector<Piece> pieces;
+        std::uint64_t size = 0;
+    };
+
+    std::vector<Buffer> buffers_{1};
+    std::size_t current_ = 0;
 };
 
-// Plynth axes to glTF axes: (x, y, z) becomes (x, z, -y).
-std::vector<float> toGltf3(const std::vector<Float3>& points)
+// The data of a mesh in bytes, without its levels of detail.
+std::size_t meshDataBytes(const NativeMesh& mesh)
 {
-    std::vector<float> out;
-    out.reserve(points.size() * 3);
-    for (const Float3& p : points) {
-        out.push_back(p.x);
-        out.push_back(p.z);
-        out.push_back(-p.y);
-    }
-    return out;
+    std::size_t bytes = (mesh.positions.size() + mesh.normals.size()) * sizeof(Float3) + mesh.indices.size() * sizeof(std::uint32_t) +
+                        (mesh.tangents.size() + mesh.colours.size() + mesh.weathering.size()) * sizeof(Float4);
+    for (const auto& set : mesh.uvs) bytes += set.size() * sizeof(Float2);
+    for (const auto& hull : mesh.hulls) bytes += hull.size() * sizeof(Float3);
+    return bytes;
+}
+
+// Adds a list of floats the builder keeps itself as one buffer view.
+int addOwnedFloats(Builder& b, std::vector<float> list)
+{
+    const auto owner = std::make_shared<const std::vector<float>>(std::move(list));
+    return b.addView(owner->data(), owner->size() * sizeof(float), 0, nullptr, Turn::None, owner);
 }
 
 // What is written for one mesh.
@@ -111,9 +218,9 @@ Status addMesh(Builder& b, Json& meshes, const NativeMesh& mesh, const std::func
     if (mesh.indices.size() % 3 != 0) {
         return fail(ErrorCode::InvalidValue, "The mesh " + mesh.name + " has an index count that is not a multiple of 3.");
     }
-    for (const std::uint32_t index : mesh.indices) {
-        if (index >= count) return fail(ErrorCode::InvalidValue, "The mesh " + mesh.name + " has an index past its points.");
-    }
+    std::uint32_t top = 0;
+    for (const std::uint32_t index : mesh.indices) top = std::max(top, index);
+    if (top >= count) return fail(ErrorCode::InvalidValue, "The mesh " + mesh.name + " has an index past its points.");
     std::vector<NativeSubmesh> submeshes = mesh.submeshes;
     if (submeshes.empty()) submeshes.push_back(NativeSubmesh{0, static_cast<std::uint32_t>(mesh.indices.size()), {}});
     for (const NativeSubmesh& sub : submeshes) {
@@ -135,70 +242,48 @@ Status addMesh(Builder& b, Json& meshes, const NativeMesh& mesh, const std::func
 
     Json attributes = Json::object();
     {
-        const std::vector<float> data = toGltf3(mesh.positions);
-        float lo[3] = {data[0], data[1], data[2]};
-        float hi[3] = {data[0], data[1], data[2]};
-        for (std::size_t i = 0; i < count; ++i) {
+        const Float3& start = mesh.positions.front();
+        float lo[3] = {start.x, start.z, -start.y};
+        float hi[3] = {start.x, start.z, -start.y};
+        for (const Float3& p : mesh.positions) {
+            const float turned[3] = {p.x, p.z, -p.y};
             for (std::size_t k = 0; k < 3; ++k) {
-                lo[k] = std::min(lo[k], data[i * 3 + k]);
-                hi[k] = std::max(hi[k], data[i * 3 + k]);
+                lo[k] = std::min(lo[k], turned[k]);
+                hi[k] = std::max(hi[k], turned[k]);
             }
         }
         std::uint64_t at = 0;
-        const int view = b.addView(data.data(), data.size() * 4, kTargetArray, &at);
+        const int view = b.addView(mesh.positions.data(), count * sizeof(Float3), kTargetArray, &at, Turn::Points);
         attributes["POSITION"] = b.addAccessor(view, 0, kComponentFloat, count, "VEC3", Json::array({lo[0], lo[1], lo[2]}),
                                                Json::array({hi[0], hi[1], hi[2]}));
-        stream("position", at, data.size() * 4, count, "f32x3");
+        stream("position", at, count * sizeof(Float3), count, "f32x3");
     }
     if (mesh.normals.size() == count) {
-        const std::vector<float> data = toGltf3(mesh.normals);
         std::uint64_t at = 0;
-        const int view = b.addView(data.data(), data.size() * 4, kTargetArray, &at);
+        const int view = b.addView(mesh.normals.data(), count * sizeof(Float3), kTargetArray, &at, Turn::Points);
         attributes["NORMAL"] = b.addAccessor(view, 0, kComponentFloat, count, "VEC3");
-        stream("normal", at, data.size() * 4, count, "f32x3");
+        stream("normal", at, count * sizeof(Float3), count, "f32x3");
     }
     if (mesh.tangents.size() == count) {
-        std::vector<float> data;
-        data.reserve(count * 4);
-        for (const Float4& t : mesh.tangents) {
-            data.push_back(t.x);
-            data.push_back(t.z);
-            data.push_back(-t.y);
-            data.push_back(t.w);
-        }
         std::uint64_t at = 0;
-        const int view = b.addView(data.data(), data.size() * 4, kTargetArray, &at);
+        const int view = b.addView(mesh.tangents.data(), count * sizeof(Float4), kTargetArray, &at, Turn::Tangents);
         attributes["TANGENT"] = b.addAccessor(view, 0, kComponentFloat, count, "VEC4");
-        stream("tangent", at, data.size() * 4, count, "f32x4");
+        stream("tangent", at, count * sizeof(Float4), count, "f32x4");
     }
     for (std::size_t set = 0; set < mesh.uvs.size(); ++set) {
-        std::vector<float> data;
-        data.reserve(count * 2);
-        for (const Float2& uv : mesh.uvs[set]) {
-            data.push_back(uv.x);
-            data.push_back(uv.y);
-        }
         std::uint64_t at = 0;
-        const int view = b.addView(data.data(), data.size() * 4, kTargetArray, &at);
+        const int view = b.addView(mesh.uvs[set].data(), count * sizeof(Float2), kTargetArray, &at);
         attributes["TEXCOORD_" + std::to_string(set)] = b.addAccessor(view, 0, kComponentFloat, count, "VEC2");
-        stream("uv" + std::to_string(set), at, data.size() * 4, count, "f32x2");
+        stream("uv" + std::to_string(set), at, count * sizeof(Float2), count, "f32x2");
     }
     // The colour layers. A mesh file of the link, the one written without materials, marks each point with alpha 0, since an
     // engine gives a mesh without colours plain white, alpha 1, which its material must not take for paint.
     const bool linkFile = !materialOf;
     const auto layer = [&](const std::vector<Float4>& colours, std::string_view attribute, std::string name) {
-        std::vector<float> data;
-        data.reserve(count * 4);
-        for (const Float4& c : colours) {
-            data.push_back(c.x);
-            data.push_back(c.y);
-            data.push_back(c.z);
-            data.push_back(linkFile ? 0.0f : c.w);
-        }
         std::uint64_t at = 0;
-        const int view = b.addView(data.data(), data.size() * 4, kTargetArray, &at);
+        const int view = b.addView(colours.data(), count * sizeof(Float4), kTargetArray, &at, linkFile ? Turn::Unpainted : Turn::None);
         attributes[std::string(attribute)] = b.addAccessor(view, 0, kComponentFloat, count, "VEC4");
-        stream(std::move(name), at, data.size() * 4, count, "f32x4");
+        stream(std::move(name), at, count * sizeof(Float4), count, "f32x4");
     };
     const bool painted = mesh.weathering.size() == count;
     if (painted) layer(mesh.weathering, kGlbWeatheringAttribute, "colour");
@@ -231,12 +316,12 @@ Status addMesh(Builder& b, Json& meshes, const NativeMesh& mesh, const std::func
     }
     Json hullAccessors = Json::array();
     for (std::size_t h = 0; h < mesh.hulls.size(); ++h) {
-        const std::vector<float> data = toGltf3(mesh.hulls[h]);
-        if (data.empty()) continue;
+        const std::size_t bytes = mesh.hulls[h].size() * sizeof(Float3);
+        if (bytes == 0) continue;
         std::uint64_t at = 0;
-        const int view = b.addView(data.data(), data.size() * 4, kTargetArray, &at);
+        const int view = b.addView(mesh.hulls[h].data(), bytes, kTargetArray, &at, Turn::Points);
         hullAccessors.push_back(b.addAccessor(view, 0, kComponentFloat, mesh.hulls[h].size(), "VEC3"));
-        stream("hull_" + std::to_string(h), at, data.size() * 4, mesh.hulls[h].size(), "f32x3");
+        stream("hull_" + std::to_string(h), at, bytes, mesh.hulls[h].size(), "f32x3");
     }
     if (extras && !hullAccessors.empty()) meshExtras["plynth_hulls"] = hullAccessors;
 
@@ -339,37 +424,37 @@ Json nodeMatrix(const NativeMatrix& plynth)
     return matrix;
 }
 
-// Puts the 12 byte header and the chunks together.
-std::string assembleGlb(const std::string& jsonText, const std::string& bin)
+// The size of a GLB with a JSON text, padded to a multiple of 4, and a binary chunk.
+std::uint64_t glbSize(const std::string& json, const Builder& b)
 {
-    std::string json = jsonText;
-    while (json.size() % 4 != 0) json.push_back(' ');
-    std::string out;
-    const std::uint64_t total = 12 + 8 + json.size() + (bin.empty() ? 0 : 8 + bin.size());
-    out.reserve(total);
+    return 12 + 8 + json.size() + (b.size() == 0 ? 0 : 8 + b.size());
+}
+
+// Puts the 12 byte header and the chunks together into glbSize bytes.
+void putGlb(const std::string& json, const Builder& b, char* out)
+{
     const auto put32 = [&](std::uint32_t v) {
-        char bytes[4];
-        std::memcpy(bytes, &v, 4);
-        out.append(bytes, 4);
+        std::memcpy(out, &v, 4);
+        out += 4;
     };
     put32(0x46546C67);
     put32(2);
-    put32(static_cast<std::uint32_t>(total));
+    put32(static_cast<std::uint32_t>(glbSize(json, b)));
     put32(static_cast<std::uint32_t>(json.size()));
     put32(0x4E4F534A);
-    out += json;
-    if (!bin.empty()) {
-        put32(static_cast<std::uint32_t>(bin.size()));
-        put32(0x004E4942);
-        out += bin;
-    }
-    return out;
+    std::memcpy(out, json.data(), json.size());
+    out += json.size();
+    if (b.size() == 0) return;
+    put32(static_cast<std::uint32_t>(b.size()));
+    put32(0x004E4942);
+    b.fill(out);
 }
 
-// Makes the whole GLB.
-Status buildGlb(const NativeScene& scene, const GlbWriteOptions& options, const fs::path& folder, std::string& out)
+// Plans the whole GLB: its JSON text, padded to a multiple of 4, and its binary chunk. meshFiles gets the name of the file
+// of each further buffer.
+Status planGlb(const NativeScene& scene, const GlbWriteOptions& options, const fs::path& folder, Builder& b, std::string& json,
+               std::vector<std::string>& meshFiles)
 {
-    Builder b;
     Json meshes = Json::array();
     Json materials = Json::array();
     Json images = Json::array();
@@ -391,8 +476,8 @@ Status buildGlb(const NativeScene& scene, const GlbWriteOptions& options, const 
             if (!in) return -1;
             std::ostringstream text;
             text << in.rdbuf();
-            const std::string bytes = text.str();
-            image["bufferView"] = b.addView(bytes.data(), bytes.size(), 0);
+            const auto bytes = std::make_shared<const std::string>(text.str());
+            image["bufferView"] = b.addView(bytes->data(), bytes->size(), 0, nullptr, Turn::None, bytes);
             image["mimeType"] = mime;
         } else {
             image["uri"] = glbi::relativeText(t.file, folder);
@@ -486,6 +571,15 @@ Status buildGlb(const NativeScene& scene, const GlbWriteOptions& options, const 
         return index;
     };
 
+    std::vector<char> ownFile(scene.meshes.size(), 0);
+    if (!options.meshFolder.empty()) {
+        for (const NativeInstance& inst : scene.instances) {
+            if (!inst.library || inst.mesh >= scene.meshes.size()) continue;
+            const NativeMesh& mesh = scene.meshes[inst.mesh];
+            ownFile[inst.mesh] = mesh.hash.size() == 40 && meshDataBytes(mesh) >= kOwnFileBytes ? 1 : 0;
+        }
+    }
+    Json buffers = Json::array({Json::object()});
     std::vector<MeshWritten> written(scene.meshes.size());
     for (std::size_t i = 0; i < scene.meshes.size(); ++i) {
         const NativeMesh& mesh = scene.meshes[i];
@@ -496,10 +590,18 @@ Status buildGlb(const NativeScene& scene, const GlbWriteOptions& options, const 
             }
             return materialFor(shown.ofSlot(slot), slot);
         };
+        if (ownFile[i]) b.openBuffer();
         if (const Status status = addMesh(b, meshes, scene.meshes[i], materialOf, options.extras, options.extras, options.lods, options.lods, written[i]);
             !status.ok()) {
             return status;
         }
+        if (!ownFile[i]) continue;
+        // The name stands for the data and for whether the levels of detail are in the file too.
+        meshFiles.push_back(mesh.hash.substr(0, 20) + (options.lods ? "l.bin" : ".bin"));
+        buffers.push_back(Json{{"uri", options.meshFolder + "/" + meshFiles.back()},
+                               {"byteLength", b.size(b.buffers() - 1)},
+                               {"extras", Json{{"plynth_mesh", written[i].mesh}}}});
+        b.closeBuffer();
     }
 
     Json nodes = Json::array();
@@ -533,9 +635,9 @@ Status buildGlb(const NativeScene& scene, const GlbWriteOptions& options, const 
                 perInstance.push_back(instanceExtras(scene.instances[i]));
             }
             Json attrs = Json::object();
-            attrs["TRANSLATION"] = b.addAccessor(b.addView(t.data(), t.size() * 4, 0), 0, kComponentFloat, list.size(), "VEC3");
-            attrs["ROTATION"] = b.addAccessor(b.addView(r.data(), r.size() * 4, 0), 0, kComponentFloat, list.size(), "VEC4");
-            attrs["SCALE"] = b.addAccessor(b.addView(s.data(), s.size() * 4, 0), 0, kComponentFloat, list.size(), "VEC3");
+            attrs["TRANSLATION"] = b.addAccessor(addOwnedFloats(b, std::move(t)), 0, kComponentFloat, list.size(), "VEC3");
+            attrs["ROTATION"] = b.addAccessor(addOwnedFloats(b, std::move(r)), 0, kComponentFloat, list.size(), "VEC4");
+            attrs["SCALE"] = b.addAccessor(addOwnedFloats(b, std::move(s)), 0, kComponentFloat, list.size(), "VEC3");
             Json node = Json::object();
             const std::string& first = scene.instances[list.front()].object;
             node["name"] = first.empty() ? scene.meshes[mesh].name : first;
@@ -616,9 +718,8 @@ Status buildGlb(const NativeScene& scene, const GlbWriteOptions& options, const 
         for (const NativeInstance& inst : scene.instances) {
             const NativeMesh& mesh = scene.meshes[inst.mesh];
             for (std::size_t h = 0; h < mesh.hulls.size(); ++h) {
-                const std::vector<float> data = toGltf3(mesh.hulls[h]);
-                if (data.empty()) continue;
-                const int view = b.addView(data.data(), data.size() * 4, kTargetArray);
+                if (mesh.hulls[h].empty()) continue;
+                const int view = b.addView(mesh.hulls[h].data(), mesh.hulls[h].size() * sizeof(Float3), kTargetArray, nullptr, Turn::Points);
                 Json prim = Json::object();
                 prim["attributes"] = Json{{"POSITION", b.addAccessor(view, 0, kComponentFloat, mesh.hulls[h].size(), "VEC3")}};
                 prim["mode"] = 0;
@@ -704,16 +805,21 @@ Status buildGlb(const NativeScene& scene, const GlbWriteOptions& options, const 
     if (!materials.empty()) doc["materials"] = std::move(materials);
     if (!textures.empty()) doc["textures"] = std::move(textures);
     if (!images.empty()) doc["images"] = std::move(images);
+    // The first buffer is always the GLB's own, and glTF has no empty ones.
+    static constexpr std::uint32_t nothing = 0;
+    if (!meshFiles.empty() && b.size() == 0) b.addView(&nothing, sizeof nothing, 0);
     if (!b.accessors.empty()) doc["accessors"] = std::move(b.accessors);
     if (!b.views.empty()) doc["bufferViews"] = std::move(b.views);
-    while (b.bin.size() % 4 != 0) b.bin.push_back('\0');
-    if (!b.bin.empty()) doc["buffers"] = Json::array({Json{{"byteLength", b.bin.size()}}});
+    if (b.size() != 0) {
+        buffers[0]["byteLength"] = b.size();
+        doc["buffers"] = std::move(buffers);
+    }
 
-    const std::string json = doc.dump(-1, ' ', false, Json::error_handler_t::replace);
-    if (12 + 8 + json.size() + 8 + b.bin.size() > kMaxGlbBytes) {
+    json = doc.dump(-1, ' ', false, Json::error_handler_t::replace);
+    if (12 + 8 + json.size() + 8 + b.size() > kMaxGlbBytes) {
         return fail(ErrorCode::InvalidValue, "The scene is too big for one GLB file (4 GiB).");
     }
-    out = assembleGlb(json, b.bin);
+    while (json.size() % 4 != 0) json.push_back(' ');
     return {};
 }
 
@@ -722,34 +828,99 @@ Status buildGlb(const NativeScene& scene, const GlbWriteOptions& options, const 
 GlbBytes writeGlbToMemory(const NativeScene& scene, const GlbWriteOptions& options)
 {
     GlbBytes result;
-    std::string text;
-    result.status = buildGlb(scene, options, {}, text);
+    Builder b;
+    std::string json;
+    std::vector<std::string> none;
+    GlbWriteOptions whole = options;
+    whole.meshFolder.clear();
+    result.status = planGlb(scene, whole, {}, b, json, none);
     if (!result.status.ok()) return result;
-    result.bytes.resize(text.size());
-    if (!text.empty()) std::memcpy(result.bytes.data(), text.data(), text.size());
+    result.bytes.resize(static_cast<std::size_t>(glbSize(json, b)));
+    putGlb(json, b, reinterpret_cast<char*>(result.bytes.data()));
     return result;
 }
 
-Status writeGlb(const NativeScene& scene, const fs::path& file, const GlbWriteOptions& options)
+namespace {
+
+// Writes the mesh files that are not there yet, side by side.
+Status writeMeshFiles(const Builder& b, const std::vector<std::string>& names, const fs::path& folder)
 {
-    std::string text;
-    if (const Status status = buildGlb(scene, options, file.parent_path(), text); !status.ok()) return status;
     std::error_code ec;
-    fs::create_directories(file.parent_path(), ec);
-    if (const Status written = fileio::writeAtomic(file, text); !written.ok()) {
-        return fail(ErrorCode::CannotWrite, "The file " + pathToUtf8(file) + " could not be written.");
+    fs::create_directories(folder, ec);
+    std::vector<char> bad(names.size(), 0);
+    tbb::parallel_for(std::size_t(0), names.size(), [&](std::size_t i) {
+        const fs::path file = folder / pathFromUtf8(names[i]);
+        const std::size_t size = static_cast<std::size_t>(b.size(i + 1));
+        std::error_code missing;
+        if (fs::file_size(file, missing) == size && !missing) return;
+        const std::unique_ptr<char[]> bytes = std::make_unique_for_overwrite<char[]>(size);
+        b.fill(bytes.get(), i + 1);
+        if (!fileio::writeAtomic(file, std::string_view(bytes.get(), size)).ok()) bad[i] = 1;
+    });
+    for (std::size_t i = 0; i < names.size(); ++i) {
+        if (bad[i]) return fail(ErrorCode::CannotWrite, "The file " + pathToUtf8(folder / pathFromUtf8(names[i])) + " could not be written.");
     }
     return {};
 }
 
-GlbMeshFile buildMeshGlb(const NativeMesh& mesh, std::string* bytes)
+// Removes the mesh files no longer needed. Those of the GLB before this one stay, since someone may still be reading it.
+void tidyMeshFiles(const std::vector<std::string>& names, const fs::path& folder)
+{
+    std::set<std::string> keep(names.begin(), names.end());
+    const fs::path list = folder / pathFromUtf8(kMeshListName);
+    std::string now;
+    for (const std::string& name : keep) now += name + "\n";
+    {
+        std::ifstream in(list, std::ios::binary);
+        for (std::string line; std::getline(in, line);) keep.insert(line);
+    }
+    keep.insert(std::string(kMeshListName));
+    if (!fileio::writeAtomic(list, now).ok()) return;
+    std::error_code ec;
+    std::vector<fs::path> gone;
+    for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
+        if (!keep.contains(pathToUtf8(it->path().filename()))) gone.push_back(it->path());
+    }
+    for (const fs::path& file : gone) {
+        std::error_code ignore;
+        fs::remove(file, ignore);
+    }
+}
+
+}
+
+Status writeGlb(const NativeScene& scene, const fs::path& file, const GlbWriteOptions& options)
+{
+    Builder b;
+    std::string json;
+    std::vector<std::string> meshFiles;
+    if (const Status status = planGlb(scene, options, file.parent_path(), b, json, meshFiles); !status.ok()) return status;
+    std::error_code ec;
+    fs::create_directories(file.parent_path(), ec);
+    const fs::path meshFolder = file.parent_path() / pathFromUtf8(options.meshFolder);
+    if (!meshFiles.empty()) {
+        if (const Status status = writeMeshFiles(b, meshFiles, meshFolder); !status.ok()) return status;
+    }
+    // The memory is not cleared first, since every byte of it is written.
+    const std::size_t size = static_cast<std::size_t>(glbSize(json, b));
+    const std::unique_ptr<char[]> bytes = std::make_unique_for_overwrite<char[]>(size);
+    putGlb(json, b, bytes.get());
+    if (const Status written = fileio::writeAtomic(file, std::string_view(bytes.get(), size)); !written.ok()) {
+        return fail(ErrorCode::CannotWrite, "The file " + pathToUtf8(file) + " could not be written.");
+    }
+    if (!options.meshFolder.empty() && fs::is_directory(meshFolder, ec)) tidyMeshFiles(meshFiles, meshFolder);
+    return {};
+}
+
+namespace {
+
+// Plans the file of one mesh: its streams, its JSON text and its binary chunk.
+GlbMeshFile planMesh(const NativeMesh& mesh, Builder& b, std::string& json)
 {
     GlbMeshFile result;
-    Builder b;
     Json meshes = Json::array();
     MeshWritten written;
     if (result.status = addMesh(b, meshes, mesh, nullptr, true, true, true, false, written); !result.status.ok()) return result;
-    while (b.bin.size() % 4 != 0) b.bin.push_back('\0');
     Json doc = Json::object();
     doc["asset"] = Json{{"version", "2.0"}, {"generator", "Plynth"}};
     doc["scene"] = 0;
@@ -758,17 +929,38 @@ GlbMeshFile buildMeshGlb(const NativeMesh& mesh, std::string* bytes)
     doc["meshes"] = std::move(meshes);
     doc["accessors"] = std::move(b.accessors);
     doc["bufferViews"] = std::move(b.views);
-    doc["buffers"] = Json::array({Json{{"byteLength", b.bin.size()}}});
-    std::string json = doc.dump(-1, ' ', false, Json::error_handler_t::replace);
+    doc["buffers"] = Json::array({Json{{"byteLength", b.size()}}});
+    json = doc.dump(-1, ' ', false, Json::error_handler_t::replace);
     while (json.size() % 4 != 0) json.push_back(' ');
     const std::uint64_t binStart = 12 + 8 + json.size() + 8;
-    if (binStart + b.bin.size() > kMaxGlbBytes) {
+    if (binStart + b.size() > kMaxGlbBytes) {
         result.status = fail(ErrorCode::InvalidValue, "The mesh " + mesh.name + " is too big for one GLB file (4 GiB).");
         return result;
     }
-    if (bytes) *bytes = assembleGlb(json, b.bin);
     for (GlbStream& s : written.streams) s.offset += binStart;
     result.streams = std::move(written.streams);
+    return result;
+}
+
+}
+
+GlbMeshFile buildMeshGlb(const NativeMesh& mesh, std::string* bytes)
+{
+    Builder b;
+    std::string json;
+    GlbMeshFile result = planMesh(mesh, b, json);
+    if (!result.status.ok() || !bytes) return result;
+    bytes->resize(static_cast<std::size_t>(glbSize(json, b)));
+    putGlb(json, b, bytes->data());
+    return result;
+}
+
+GlbMeshFile glbi::planMeshGlb(const NativeMesh& mesh, std::uint64_t& size)
+{
+    Builder b;
+    std::string json;
+    GlbMeshFile result = planMesh(mesh, b, json);
+    size = result.status.ok() ? glbSize(json, b) : 0;
     return result;
 }
 

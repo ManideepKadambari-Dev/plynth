@@ -756,6 +756,18 @@ TEST_CASE("the Unreal job carries the looks when one of them is set, and far gla
     CHECK(standard["looks"]["fake_interiors"] == false);
     CHECK(schemaProblem("unreal-job.schema.json", standard).empty());
 
+    // Far glass shows the colour of the rooms when the export found one, but not beside pictures of them.
+    const std::array<double, 3> rooms{0.2, 0.3, 0.5};
+    const Json coloured = unrealLooksJson(f.delivery.options, f.delivery.shared, rooms);
+    CHECK(coloured["far_glass"]["colour"] == Json::array({0.2, 0.3, 0.5}));
+    nlohmann::json withColour = standard;
+    withColour["looks"] = nlohmann::json::parse(coloured.dump());
+    CHECK(schemaProblem("unreal-job.schema.json", withColour).empty());
+    EngineLinkOptions pictures = f.delivery.options;
+    pictures.fakeInteriors = true;
+    CHECK_FALSE(unrealLooksJson(pictures, f.delivery.shared, rooms)["far_glass"].contains("colour"));
+    CHECK_FALSE(standard["looks"]["far_glass"].contains("colour"));
+
     JobFixture off;
     off.delivery.options.farGlassDistance = 0.0;
     CHECK_FALSE(off.job().contains("looks"));
@@ -778,6 +790,16 @@ TEST_CASE("the Unreal job carries the looks when one of them is set, and far gla
     CHECK(looks["shape_wear"] == true);
     CHECK(looks["far_glass"]["distance"] == 45.0);
     CHECK(looks["fake_interiors"] == true);
+
+    // A shell only building always shows pictures of its rooms, and says what it is.
+    JobFixture shell;
+    CHECK_FALSE(shell.job().contains("shell_only"));
+    shell.delivery.shared.shellOnly = true;
+    shell.delivery.options.farGlassDistance = 0.0;
+    const nlohmann::json outside = shell.job();
+    CHECK(outside["shell_only"] == true);
+    CHECK(outside["looks"]["fake_interiors"] == true);
+    CHECK(schemaProblem("unreal-job.schema.json", outside).empty());
 
     // The wear bake alone still sends looks, so the master reads the shape layer; the variation stays null.
     JobFixture shape;
@@ -803,6 +825,30 @@ TEST_CASE("the Unreal job carries packed_level only when the link asks for it", 
     const nlohmann::json job = f.job();
     CHECK(job["packed_level"] == true);
     CHECK(schemaProblem("unreal-job.schema.json", job).empty());
+}
+
+TEST_CASE("the Unreal job asks to show the building first only in a send with library assets", "[core][link][unreal][standins]")
+{
+    JobFixture f;
+    CHECK_FALSE(f.job().contains("quick_first"));
+    f.exported.libraryManifestFile = f.out / "My_Flat_library.json";
+    CHECK(f.job()["quick_first"] == true);
+    f.delivery.action = EngineAction::Remove;
+    CHECK_FALSE(f.job().contains("quick_first"));
+}
+
+TEST_CASE("the Unreal result reads how many library meshes are plain boxes", "[core][link][unreal][standins]")
+{
+    nlohmann::json json = goodResult();
+    const auto read = [](const nlohmann::json& value) { return readUnrealResult(Json::parse(value.dump()), "link-3f9a07c1"); };
+    CHECK(read(json).standIns == 0);
+    json["version"] = 2;
+    json["stand_ins"] = 42;
+    CHECK(schemaProblem("unreal-result.schema.json", json).empty());
+    requireOk(read(json).status);
+    CHECK(read(json).standIns == 42);
+    json["stand_ins"] = "many";
+    CHECK(read(json).status.code == ErrorCode::BadFile);
 }
 
 TEST_CASE("the Unreal job carries light_scale only when the link sets one", "[core][link][unreal][lights]")

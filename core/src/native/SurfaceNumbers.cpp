@@ -25,8 +25,13 @@ std::string slotName(std::string name)
 
 std::optional<MaterialSurface> nativeSurfaceNumbers(const NativeMaterial& material, const LibraryPaths& library)
 {
+    return SurfaceNumbers(library).of(material);
+}
+
+std::optional<MaterialSurface> SurfaceNumbers::of(const NativeMaterial& material)
+{
     if (!material.library.empty()) {
-        const std::filesystem::path file = library.materialItems / pathFromUtf8(material.library) / pathFromUtf8(kMaterialInfoFileName);
+        const std::filesystem::path file = library_.materialItems / pathFromUtf8(material.library) / pathFromUtf8(kMaterialInfoFileName);
         const MaterialInfoRead read = readMaterialInfo(file, material.library);
         if (!read.status.ok()) return std::nullopt;
         return read.info.maps.surface;
@@ -38,7 +43,11 @@ std::optional<MaterialSurface> nativeSurfaceNumbers(const NativeMaterial& materi
     if (split == std::string::npos) return std::nullopt;
     const std::string asset = material.key.substr(prefix.size(), split - prefix.size());
     const std::string name = material.key.substr(split + 1);
-    const AssetInfoRead read = readAssetInfo(library.assetItems / pathFromUtf8(asset) / pathFromUtf8(kAssetInfoFileName), asset);
+    auto found = assets_.find(asset);
+    if (found == assets_.end()) {
+        found = assets_.emplace(asset, readAssetInfo(library_.assetItems / pathFromUtf8(asset) / pathFromUtf8(kAssetInfoFileName), asset)).first;
+    }
+    const AssetInfoRead& read = found->second;
     if (!read.status.ok()) return std::nullopt;
     for (const AssetMaterial& entry : read.info.materialMaps) {
         if (entry.name == name) return entry.maps.surface;

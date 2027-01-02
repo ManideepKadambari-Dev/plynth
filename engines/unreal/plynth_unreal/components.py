@@ -153,7 +153,8 @@ def materials(ctx, keys):
 # Writes everything a spec holds into its template: the place, the tags and what its kind carries.
 def write(ctx, template, item):
     values = item["values"]
-    place(template, values["transform"])
+    if item["kind"] not in ("switch", "openings", "near_lights"):  # these have no place of their own
+        place(template, values["transform"])
     ue.try_set(template, "component_tags", [unreal.Name(tag) for tag in bp.spec_tags(item)])
     kind = item["kind"]
     if kind == "mesh":
@@ -201,7 +202,9 @@ def snapshot(template):
 def guarded_write(ctx, template, item, last, before=None, skip=()):
     before = snapshot(template) if before is None else before
     write(ctx, template, item)
-    kept, wrote = component_state.decide(before, snapshot(template), last, skip)
+    after = snapshot(template)
+    before = component_state.without_lost_materials(before, after)
+    kept, wrote = component_state.decide(before, after, last, skip)
     for name in kept:
         ue.try_set(template, name, before[name])
     return wrote, kept
@@ -419,11 +422,9 @@ def instance_count(template, values):
 def set_custom_data(component, data):
     numbers = [float(value) for value in data]
     try:
-        found = ue.try_get(component, "custom_primitive_data")
-        if found is None:
-            found = unreal.CustomPrimitiveData()
+        found = unreal.CustomPrimitiveData()
         found.set_editor_property("data", numbers)
-        component.set_editor_property("custom_primitive_data", found)
+        ue.set_value(component, "custom_primitive_data", found)
         return True
     except Exception as error:
         first = error
@@ -643,3 +644,10 @@ def write_spline(template, values):
     space = ue.enum_value("SplineCoordinateSpace", "LOCAL")
     template.set_spline_points(points, space, True)
     template.set_closed_loop(bool(values.get("closed", True)), True)
+
+
+# Returns the parts of every placed copy of a Blueprint in the open level, each copy as name to component.
+def placed(blueprint):
+    actor_class = unreal.EditorAssetLibrary.load_blueprint_class(blueprint)
+    return [dict((part.get_name(), part) for part in actor.get_components_by_class(unreal.SceneComponent))
+            for actor in ue.actors().get_all_level_actors() if actor.get_class() == actor_class]

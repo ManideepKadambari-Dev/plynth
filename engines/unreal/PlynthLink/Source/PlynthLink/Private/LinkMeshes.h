@@ -3,6 +3,8 @@
 #include "CoreMinimal.h"
 #include "LinkBundle.h"
 #include "LinkSteps.h"
+#include "Materials/MaterialInterface.h"
+#include "UObject/StrongObjectPtr.h"
 
 struct FLinkMeshResult
 {
@@ -24,6 +26,10 @@ struct FLinkBatch
 	int32 Ms = 0;
 	bool bReleased = false; // finished meshes were saved and unloaded after it, because memory was low
 };
+
+// Waits for everything Unreal still works out for the meshes of some packages: their build, the distance field and the
+// surface cards Lumen lights them with. A mesh freed before that loses the work, and every later load starts it again.
+void FinishMeshes(const TArray<UPackage*>& Packages);
 
 // Frees the saved assets of some packages that nothing uses, and leaves the others as they are. Asking the engine to unload
 // a package that is in use makes it load the full source of its meshes and textures first, which can fill the memory.
@@ -47,9 +53,16 @@ constexpr uint64 kLinkBytesPerTriangle = 1024;
 constexpr uint64 kLinkFreeFloorBytes = 6ull * 1024 * 1024 * 1024;
 // What must stay free when a mesh that does not fit above the floor is built on its own.
 constexpr uint64 kLinkAloneFloorBytes = 2ull * 1024 * 1024 * 1024;
+// The batches whose builds may run at the same time hold together at most this many batch budgets.
+constexpr uint64 kLinkBatchesTogether = 4;
+
+// The materials the slots of new meshes show, by the mesh's package path and the slot's name.
+using FLinkSlotMaterials = TMap<FString, TMap<FName, TStrongObjectPtr<UMaterialInterface>>>;
 
 // Builds the wanted meshes (all of them when Wanted is empty) with every setting made before one build, skipping
 // a mesh whose asset already holds its hash. Builds run in batches whose estimated memory fits the bundle's budget and
-// the free floor above; each batch's memory is reported in Batches.
+// the free floor above; each batch's memory is reported in Batches. A slot that shows nothing yet gets its material from
+// Materials before the build, so the mesh is saved once and not again for its materials. Meshes that are not of the library get Tags for the same reason.
 void BuildLinkMeshes(const FLinkBundle& Bundle, const TSet<FString>& Wanted, TArray<FLinkMeshResult>& Results, FLinkSteps& Steps,
-					 TArray<FLinkBatch>& Batches);
+					 TArray<FLinkBatch>& Batches, const FLinkSlotMaterials& Materials,
+					 const TMap<FName, FString>& Tags, bool bKeepLoaded = false);

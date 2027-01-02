@@ -52,6 +52,11 @@ struct GlbWriteOptions {
     bool lods = false;              // write NativeMesh::lods as MSFT_lod; full detail level 0 is always written
     bool gpuInstancing = false;     // EXT_mesh_gpu_instancing for meshes placed more than once, instead of a node each
     bool collision = false;         // hulls as extra nodes UCX_<mesh>_<NN> (an engine file); extras keep them anyway
+    // A folder beside the file that holds the data of each bigger library mesh in a file of its own, named by what is in
+    // it, so a change of the building writes none of its furniture again. The glTF names them as buffers by relative URI.
+    // Files neither this nor the last written GLB names are removed. Empty: everything goes into the one file. Only
+    // writeGlb follows it, and the folder must hold nothing else.
+    std::string meshFolder;
 };
 
 // Writes the scene to a file. CannotWrite, or InvalidValue when an instance names a mesh that is not there.

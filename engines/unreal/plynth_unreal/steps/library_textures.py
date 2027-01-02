@@ -1,7 +1,7 @@
 import gc
 import os
 
-from .. import importing, library_manifest, link_bundle, materials_file, texture_settings, ue
+from .. import facts, importing, library_manifest, link_bundle, materials_file, stand_ins, texture_settings, ue
 from ..errors import LinkError
 from ..registry import step
 
@@ -16,7 +16,7 @@ BATCHES_AHEAD = 4
 # Reads the library manifest and imports every texture of the building and of the library exports once, by content
 # hash, into Library/Textures, only when pack with materials is on. A texture that is already there with the same content is not imported again, and no
 # texture is ever deleted. The building's texture list and the library items' lists then name these assets.
-@step("library_textures", 49, "material_failed", applies=lambda ctx: ctx.job["library"] is not None)
+@step("library_textures", 21, "material_failed", applies=lambda ctx: ctx.job["library"] is not None)
 def run(ctx):
     ctx.library = library_manifest.read(ctx.source(ctx.job["library"]["manifest_file"]))
     index = library_manifest.texture_index(ctx.library)
@@ -35,6 +35,9 @@ def run(ctx):
     ctx.texture_folder = ctx.library_textures_folder
     for item in ctx.library["assets"] + ctx.library["materials"]:
         doc = materials_file.read(os.path.join(item["folder"], item["materials_file"]))
+        if item in ctx.library["assets"] and stand_ins.item_waits(ctx, item):
+            ctx.library_docs.append({"item": item, "doc": doc, "texture_assets": {}})
+            continue
         textures = materials_file.texture_list(doc)
         for texture in textures:
             texture["asset"] = bring_in(ctx, made, present, index, os.path.join(item["folder"], texture["file"]),
@@ -52,22 +55,44 @@ def finish(ctx, plan):
     wanted = [entry for entry in plan if entry["import"]]
     plugin = link_bundle.plugin_library()
     batches = split_batches(wanted)
+    begin = getattr(plugin, "begin_texture_batch", None) if plugin is not None else None
+    before = None
     for number, batch in enumerate(batches, start=1):
-        if plugin is not None and not plugin.wait_for_memory(sum(entry["bytes"] for entry in batch)):
-            raise LinkError("material_failed", "Not enough free memory to import %d textures (about %d MB). Close other "
-                            "programs and send again; textures already imported are kept." %
-                            (len(batch), sum(entry["bytes"] for entry in batch) // (1024 * 1024)))
-        textures = bring_in_batch(ctx, plugin, batch)
+        need = sum(entry["bytes"] for entry in batch)
+        if plugin is not None and not plugin.wait_for_memory(need):
+            if before is not None:
+                before = finish_batch(ctx, plugin, number - 1, len(batches), before)
+            if not plugin.wait_for_memory(need):
+                raise LinkError("material_failed", "Not enough free memory to import %d textures (about %d MB). Close other "
+                                "programs and send again; textures already imported are kept." %
+                                (len(batch), need // (1024 * 1024)))
+        bring_in_batch(ctx, plugin, batch)
         read_ahead(plugin, batches[number:number + BATCHES_AHEAD])
-        # Python must let go of the textures first, or the engine cannot unload them and their source data stays.
-        textures = asset = None
-        gc.collect()
-        if plugin is not None:
-            summary = plugin.finish_texture_batch([entry["path"] for entry in batch])
-            ctx.result.note("Library texture batch %d: %s" % (number, summary))
-            ue.log("library texture batch %d of %d: %s" % (number, len(batches), summary))
+        for entry in batch:
+            facts.book().change(entry["path"])
+        # This batch is compressed in the background while the one before is packed and saved on the main thread.
+        if begin is not None:
+            begin([entry["path"] for entry in batch])
+        if before is not None:
+            finish_batch(ctx, plugin, number - 1, len(batches), before)
+        before = batch
+    if before is not None:
+        finish_batch(ctx, plugin, len(batches), len(batches), before)
     for entry in plan:
         ctx.result.asset(entry["path"], entry["kind"], entry["action"])
+
+
+# Has the plugin compile, save and unload one imported batch. Returns None.
+def finish_batch(ctx, plugin, number, total, batch):
+    book = facts.book()
+    held = book.before_save([entry["path"] for entry in batch]) if plugin is not None else {}
+    # Python must let go of the textures first, or the engine cannot unload them and their source data stays.
+    gc.collect()
+    if plugin is not None:
+        summary = plugin.finish_texture_batch([entry["path"] for entry in batch])
+        book.saved(held)
+        ctx.result.note("Library texture batch %d: %s" % (number, summary))
+        ue.log("library texture batch %d of %d: %s" % (number, total, summary))
 
 
 # Has the plugin decode the next batches while this one is compiled and saved. Stops at the first that has no room yet.
@@ -178,11 +203,11 @@ def bring_in(ctx, made, present, index, filename, channel, plan):
     if any(other[0] == content for other in made):
         name += "_" + role
     path = ctx.library_textures_folder + "/" + name
-    asset = ue.load(path)
-    if asset is not None and ue.get_tag(asset, ue.TAG_SOURCE) == source:
-        plan.append({"import": False, "path": path, "kind": ue.kind_of(asset), "action": "unchanged"})
+    there = facts.book().tag(path, ue.TAG_SOURCE)
+    if there == source:
+        plan.append({"import": False, "path": path, "kind": facts.book().get(path, "kind"), "action": "unchanged"})
     else:
-        plan.append({"import": True, "path": path, "kind": None, "action": "created" if asset is None else "updated",
+        plan.append({"import": True, "path": path, "kind": None, "action": "created" if there is None else "updated",
                      "file": filename, "name": name, "role": role, "content": content, "source": source,
                      "bytes": estimate_bytes(listed)})
     made[key] = name
@@ -195,8 +220,7 @@ def bring_in(ctx, made, present, index, filename, channel, plan):
 def present_textures(ctx):
     found = {}
     for path in ue.list_folder(ctx.library_textures_folder, False):
-        asset = ue.load(path)
-        source = ue.get_tag(asset, ue.TAG_SOURCE) if asset is not None else ""
+        source = facts.book().tag(path, ue.TAG_SOURCE) or ""
         if source.startswith(SOURCE_PREFIX):
             found.setdefault(source, path.rsplit("/", 1)[-1])
     return found

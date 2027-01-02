@@ -56,8 +56,8 @@ def is_default(data):
 
 
 # Reads the job's "looks" (schema/unreal-job.schema.json) into plain values: the Blueprint's custom data or None, the
-# placed copies with their own, whether the shape layer was sent, the far glass distance in metres or None and
-# whether the windows show fake interiors.
+# placed copies with their own, whether the shape layer was sent, the far glass distance in metres or None,
+# the mean colour of the rooms behind the windows or None, and whether the windows show fake interiors.
 def read(job):
     found = job.get("looks") or {}
     variation = found.get("variation")
@@ -69,6 +69,7 @@ def read(job):
     distance = float(far["distance"]) if isinstance(far, dict) and float(far.get("distance") or 0) > 0 else None
     return {"custom_data": None if is_default(data) else data, "copies": copies,
             "shape_wear": bool(found.get("shape_wear", False)), "far_glass": distance,
+            "room_colour": [float(part) for part in far["colour"]] if distance and far.get("colour") else None,
             "fake_interiors": bool(found.get("fake_interiors", False))}
 
 

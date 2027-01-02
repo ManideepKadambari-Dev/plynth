@@ -2,7 +2,7 @@ import hashlib
 import json
 import os
 
-from . import kit_shared, library_manifest, ue
+from . import facts, kept, kit_shared, library_manifest, ue
 from .errors import LinkError
 
 # Changes when the way assets are made changes, so every asset is made again once after an update.
@@ -59,18 +59,20 @@ class Context:
         self.mesh_assets = {}      # mesh asset name to its package path, for the job's meshes and kit pieces
         self.parents = {}          # blend to the parent material
         self.class_instances = {}  # class instance asset name to the class instance
-        self.instances = {}        # materials file key to its material instance
-        self.made_instances = {}   # package path of every Plynth instance this send keeps to (instance, plan)
+        self.instances = kept.Assets()  # materials file key to its material instance, loaded when asked for
+        self.made_instances = {}   # package path of every Plynth instance this send keeps to (instance, plan); an unchanged instance is a kept.Kept
         self.doc = None            # the materials file, read when Pack with materials is on
         self.texture_list = []     # the textures to import, from the materials file
         self.texture_assets = {}   # texture file in the materials file to its asset name
         self.library = None        # the library manifest, read when the job has a library
+        self.library_made = None  # the material instances, slots and materials of each library asset, by id and variant
         self.library_docs = []     # the library items with their materials file and texture assets
         self.library_meshes = {}   # (asset id, variant, mesh name) to the package path of its library mesh
         self.slot_keys = {}        # slot name, lower case, to the materials file key it shows
         self.remembered = []       # the user's own slot materials noted before a mesh is imported again
         self.force_meshes = set()  # mesh paths imported again whatever their fingerprint says
         self.probe = None          # what the headless swap probe did, or None
+        self.not_exact = {}        # what a material shows that the master cannot carry, by instance name
         self.edited = []           # package paths of material instances the user changed, left as they are
         self.instance_doc = None   # the placements file, read when the job lists instances
         self.instance_meshes = {}  # instance mesh name to its kind, from the placements file
@@ -85,6 +87,7 @@ class Context:
         self.glow = []             # the assembly's glow only strips, {"light", "material", "nits"} each
         self.components = []       # the planned components of the building's Blueprint (blueprint_plan specs)
         self.exterior_components = []  # the planned components of the outside only Blueprint, empty when there is none
+        self.interior_parts = None  # the same as (part, components) by floor, None before the split (interior_floors.py)
         self.interior_components = []  # the planned components of the inside Blueprint, empty when the inside is not set apart
         self.piece_specs = []      # the moving pieces that each get a Blueprint of their own
         self.piece_blueprints = {} # a moving piece's label to the package path of its Blueprint
@@ -168,18 +171,18 @@ class Context:
         return [self.mesh_path(name) for name in names if name in self.mesh_assets]
 
     # Returns the kit layout file of the job read as a dict, or None when the job has no kit pieces. Raises LinkError
-    # when the file is missing or is not a layout this version reads.
-    def read_kit_layout(self):
+    # when the file is missing or is not a layout this version reads. The placements are there only when asked for.
+    def read_kit_layout(self, placements=False):
         kit = self.job.get("kit")
         if kit is None or ("file" not in kit and not kit.get("bundle")):
             return None
-        if self.kit_layout is None:
+        if self.kit_layout is None or (placements and "placements" not in self.kit_layout):
             name = kit_shared.layout_name(self.job["data_files"])
             if name is None or not os.path.isfile(self.source(name)):
                 raise LinkError("import_failed", "The kit layout file is missing, so the kit pieces cannot be placed in %s."
                                 % self.kit_folder)
             try:
-                self.kit_layout = kit_shared.read_layout(self.source(name))
+                self.kit_layout = kit_shared.read_layout(self.source(name), placements)
             except ValueError as error:
                 raise LinkError("import_failed", str(error))
             # The layout lists every piece of the kit. The ones the job does not name joined the building's own meshes.
@@ -210,29 +213,49 @@ class Context:
             paths += self.part_mesh_paths()
         return paths
 
+    # Returns the tags every asset of this building's own carries.
+    def own_tags(self):
+        return {ue.TAG_BUILDING: self.building, ue.TAG_PROJECT: self.job["project_folder"], ue.TAG_JOB: self.job["job_id"]}
+
     # Marks an asset as one this job keeps, tags it as this building's and records what happened to it.
     def claim(self, asset, path, action, source_hash=None):
         self.expected.add(path)
         if action in ("created", "updated"):
-            ue.set_tag(asset, ue.TAG_BUILDING, self.building)
-            ue.set_tag(asset, ue.TAG_PROJECT, self.job["project_folder"])
-            ue.set_tag(asset, ue.TAG_JOB, self.job["job_id"])
+            facts.book().change(path)
+            tags = self.own_tags()
             if source_hash is not None:
-                ue.set_tag(asset, ue.TAG_SOURCE, source_hash)
+                tags[ue.TAG_SOURCE] = source_hash
+            for tag, value in tags.items():
+                # Writing a tag that is there already would have the asset saved again.
+                if ue.get_tag(asset, tag) != value:
+                    ue.set_tag(asset, tag, value)
         self.result.asset(path, ue.kind_of(asset), action)
 
     # Marks a shared library asset as one this job keeps and tags it as a library asset, not as one building's.
     def claim_shared(self, asset, path, action, tag, source_hash=None):
         self.expected.add(path)
         if action in ("created", "updated"):
+            facts.book().change(path)
             ue.set_tag(asset, library_manifest.TAG_LIBRARY, tag)
             ue.set_tag(asset, ue.TAG_JOB, self.job["job_id"])
             if source_hash is not None:
                 ue.set_tag(asset, ue.TAG_SOURCE, source_hash)
         self.result.asset(path, ue.kind_of(asset), action)
 
+    # True when the facts of an earlier send say an asset still holds this source fingerprint, without loading it.
+    def still_holds(self, path, source_hash):
+        book = facts.book()
+        return (bool(source_hash) and path not in self.force_meshes and book.knows(path, "kind") and
+                book.tag(path, ue.TAG_SOURCE) == source_hash)
+
+    # Marks an asset known to be unchanged as one this job keeps, without loading it.
+    def keep(self, path, kind):
+        self.expected.add(path)
+        self.result.asset(path, kind, "unchanged")
+
     # Marks an asset that was changed after it was claimed as updated, unless it was just created.
     def touched(self, asset, path):
+        facts.book().change(path)
         if self.result.asset_action(path) == "unchanged":
             ue.set_tag(asset, ue.TAG_JOB, self.job["job_id"])
             self.result.asset(path, ue.kind_of(asset), "updated")

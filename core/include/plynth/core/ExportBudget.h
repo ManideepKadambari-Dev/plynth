@@ -4,6 +4,7 @@
 #include "Status.h"
 
 #include <array>
+#include <cstddef>
 #include <map>
 #include <optional>
 #include <string>
@@ -113,6 +114,10 @@ struct ExportShaping {
     // outside wall closed by a back plane, for buildings that are never entered. Job shaping "exterior_only", written
     // only when true. Never changes the building's own files.
     bool exteriorOnly = false;
+    // 0.7.0. Nothing but what can be seen from outside is exported: no furniture, no inside walls, floors, lights or
+    // parts, and a back plane behind every door and window. It turns fakeInteriors on and splitInterior, exteriorOnly and
+    // the modular kit off.
+    bool shellOnly = false;
     // Issue 257. A user choice, off by default: one point pictures of the building's largest rooms (or the pictures of
     // fakeInteriorsFolder when not empty) in one atlas, T_<Stem>_Interiors.png, with <Stem>_interiors.json, for
     // windows that show fake rooms. Job shaping "fake_interiors": {"source": "rooms" or "folder", "folder", "cell"},
@@ -120,6 +125,9 @@ struct ExportShaping {
     bool fakeInteriors = false;
     std::string fakeInteriorsFolder;
     int fakeInteriorsCell = 1024;
+    // The export tells the mean colour of the rooms ("room_colour"), which closed window glass shows from far away. Not
+    // needed with fakeInteriors, whose pictures give it.
+    bool roomColour = false;
     // Issue 275 (0.5.5). The translucent faces of the shell of every floor go into one glass mesh for the whole
     // building, named as the floor meshes are with "Glass" in place of the floor id (shape_rules.floor_mesh_name), instead
     // of one per floor; with splitInterior the glass that looks into rooms goes into its _Inside twin. Since 0.6.0 the glass of
@@ -140,9 +148,23 @@ struct ExportShaping {
     // stairs, gates, glowing parts and lights keep components of their own. The Unreal link sets it; plain never
     // does. Job shaping "merge_parts", written only when true.
     bool mergeParts = false;
+    // 0.7.0. The inside of a tall building is set apart as with splitInterior and told apart by floor: everything inside
+    // that stays on one floor is tagged "Plynth.Floor:<floor>" (native/steps/InteriorFloors.h), no mesh joins two floors
+    // and the glass is cut by floor. Nothing changes for a building with fewer than kInteriorFloorsLeast floors. The
+    // Unreal link sets it when the user asks for it; plain never does.
+    bool interiorFloors = false;
 
     bool operator==(const ExportShaping&) const = default;
 };
+
+// The fewest floors of a building whose inside is sent floor by floor. Below it one Blueprint holds the whole inside.
+inline constexpr std::size_t kInteriorFloorsLeast = 4;
+
+// Says whether an export with these choices tells the inside of a building with that many floors apart by floor.
+inline bool setsFloorsApart(const ExportShaping& shaping, std::size_t floors)
+{
+    return shaping.interiorFloors && floors >= kInteriorFloorsLeast;
+}
 
 // Issue 182. What an export costs an engine. The worker counts "after" on what it wrote and "before" as it would
 // have been without the lossless cuts, so the report shows both; core adds fileBytes over the moved files. The

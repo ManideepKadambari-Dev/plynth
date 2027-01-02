@@ -1,6 +1,7 @@
 #include "NativeTestScene.h"
 #include "StepTestSupport.h"
 
+#include "native/CheckShapes.h"
 #include "native/steps/BuildingGlass.h"
 #include "native/steps/ExportState.h"
 
@@ -193,6 +194,17 @@ TEST_CASE("a sash of glass alone has no still copy, and a building in two halves
     CHECK(scene.meshes[inside->mesh].uvs[1][0].x == 1.0f);
 }
 
+TEST_CASE("a fixed pane with its front alone gets a closed collision box", "[core][native][glass]") {
+    NativeScene scene = twoWindows();
+    scene.meshes[scene.instances[2].mesh].collision = AssemblyCollision::Box;
+    nativeglass::joinBuildingGlass(scene, nativefar::roomTableOf(scene));
+    const NativeMesh* glass = meshNamed(scene, "SM_T_Glass");
+    REQUIRE(glass != nullptr);
+    REQUIRE(glass->hulls.size() == 1);
+    CHECK_FALSE(hullIsFlat(glass->hulls[0]));
+    for (const Float3& p : glass->hulls[0]) CHECK(std::abs(p.x - 4.0f) < 0.006f);
+}
+
 TEST_CASE("decals and library assets keep their own see-through meshes", "[core][native][glass]") {
     NativeScene scene = twoWindows();
     scene.instances.pop_back();
@@ -253,4 +265,68 @@ TEST_CASE("with baked wear on, every mesh of a link has a wear layer but the far
     REQUIRE(context.scene.meshes[2].colours.size() == 4);
     CHECK(context.scene.meshes[2].colours[3] == Float4{1.0f, 0.5f, 1.0f, 1.0f});
     CHECK(context.scene.meshes[2].hash != bare);
+}
+
+TEST_CASE("a changed pane goes into the glass of the whole building and every other pane stays", "[core][native][glass]") {
+    TempDir dir("glass-swap");
+    const fs::path file = dir.path() / "frame.bin";
+    nativeexport::GlassFrame frame;
+    NativeScene whole = twoWindows();
+    nativeglass::joinBuildingGlass(whole, nativefar::roomTableOf(whole), nullptr, &frame);
+    CHECK(frame.rooms == std::vector<std::string>{"r1", "r2"});
+    const NativeMesh sent = *meshNamed(whole, "SM_T_Glass");
+
+    nativeglass::keepGlassFrame(file, whole, frame);
+    const auto kept = nativeglass::keptGlassFrame(file, sent.hash);
+    REQUIRE(kept);
+    CHECK(kept->middle == frame.middle);
+    CHECK(kept->rooms == frame.rooms);
+    CHECK_FALSE(nativeglass::keptGlassFrame(file, "other"));
+
+    // A part of the building without the sash, before and after the fixed pane got wider.
+    NativeScene part = twoWindows();
+    part.instances.pop_back();
+    NativeScene wider = part;
+    NativeMesh& pane = wider.meshes[wider.instances[2].mesh];
+    for (Float3& p : pane.positions) {
+        if (p.y > 1.0f) p.y = 1.7f;
+    }
+    setMeshHash(pane);
+    nativeglass::joinBuildingGlass(part, nativefar::roomTableOf(part), &*kept);
+    nativeglass::joinBuildingGlass(wider, nativefar::roomTableOf(wider), &*kept);
+    const NativeMesh* before = meshNamed(part, "SM_T_Glass");
+    const NativeMesh* after = meshNamed(wider, "SM_T_Glass");
+    REQUIRE(before != nullptr);
+    REQUIRE(after != nullptr);
+
+    CHECK_FALSE(nativeglass::swapGlass(sent, before, before).changed);
+    const nativeglass::GlassSwap swap = nativeglass::swapGlass(sent, before, after);
+    REQUIRE(swap.changed);
+    REQUIRE(swap.mesh);
+    // The glass of these windows has no collision, so the changed slots can show on their own.
+    if (sent.hulls.empty()) {
+        REQUIRE(swap.part);
+        REQUIRE_FALSE(swap.slots.empty());
+        std::size_t triangles = 0;
+        for (const NativeSubmesh& sub : swap.mesh->submeshes) {
+            if (std::find(swap.slots.begin(), swap.slots.end(), sub.slot) != swap.slots.end()) triangles += sub.indexCount / 3;
+        }
+        CHECK(meshTriangles(*swap.part) == triangles);
+        CHECK(swap.part->submeshes.size() <= swap.slots.size());
+    }
+    CHECK(meshTriangles(*swap.mesh) == meshTriangles(sent));
+    CHECK(swap.mesh->positions.size() == sent.positions.size());
+    CHECK(swap.mesh->hash != sent.hash);
+    const auto has = [&](float y) {
+        return std::any_of(swap.mesh->positions.begin(), swap.mesh->positions.end(), [&](const Float3& p) { return p.y == y; });
+    };
+    CHECK(has(1.7f));
+    CHECK_FALSE(has(1.5f));
+    CHECK(std::count_if(swap.mesh->uvs[1].begin(), swap.mesh->uvs[1].end(), [](const Float2& m) { return m.x == 1.0f; }) == 4);
+
+    // Putting it back gives the sent panes again, and a pane that was never sent does not fit.
+    const nativeglass::GlassSwap back = nativeglass::swapGlass(*swap.mesh, after, before);
+    REQUIRE(back.mesh);
+    CHECK_FALSE(nativeglass::swapGlass(sent, &*back.mesh, &*back.mesh).changed);
+    CHECK_FALSE(nativeglass::swapGlass(sent, after, before).mesh);
 }

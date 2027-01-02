@@ -3,6 +3,7 @@
 #include <plynth/core/EngineLink.h>
 #include <plynth/core/ExportEditGuard.h>
 #include <plynth/core/Library.h>
+#include <plynth/core/LiveLink.h>
 #include <plynth/core/Project.h>
 #include <plynth/core/Settings.h>
 
@@ -17,6 +18,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 class QCheckBox;
@@ -73,6 +75,8 @@ public:
     void lookForEditors();
     // Updates the linked Unreal project after a good build, when the building has been sent before.
     void syncAfterBuild();
+    // Shows a plan edit in the linked Unreal project a moment later, with Auto sync on, as far as it goes without a build.
+    void planChanged();
     // True while a send, a clean or the sync after a build runs.
     bool busy() const;
     // Asks the running send or sync to stop.
@@ -83,6 +87,8 @@ public:
     void setStarterLevelEnabled(bool enabled);
     // Switches Auto sync (the sync after every good build) and what the send, the sync and Auto sync deliver.
     void setAutoSyncEnabled(bool enabled);
+    // Switches Live sync: furniture, light, paint, wall, door and window changes show in the linked editor while the plan is edited.
+    void setLiveSyncEnabled(bool enabled);
     void setSendSet(const plynth::EngineSendSet& set);
     // For checks only: presses Send to Unreal as soon as a send can start; the picture waits for it to end.
     void sendForCheck();
@@ -105,6 +111,9 @@ signals:
     void busyChanged();
 
 private:
+    void sendLive();
+    void warmLive();
+    void liveDone(const plynth::LiveReport& report, bool edited);
     void rebuild();
     void clear();
     void addHeading();
@@ -118,6 +127,7 @@ private:
     void addLastSend();
     QLabel* addLine(const QString& text, Tone tone, TextRole role, const QString& tip);
     QWidget* addGrid(const QString& title);
+    QWidget* makeGrid(QWidget* parent);
     void addRow(QWidget* grid, const QString& name, const QString& value, bool mono);
     QPushButton* makeButton(QWidget* row, const QString& text, const QString& tip, Role role);
     void startProgress(const QString& title);
@@ -138,10 +148,18 @@ private:
     void readOptions();
     void readReport();
     std::vector<plynth::EngineEditor> openEditors() const;
+    bool linkedEditorOpen() const;
     std::optional<plynth::EngineEditor> chosenEditor() const;
     bool needsPicker() const;
 
     plynth::ExportEditGuard& guard_;
+    // Live changes: a short wait that gathers quick edits, the thread that hands one over, and whether the plan
+    // changed again meanwhile.
+    QTimer* liveTimer_ = nullptr;
+    std::jthread liveWorker_;
+    bool liveRunning_ = false;
+    bool liveWarm_ = false; // the last send is to be read ahead of the first edit
+    bool livePending_ = false;
     LinkRunner* runner_ = nullptr;
     LinkContextSource context_;
     UnrealSectionState state_;
@@ -153,7 +171,9 @@ private:
     std::optional<plynth::EngineLinkReport> fresh_;  // the last send of this session, with its quality checks
     QString progress_;
     QString error_;                      // why the last switch, send or unlink did not work
-    QString syncLine_;                   // what the sync after the last build did
+    QString syncLine_;                   // what the sync after the last build or the last live change did
+    bool liveLine_ = false;              // syncLine_ tells of a live change
+    bool liveMissed_ = false;            // an edit did not reach Unreal, because it was closed or busy
     bool syncRefusal_ = false;
     bool locked_ = false;
     bool shownBusy_ = false;
@@ -165,6 +185,9 @@ private:
     QVBoxLayout* reportColumn_ = nullptr; // redrawn: the last send
     ProgressLine* progressLine_ = nullptr; // kept across redraws, so its clock runs on
     UnrealPluginRow* pluginLine_ = nullptr; // kept across redraws: Plynth Link's state in the project and Install
+    // Says why Live sync cannot be used now, or nothing when it can.
+    QString liveSyncBlocked() const;
+    QPointer<QWidget> liveBox_;
     QList<QPointer<QWidget>> switches_;
     QPointer<QPushButton> sendButton_;
     bool sendForCheck_ = false;          // a check asked for a send that has not started yet

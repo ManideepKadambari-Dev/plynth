@@ -197,7 +197,7 @@ Status checkCopy(const std::string& bytes, const fs::path& folder, long long tri
     // The textures are the ones of the original and are not looked at here.
     std::map<std::string, std::string> hashes;
     if (const AssetGlbManifestRead manifest = readAssetGlbManifest(folder); manifest.status.ok()) {
-        for (const LibraryTexture& t : manifest.manifest.textures) hashes[(folder / t.file).lexically_normal().generic_string()] = t.hash;
+        for (const LibraryTexture& t : manifest.manifest.textures) hashes[pathToUtf8((folder / t.file).lexically_normal())] = t.hash;
     }
     GlbReadOptions options;
     options.textureHashes = &hashes;

@@ -3,6 +3,7 @@
 #include "../Sha1.h"
 
 #include "plynth/core/ProjectFiles.h"
+#include "plynth/core/native/GlbReader.h"
 #include "plynth/core/native/GlbWriter.h"
 #include "plynth/core/native/NativeScene.h"
 
@@ -15,6 +16,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -103,6 +105,12 @@ inline void decomposeMatrix(const NativeMatrix& m, std::array<double, 3>& t, std
         q = {(r02 + r20) / k, (r12 + r21) / k, 0.25 * k, (r10 - r01) / k};
     }
 }
+
+// What buildMeshGlb gives for a mesh and the size of its file, without putting the file's bytes together.
+GlbMeshFile planMeshGlb(const NativeMesh& mesh, std::uint64_t& size);
+
+// Reads a GLB file as readGlb does. The hashes it had to work out from texture files go into made, by file.
+GlbRead readGlbNotingHashes(const std::filesystem::path& file, const GlbReadOptions& options, std::map<std::string, std::string>& made);
 
 // Base64 of bytes.
 inline std::string base64Encode(const unsigned char* data, std::size_t size)

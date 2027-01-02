@@ -7,6 +7,7 @@
 #include <plynth/core/QualityTargets.h>
 
 #include <QComboBox>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPainter>
@@ -59,14 +60,26 @@ private:
     std::string severity_;
 };
 
+// A label that wraps and always keeps the height its text needs at its width, so a long text is never cut off.
+class WrapLabel : public QLabel {
+public:
+    explicit WrapLabel(QWidget* parent) : QLabel(parent) { setWordWrap(true); }
+
+protected:
+    void resizeEvent(QResizeEvent* event) override
+    {
+        QLabel::resizeEvent(event);
+        setMinimumHeight(heightForWidth(width()));
+    }
+};
+
 // A small muted label that wraps.
 QLabel* mutedLine(const QString& text, QWidget* parent)
 {
     const Theme& t = Theme::instance();
-    auto* label = new QLabel(parent);
+    auto* label = new WrapLabel(parent);
     label->setTextFormat(Qt::PlainText);
     label->setText(text);
-    label->setWordWrap(true);
     t.setText(label, TextRole::Small);
     return label;
 }
@@ -199,31 +212,27 @@ void QualityCheckGroup::rebuild()
     }
     for (const plynth::ScoreFinding& finding : checked.score.findings) {
         auto* row = new QWidget(list_);
-        auto* rowLayout = new QHBoxLayout(row);
+        auto* rowLayout = new QGridLayout(row);
         rowLayout->setContentsMargins(0, 0, 0, 0);
-        rowLayout->setSpacing(t.gapTight());
+        rowLayout->setHorizontalSpacing(t.gapTight());
+        rowLayout->setVerticalSpacing(t.unit() / 2);
+        rowLayout->setColumnStretch(1, 1);
         auto* mark = new SeverityMark(finding.severity, row);
         mark->setToolTip(finding.severity == "error"     ? tr("Error: far over what the target allows")
                          : finding.severity == "warning" ? tr("Warning: over what the target allows")
                                                          : tr("Information: costs no points"));
-        rowLayout->addWidget(mark, 0, Qt::AlignTop);
-        auto* text = new QWidget(row);
-        auto* textLayout = new QVBoxLayout(text);
-        textLayout->setContentsMargins(0, 0, 0, 0);
-        textLayout->setSpacing(t.unit() / 2);
-        auto* message = new QLabel(text);
+        rowLayout->addWidget(mark, 0, 0, Qt::AlignTop);
+        auto* message = new WrapLabel(row);
         message->setTextFormat(Qt::PlainText);
         message->setText(fromCore(finding.message));
-        message->setWordWrap(true);
         t.setText(message, TextRole::Body);
         message->setToolTip(fromCore(finding.code));
-        textLayout->addWidget(message);
+        rowLayout->addWidget(message, 0, 1);
         if (!finding.fix.empty()) {
-            QLabel* fix = mutedLine(fromCore(finding.fix), text);
+            QLabel* fix = mutedLine(fromCore(finding.fix), row);
             fix->setToolTip(tr("What to do about it"));
-            textLayout->addWidget(fix);
+            rowLayout->addWidget(fix, 1, 1);
         }
-        rowLayout->addWidget(text, 1);
         listLayout_->addWidget(row);
     }
 }

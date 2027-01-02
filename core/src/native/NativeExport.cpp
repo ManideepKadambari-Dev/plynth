@@ -7,9 +7,11 @@
 #include "ExportChecks.h"
 #include "ExportStamp.h"
 #include "GlbInternal.h"
+#include "KeptWork.h"
 #include "ReplacedFiles.h"
 #include "ReportFacts.h"
 #include "SurfaceNumbers.h"
+#include "steps/BuildingGlass.h"
 #include "steps/ExportState.h"
 
 #include "plynth/core/Build.h"
@@ -49,7 +51,11 @@
 #include <windows.h>
 #endif
 
+#include <oneapi/tbb/parallel_for.h>
+#include <oneapi/tbb/parallel_invoke.h>
+
 #include <algorithm>
+#include <cmath>
 #include <cctype>
 #include <chrono>
 #include <fstream>
@@ -237,7 +243,7 @@ std::string exportStamp(const ExportRequest& request, const fs::path& glbFile, c
     const ExportShaping& h = s.shaping;
     for (const bool flag : {h.removeHiddenFaces, h.instances, h.splitByFloor, h.translucentApart, h.packOrm, h.nanite, h.partsApart,
                             h.lighten, h.shareRepeats, h.atlas, h.trimSheet, h.bakeWear, h.splitInterior, h.exteriorOnly, h.fakeInteriors,
-                            h.glassTogether, h.surfacesApart, h.mergeParts}) {
+                            h.glassTogether, h.surfacesApart, h.mergeParts, h.interiorFloors, h.roomColour}) {
         number(flag);
     }
     number(h.maxMeshSlots);
@@ -245,8 +251,9 @@ std::string exportStamp(const ExportRequest& request, const fs::path& glbFile, c
     number(h.fakeInteriorsCell);
     text(h.collision);
     text(h.fakeInteriorsFolder);
-    // The room pictures of the user's own folder, so a changed picture makes the atlas again.
-    if (h.fakeInteriors && !h.fakeInteriorsFolder.empty()) {
+    // The room pictures of the user's own folder, so a changed picture makes the atlas again. A shell only export uses
+    // them with the switch off too.
+    if (!h.fakeInteriorsFolder.empty()) {
         std::set<std::string> pictures;
         for (fs::directory_iterator it(pathFromUtf8(h.fakeInteriorsFolder), ec), end; !ec && it != end; it.increment(ec)) {
             std::error_code one;
@@ -338,6 +345,31 @@ const char* stageMessage(ExportStage stage)
     case ExportStage::Done: return "The export is done.";
     }
     return "";
+}
+
+// Reads the built GLB. A texture file keeps the hash an earlier export worked out for as long as the file stays the same, so
+// only new and changed textures are read.
+GlbRead readBuiltGlb(const fs::path& file, GlbReadOptions options, const fs::path& recordFile)
+{
+    const auto started = fs::file_time_type::clock::now().time_since_epoch().count();
+    keptwork::Records records(recordFile);
+    std::map<std::string, std::string> known;
+    for (const auto& [name, record] : records.all()) {
+        if (keptwork::markText(keptwork::markOf(pathFromUtf8(name))) != record.first) continue;
+        const auto hash = records.find(name, record.first);
+        if (hash && hash->is_string()) known[name] = hash->get<std::string>();
+    }
+    options.textureHashes = &known;
+    std::map<std::string, std::string> made;
+    GlbRead read = glbi::readGlbNotingHashes(file, options, made);
+    for (const auto& [name, hash] : made) {
+        // A file written since the reading began may not be the one the hash is of.
+        const std::optional<keptwork::FileMark> mark = keptwork::markOf(pathFromUtf8(name));
+        if (hash.empty() || !mark || mark->time >= started) continue;
+        records.put(name, keptwork::markText(mark), hash);
+    }
+    records.save();
+    return read;
 }
 
 // The rooms and lights of the built plan and the light plan an Unreal send follows: which lights are real, which
@@ -576,20 +608,30 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     // The choices of the request, the project's quality target and the project's saved shared options together.
     ExportShaping shaping = request.settings.shaping;
     applyProjectQualityTarget(shaping, request.project.settings);
-    state.shaping = shaping;
     {
         const ExportOptionsRead saved = readExportOptions(request.projectFolder);
         const SharedExportOptions shared = saved.status.ok() ? saved.options.shared : SharedExportOptions{};
-        state.splitInterior = shaping.splitInterior || shared.splitInterior;
+        // A link's own request already holds the saved choice, or the one made for this send only.
+        state.shellOnly = shaping.shellOnly || (!link && shared.shellOnly);
+        state.interiorFloors = link && !state.shellOnly && setsFloorsApart(shaping, request.project.plan.floors.size());
+        state.splitInterior = shaping.splitInterior || shared.splitInterior || state.interiorFloors;
         state.exteriorOnly = shaping.exteriorOnly || shared.exteriorVersion;
         state.removeHiddenFaces = shaping.removeHiddenFaces;
         state.packOrm = shaping.packOrm;
         state.atlas = shaping.atlas || shared.atlas;
         state.trimSheet = shaping.trimSheet || shared.trimSheets;
         state.bakeWear = shaping.bakeWear || shared.bakeWear;
+        if (state.shellOnly) {
+            // The outside is all there is, so it is neither split nor made twice, and its windows need rooms to show.
+            shaping.fakeInteriors = true;
+            shaping.splitInterior = shaping.exteriorOnly = false;
+            state.splitInterior = state.exteriorOnly = false;
+        }
         state.fakeInteriors = shaping.fakeInteriors && request.settings.write;
+        state.wantsRoomColour = shaping.roomColour && !state.fakeInteriors && request.settings.write;
         state.interiorsFolder = shaping.fakeInteriorsFolder;
         state.interiorsCell = shaping.fakeInteriorsCell;
+        state.shaping = shaping;
     }
     for (ExportGroup& g : state.groups) {
         if (g.name.empty()) {
@@ -629,7 +671,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     report.planFingerprint = planFingerprint(request.project);
 
     // An export whose inputs equal the last one's keeps its files, which is most sends of an unchanged building.
-    const std::string stamp = request.settings.write && request.reuse ? exportStamp(request, glbFile, report.planFingerprint, (state.splitInterior ? 1 : 0) | (state.exteriorOnly ? 2 : 0) | (state.packOrm ? 4 : 0) | (state.atlas ? 8 : 0) | (state.trimSheet ? 16 : 0) | (state.bakeWear ? 32 : 0)) + exportStampExtras(request, exportDir) : std::string();
+    const std::string stamp = request.settings.write && request.reuse ? exportStamp(request, glbFile, report.planFingerprint, (state.splitInterior ? 1 : 0) | (state.exteriorOnly ? 2 : 0) | (state.packOrm ? 4 : 0) | (state.atlas ? 8 : 0) | (state.trimSheet ? 16 : 0) | (state.bakeWear ? 32 : 0) | (state.shellOnly ? 64 : 0)) + exportStampExtras(request, exportDir) : std::string();
     // A plain export folder holds only what the user asked for, so its stamp waits in the build folder.
     const fs::path stampFile = (link ? exportDir : build) / "export_stamp.txt";
     if (!stamp.empty()) {
@@ -733,6 +775,8 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         report.exteriorBackPlanes = previous.report.exteriorBackPlanes;
         report.interiorSplit = previous.report.interiorSplit;
         report.interiors = previous.report.interiors;
+        report.roomColour = previous.report.roomColour;
+        report.shellOnly = previous.report.shellOnly;
         const bool asked = report.kit.asked;
         const std::string skipped = report.kit.skipped;
         report.kit = previous.report.kit;
@@ -768,6 +812,8 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     }
     state.staging = staging;
     state.work = build / pathFromUtf8(kExportWorkFolder);
+    // An export asked to reuse nothing forgets the work earlier ones kept.
+    if (!request.reuse) fs::remove_all(state.work / "kept", ec);
     state.outputRoot = exportDir;
     state.library = request.library;
     std::optional<Project> builtProject;
@@ -783,7 +829,9 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
 
     // The modular kit of an Unreal send, when the link's options ask for it.
     report.kit.asked = link && request.kit;
-    if (report.kit.asked && request.settings.write) {
+    if (report.kit.asked && state.shellOnly) {
+        report.kit.skipped = "A shell only building has no modular kit, as the kit's pieces carry their inside faces.";
+    } else if (report.kit.asked && request.settings.write) {
         Project boundsSource = request.project;
         if (builtPlan) boundsSource.plan = builtPlan->plan;
         NativeKitPlan planned = planNativeKit(boundsSource, request.library);
@@ -802,7 +850,17 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
 
     GlbReadOptions readOptions;
     readOptions.imageFolder = build / "export_work" / "images";
-    GlbRead read = readGlb(glbFile, readOptions);
+    // The plans the lights and the far version follow are worked out while the building is read.
+    const bool wantsFar = request.project.settings.budget.farProxy.enabledFor(link) && request.settings.write;
+    std::optional<SendLights> lights;
+    FarPlan farPlan;
+    std::optional<BuildPlan> slotPlan;
+    GlbRead read;
+    tbb::parallel_invoke([&] { read = readBuiltGlb(glbFile, readOptions, state.work / "kept" / "texture_hashes.bin"); },
+                         [&] { if (link) lights = sendLights(request, builtPlan); },
+                         [&] { if (wantsFar) farPlan = makeFarPlan(request.project, request.library); },
+                         [&] { if (state.built) slotPlan = makeBuildPlan(*state.built, BuildAssetSource{}); });
+    if (slotPlan) state.builtPlan = &*slotPlan;
     if (!read.status.ok()) {
         report.status = read.status;
         finish(true);
@@ -816,14 +874,15 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     input.project = &request.project;
     input.library = request.library;
     NativeBuildContext context;
+    // A furnished building holds a gigabyte of meshes, which one thread takes a while to free.
+    struct FreeMeshes {
+        NativeScene& scene;
+        ~FreeMeshes() { tbb::parallel_for(std::size_t(0), scene.meshes.size(), [&](std::size_t m) { scene.meshes[m] = NativeMesh{}; }); }
+    } freeMeshes{context.scene};
     context.input = &input;
     context.scene = std::move(read.scene);
     // An Unreal send's lights follow the light plan: the link's shadows per room or the project's light budget.
-    std::optional<SendLights> lights;
-    if (link) {
-        lights = sendLights(request, builtPlan);
-        applyLightPlan(context.scene, *lights);
-    }
+    if (link) applyLightPlan(context.scene, *lights);
     // A plain export carries no engine prefix on its mesh names.
     if (!link) {
         for (NativeMesh& mesh : context.scene.meshes) {
@@ -844,11 +903,7 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
     shown.farBudget.enabled = budget.farProxy.enabledFor(link);
     shown.farMesh = shown.farBudget.enabled;
     shown.stem = context.scene.building.empty() ? exportFileStem(request.project.settings.name) : context.scene.building;
-    FarPlan farPlan;
-    if (shown.farMesh && request.settings.write) {
-        farPlan = makeFarPlan(request.project, request.library);
-        input.plan = farPlan.plan ? &*farPlan.plan : nullptr;
-    }
+    if (shown.farMesh && request.settings.write) input.plan = farPlan.plan ? &*farPlan.plan : nullptr;
     context.shaping = shown;
     const std::vector<const NativeStep*> steps = nativeSteps(NativePhase::Export);
     {
@@ -879,6 +934,9 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
             }
         }
     }
+    if (link && request.settings.write && state.glassFrame) {
+        nativeglass::keepGlassFrame(state.work / "kept" / "glass_frame.bin", context.scene, *state.glassFrame);
+    }
     progress(ExportStage::Finishing);
     const NativeScene& scene = context.scene;
     // A send joined the parts since their slots were named, so each slot is listed with the object that holds it now.
@@ -896,6 +954,8 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
 
     NativeCheckParams checkParams;
     checkParams.profile = request.settings.profile;
+    checkParams.keptFile = state.work / "kept" / "measures.bin";
+    checkParams.wallsLeftOut = state.shellOnly;
     // The walls were built from the plan of the last build, so that plan says where they stand, not an edit made since.
     Project boundsProject = request.project;
     if (builtPlan) boundsProject.plan = builtPlan->plan;
@@ -1079,11 +1139,13 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
             parkedAll = parkedAll && park(previous.report.kit.file);
             if (previous.report.interiors) parkedAll = parkedAll && park(previous.report.interiors->file);
         }
-        // An engine reads the one room pictures file of the link's own folder, so none of an earlier name or switch stays.
+        // An engine reads the one room pictures, openings and library file of the link's own folder, so none of an
+        // earlier name or switch stays, also when this export has nothing that opens.
         std::vector<fs::path> older;
         std::error_code listing;
         for (fs::directory_iterator it(exportDir, listing), end; link && !listing && it != end; it.increment(listing)) {
-            if (pathToUtf8(it->path().filename()).ends_with(kInteriorsFileSuffix)) older.push_back(it->path());
+            const std::string name = pathToUtf8(it->path().filename());
+            if (name.ends_with(kInteriorsFileSuffix) || name.ends_with(kMovingPiecesFileSuffix) || name.ends_with(kLibraryManifestSuffix)) older.push_back(it->path());
         }
         for (const fs::path& file : older) parkedAll = parkedAll && park(file);
         for (const fs::path& file : state.facts.stale) parkedAll = parkedAll && park(file);
@@ -1124,7 +1186,8 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         const ExportOptionsRead optionsRead = readExportOptions(request.projectFolder);
         const bool licensesOn = optionsRead.status.ok() && optionsRead.options.licenses.enabled;
         const fs::path gameplayFile = exportDir / pathFromUtf8(stem + std::string(kGameplayFileSuffix));
-        report.gameplay.enabled = link && request.gameplay;
+        // The game data is about rooms, doors and lamps nobody gets to, so a shell has none.
+        report.gameplay.enabled = link && request.gameplay && !state.shellOnly;
         if (report.gameplay.enabled) {
             if (!lights) lights = sendLights(request, builtPlan);
             const GameplayData& data = lights->data;
@@ -1219,9 +1282,28 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
         report.weight->fileBytes = bytes;
     }
     report.interiorSplit = state.interiorSplit;
+    if (state.wantsRoomColour && state.roomColour) {
+        // Four places are enough for a colour and keep the report the same from one computer to the next.
+        report.roomColour.emplace();
+        for (std::size_t c = 0; c < 3; ++c) (*report.roomColour)[c] = std::round(static_cast<double>((*state.roomColour)[c]) * 1e4) / 1e4;
+    }
     if (state.interiors) {
         report.interiors = state.interiors;
         if (!report.interiors->file.empty()) report.interiors->file = exportDir / report.interiors->file;
+    }
+    if (state.shell) {
+        report.shellOnly = state.shell;
+        std::set<std::size_t> shown;
+        for (const NativeInstance& instance : scene.instances) {
+            if (instance.group == "far" || instance.mesh >= scene.meshes.size()) continue;
+            report.shellOnly->triangles += meshTriangles(scene.meshes[instance.mesh]);
+            shown.insert(instance.mesh);
+        }
+        report.shellOnly->meshes = static_cast<long long>(shown.size());
+        std::error_code listing;
+        for (fs::directory_iterator it(exportDir / "Textures", listing), end; !listing && it != end; it.increment(listing)) {
+            if (it->is_regular_file(listing)) ++report.shellOnly->textures;
+        }
     }
     report.budget.ormSavedBytes = state.ormSavedBytes;
     if (!state.exteriorFileName.empty()) {

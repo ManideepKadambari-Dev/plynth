@@ -66,6 +66,12 @@ def texture_hash(index, path):
     found = index.get(norm(path))
     if found is not None:
         return found["hash"]
+    from . import facts
+    return facts.book().file_hash(path, hash_of_file)
+
+
+# Returns the first 16 hex digits of a file's SHA-256.
+def hash_of_file(path):
     digest = hashlib.sha256()
     with open(path, "rb") as handle:
         for block in iter(lambda: handle.read(1 << 20), b""):

@@ -2,6 +2,7 @@
 
 #include "NativeLods.h"
 
+#include <filesystem>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -27,6 +28,7 @@ struct NativeFarBake {
     long long sourceTriangles = 0;      // the triangles of everything the far mesh was made from
     double unwrapMs = 0.0;
     double bakeMs = 0.0;
+    std::filesystem::path seenFile;     // where to keep which triangles can be seen from outside, empty to keep nothing
 };
 
 // The names of the files of a far version: "<stem>_Far_BaseColor.png" and "<stem>_Far_Glow.png", the names the

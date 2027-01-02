@@ -9,7 +9,7 @@ class Expression:
         self.properties = {}
 
     # Remembers a property.
-    def set_editor_property(self, name, value):
+    def set_editor_property(self, name, value, notify=None):
         self.properties[name] = value
 
     # Returns a remembered property.
@@ -86,7 +86,8 @@ class EnumStandIn:
 
 
 ENUMS = ("BlendMode", "MaterialShadingModel", "RefractionMode", "TranslucencyLightingMode", "MaterialSamplerType",
-         "TextureCompressionSettings", "TextureGroup", "MaterialProperty", "CollisionTraceFlag", "AttachmentRule")
+         "TextureCompressionSettings", "TextureGroup", "MaterialProperty", "CollisionTraceFlag", "AttachmentRule",
+         "PropertyAccessChangeNotifyMode")
 
 
 # Returns a function object, or None when the test says the engine does not have it.
@@ -101,7 +102,7 @@ class Plain:
         self.values = values
 
     # Remembers a property, as a struct of the engine does.
-    def set_editor_property(self, name, value):
+    def set_editor_property(self, name, value, notify=None):
         self.values[name] = value
 
     # Returns a remembered property.

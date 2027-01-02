@@ -30,7 +30,7 @@ class CountingMesh(StaticMesh):
         self.refuse_list = False
 
     # Takes a whole slot list as one edit.
-    def set_editor_property(self, name, value):
+    def set_editor_property(self, name, value, notify=None):
         if name == "static_materials":
             if self.refuse_list:
                 raise RuntimeError("the slot list is protected")

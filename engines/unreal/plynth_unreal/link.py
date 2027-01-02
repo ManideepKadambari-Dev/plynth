@@ -31,7 +31,7 @@ def run(job_path):
 
 # Runs every delivery step in order, then the self checks and the picture when the job asks for them.
 def deliver(job, result, result_file, started):
-    from . import checks, link_bundle, steps, ue
+    from . import checks, facts, link_bundle, stand_ins, steps, ue
     from .context import Context
     from .registry import CHECKS, STEPS, discover
 
@@ -50,6 +50,8 @@ def deliver(job, result, result_file, started):
     try:
         return deliver_steps(ctx, job, result, result_file, started)
     finally:
+        facts.end()
+        stand_ins.show_again(ctx)
         steps.starter_level.put_back(ctx)
         if was_on:
             switch(True)
@@ -57,7 +59,7 @@ def deliver(job, result, result_file, started):
 
 # Runs the job's action: the delivery steps in order, or the remove and clean up jobs.
 def deliver_steps(ctx, job, result, result_file, started):
-    from . import checks, steps, ue
+    from . import checks, facts, stand_ins, steps, ue
     from .registry import CHECKS, STEPS
     if job["action"] == "remove":
         return take_out(ctx, result, result_file, started)
@@ -69,55 +71,75 @@ def deliver_steps(ctx, job, result, result_file, started):
             link_bundle.require_plugin()
         except LinkError as error:
             return finish(result, result_file, started, error)
+    facts.begin(job)
     for entry in STEPS.ordered():
-        if not entry.applies(ctx):
+        if not entry.applies(ctx) or stand_ins.step_waits(ctx, entry.name):
             continue
         step_started = time.monotonic()
+        facts.book().refresh()
         try:
             entry.run(ctx)
         except LinkError as error:
             result.step(entry.name, (time.monotonic() - step_started) * 1000)
+            keep_facts(ctx)
             release_memory(result)
             return finish(result, result_file, started, error)
         except Exception as error:
             result.step(entry.name, (time.monotonic() - step_started) * 1000)
             ue.warn("step %s failed:\n%s" % (entry.name, traceback.format_exc()))
+            keep_facts(ctx)
             release_memory(result)
             return finish(result, result_file, started, LinkError(entry.code, "%s failed: %s" % (entry.name, error)))
         result.step(entry.name, (time.monotonic() - step_started) * 1000)
     from . import link_bundle
     result.note(link_bundle.summary(ctx))
-    if job["checks"] is not None:
+    result.stand_ins = len(stand_ins.paths(ctx))
+    # A send with boxes is not finished, so the job after it is the one that is checked.
+    if job["checks"] is not None and not result.stand_ins:
         checks_started = time.monotonic()
         run_checks(ctx, CHECKS.ordered())
         result.step("checks", (time.monotonic() - checks_started) * 1000)
         if job["checks"]["screenshot"]:
             from . import screenshot
             result.screenshot = screenshot.take(ctx, job["checks"]["screenshot"])
-    check_materials(ctx, result)
+    keep_facts(ctx, check_materials(ctx, result))
     release_memory(result)
     return finish(result, result_file, started, None)
 
 
 # Says which materials Unreal cannot compile. It shows those as a grey checkerboard, and nothing else in a send notices.
+# Returns the names of those materials.
 def check_materials(ctx, result):
     from . import link_bundle, ue
     library = link_bundle.plugin_library()
     if library is None or not hasattr(library, "broken_materials"):
-        return
+        return []
     try:
         broken = [line.split("\t", 1) for line in library.broken_materials("/Game/Plynth")]
     except Exception as error:
         ue.warn("could not look for materials that do not compile: %s" % error)
-        return
+        return []
     if not broken:
-        return
+        return []
     names = [entry[0] for entry in broken]
     shown = ", ".join(names[:5]) + (" and %d more" % (len(names) - 5) if len(names) > 5 else "")
     message = ("%d material%s not compile in Unreal and show%s as a grey checkerboard: %s. Unreal says: %s" % (
         len(names), " does" if len(names) == 1 else "s do", "s" if len(names) == 1 else "", shown, broken[0][-1].strip()))
     ue.warn(message)
     result.check("materials_compile", "warning", message)
+    return names
+
+
+# Keeps what the send learned about the assets for the next one. A broken material is left out, so the next send loads it
+# and names it again. A failure here only makes the next send look at every asset.
+def keep_facts(ctx, broken=()):
+    from . import facts, ue
+    started = time.monotonic()
+    try:
+        facts.book().finish(ctx.expected | set(ctx.result.asset_places), broken)
+    except Exception as error:
+        ue.warn("could not keep the facts of the assets: %s" % error)
+    ctx.result.step("keep_facts", (time.monotonic() - started) * 1000)
 
 
 # Unloads what the send loaded and nothing uses any more, so sending many buildings does not fill the editor's memory.

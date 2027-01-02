@@ -298,6 +298,9 @@ struct EngineLinkOptions {
     bool gameplay = false;
     bool starterLevel = true; // also make a starter level with sky, sun, fog and exposure, once, and never over a level that exists
     bool syncAfterBuild = true;
+    // 0.7.0, on by default. liveSync: the app shows furniture and light changes in the linked editor while the plan is
+    // edited, without a build, once the building has been sent ("live_sync", written only when off).
+    bool liveSync = true;
     // The atlas, trim sheet, wear bake, rooms as own meshes and outside only version choices are the project's shared
     // export choices (SharedExportOptions) since version 7, no longer part of a link.
     std::optional<EngineTarget> target;
@@ -353,6 +356,10 @@ struct EngineLinkOptions {
     // buildings nobody enters. It holds no lights, no real doors or windows and no interior Blueprint. BP_<Building> is
     // sent as always. File key "packed_level", written only when on; stays in file version 6.
     bool packedLevel = false;
+    // 0.7.0, off by default. interiorFloors: the inside of a building with kInteriorFloorsLeast floors or more is sent
+    // apart, one Blueprint for each floor, so a game can load and draw it floor by floor (ExportShaping interiorFloors).
+    // File key "interior_floors", written only when on; stays in file version 7.
+    bool interiorFloors = false;
     // 0.6.0, auto by default. lightScale: a fixed multiplier on the real lumens of every light the link sends, above 0
     // and up to kMaxLightScale, in place of the rule that scales lights to the level's sun or moon; empty is that rule.
     // File key "light_scale", written only when set; stays in file version 6.
@@ -394,12 +401,13 @@ inline constexpr std::string_view kExportOptionsFormat = "plynth-export-options"
 // "cheap_small_props" (0.5.5), "light_scale" and "merge_parts" (0.6.0), "shadows_per_room" and "light_shadows" (0.6.1).
 // Version 7 (0.6.2, issue 307) adds "shared" and moves atlas, trim_sheets, bake_wear, split_interior and exterior_version out
 // of links.unreal into it. A version 6 file reads them from links.unreal into shared and is written as version 7. In a
-// version 7 file those keys under links.unreal are refused as BadFile.
+// version 7 file those keys under links.unreal are refused as BadFile. Later additions stay in version 7 the same way:
+// "interior_floors" (0.7.0).
 inline constexpr int kExportOptionsVersion = 7;
 
 // Issue 307 (0.6.2): the export choices the plain export and the Unreal Engine link share, saved with the project.
 // File key "shared": {"atlas", "trim_sheets", "bake_wear", "split_interior", "exterior_version"}, each written only when
-// on, "shared" left out when all are off. The flags of one "plynth export" still switch a choice on for that export
+// on, "shared" left out when all are off. 0.7.0 adds "shell_only", also written only when on, so the version stays. The flags of one "plynth export" still switch a choice on for that export
 // only, and a quality target that names an extra still forces it on.
 struct SharedExportOptions {
     bool atlas = false;
@@ -407,6 +415,7 @@ struct SharedExportOptions {
     bool bakeWear = false;
     bool splitInterior = false;   // rooms as separate meshes (the _Inside meshes)
     bool exteriorVersion = false; // also an outside only version
+    bool shellOnly = false;       // nothing but the outside, with room pictures in the windows ("shell_only")
 
     bool operator==(const SharedExportOptions&) const = default;
 };

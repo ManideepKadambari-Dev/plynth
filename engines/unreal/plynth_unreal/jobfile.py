@@ -39,7 +39,7 @@ TOP_KEYS = ("format", "version", "action", "job_id", "plynth_version", "building
             "materials_file", "world", "data_files", "level", "checks", "result_file")
 OPTIONAL_KEYS = ("quality", "reuse", "export_choices", "changed", "meshes", "instances", "parts", "remove", "clean", "looks",
                  "nanite", "lods", "light_distance", "openings", "openings_radius",
-                 "cheap_small_props", "packed_level", "light_scale", "merge_parts")
+                 "cheap_small_props", "packed_level", "light_scale", "merge_parts", "shell_only", "quick_first")
 FAR_FILE = re.compile(r"^[A-Za-z0-9_-]+_link\.json$")
 FAR_TEXTURE = re.compile(r"^[A-Za-z0-9_-]+_Far_BaseColor\.png$")
 TEXTURE_FILE = re.compile(r"^[A-Za-z0-9_.-]+$")
@@ -216,6 +216,10 @@ def validate(job):
         boolean(job["cheap_small_props"], "cheap_small_props")
     if "merge_parts" in optional:
         boolean(job["merge_parts"], "merge_parts")
+    if "shell_only" in optional:
+        boolean(job["shell_only"], "shell_only")
+    if "quick_first" in optional:
+        boolean(job["quick_first"], "quick_first")
     if "packed_level" in optional:
         boolean(job["packed_level"], "packed_level")
     if "light_distance" in optional:
@@ -352,7 +356,11 @@ def validate_looks(looks):
     boolean(looks["shape_wear"], "looks.shape_wear")
     far = looks["far_glass"]
     if far is not None:
-        keys(far, "looks.far_glass", ("distance",))
+        keys(far, "looks.far_glass", ("distance",) + (("colour",) if isinstance(far, dict) and "colour" in far else ()))
+        colour = far.get("colour", [0, 0, 0])
+        if not isinstance(colour, list) or len(colour) != 3 or any(
+                isinstance(part, bool) or not isinstance(part, (int, float)) or not 0 <= part <= 1 for part in colour):
+            fail("looks.far_glass.colour", "is not three numbers from 0 to 1")
         distance = far["distance"]
         if isinstance(distance, bool) or not isinstance(distance, (int, float)) or distance <= 0:
             fail("looks.far_glass.distance", "is not a distance above 0")

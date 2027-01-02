@@ -3,7 +3,11 @@
 #include "Async/ParallelFor.h"
 #include "DataValidationSettings.h"
 #include "MaterialEditingLibrary.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/Blueprint.h"
+#include "Engine/BlueprintGeneratedClass.h"
+#include "Engine/SCS_Node.h"
+#include "Engine/SimpleConstructionScript.h"
 #include "Editor.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Engine/World.h"
@@ -12,12 +16,14 @@
 #include "Dom/JsonObject.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture.h"
-#include "FileHelpers.h"
 #include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/Kismet2NameValidators.h"
+#include "Kismet2/KismetEditorUtilities.h"
 #include "PackageTools.h"
 #include "StaticMeshResources.h"
 #include "StaticMeshCompiler.h"
 #include "TextureCompiler.h"
+#include "UObject/ObjectRedirector.h"
 #include "UObject/Package.h"
 #include "UObject/ReferenceChainSearch.h"
 #include "UObject/UObjectGlobals.h"
@@ -26,10 +32,13 @@
 #include "HAL/PlatformMemory.h"
 #include "LinkBundle.h"
 #include "LinkMeshes.h"
+#include "LinkSave.h"
 #include "LinkSteps.h"
 #include "LinkTextures.h"
 #include "Misc/FileHelper.h"
+#include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 #include "Runtime/Launch/Resources/Version.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
@@ -108,6 +117,44 @@ namespace
 	}
 }
 
+// The textures compressed at the same time may take this much memory.
+constexpr int64 kCompressGroupBytes = 3ll * 1024 * 1024 * 1024;
+
+// The materials for the meshes of the next RunBundle. Only the editor's main thread touches it.
+static FLinkSlotMaterials NextMaterials;
+
+void UPlynthLinkLibrary::SetNextMaterials(const TArray<FString>& MeshPaths, const TArray<FString>& Slots, const TArray<UMaterialInterface*>& Materials)
+{
+	NextMaterials.Empty();
+	for (int32 Index = 0; Index < FMath::Min3(MeshPaths.Num(), Slots.Num(), Materials.Num()); ++Index)
+	{
+		if (Materials[Index])
+		{
+			NextMaterials.FindOrAdd(MeshPaths[Index]).Add(FName(*Slots[Index]), TStrongObjectPtr<UMaterialInterface>(Materials[Index]));
+		}
+	}
+}
+
+// The tags for the building's own meshes of the next RunBundle.
+static TMap<FName, FString> NextTags;
+
+void UPlynthLinkLibrary::SetNextTags(const TArray<FString>& Names, const TArray<FString>& Values)
+{
+	NextTags.Empty();
+	for (int32 Index = 0; Index < FMath::Min(Names.Num(), Values.Num()); ++Index)
+	{
+		NextTags.Add(FName(*Names[Index]), Values[Index]);
+	}
+}
+
+// Says whether the next RunBundle leaves its meshes loaded and unsaved.
+static bool bKeepLoaded = false;
+
+void UPlynthLinkLibrary::SetKeepLoaded(bool bKeep)
+{
+	bKeepLoaded = bKeep;
+}
+
 int32 UPlynthLinkLibrary::GetProtocolVersion()
 {
 	return 1;
@@ -122,6 +169,12 @@ bool UPlynthLinkLibrary::RunBundle(const FString& BundlePath, const TArray<FStri
 	FLinkBundle Bundle;
 	FString Error;
 	bool bOk = true;
+	ON_SCOPE_EXIT
+	{
+		NextMaterials.Empty();
+		NextTags.Empty();
+		bKeepLoaded = false;
+	};
 	{
 		FLinkStepTimer Timer(Steps, TEXT("read_bundle"));
 		bOk = ReadLinkBundle(BundlePath, Bundle, Error);
@@ -132,7 +185,7 @@ bool UPlynthLinkLibrary::RunBundle(const FString& BundlePath, const TArray<FStri
 	}
 	else
 	{
-		BuildLinkMeshes(Bundle, TSet<FString>(MeshIds), Meshes, Steps, Batches);
+		BuildLinkMeshes(Bundle, TSet<FString>(MeshIds), Meshes, Steps, Batches, NextMaterials, NextTags, bKeepLoaded);
 		for (const FLinkMeshResult& Mesh : Meshes)
 		{
 			bOk &= Mesh.State != TEXT("failed");
@@ -237,12 +290,24 @@ bool UPlynthLinkLibrary::SaveAndFree(const TArray<FString>& PackagePaths)
 			Packages.Add(Package);
 		}
 	}
-	const bool bSaved = Packages.IsEmpty() || UEditorLoadingAndSavingUtils::SavePackages(Packages, true);
+	const bool bSaved = Packages.IsEmpty() || SaveLinkPackages(Packages);
 	if (bSaved)
 	{
 		FreeUnusedAssets(Packages);
 	}
 	return bSaved;
+}
+
+UObject* UPlynthLinkLibrary::FindLoadedAsset(const FString& Path)
+{
+	if (Path.IsEmpty() || IsGarbageCollecting() || (GEditor && GEditor->PlayWorld))
+	{
+		return nullptr;
+	}
+	const FString ObjectPath = Path.Contains(TEXT(".")) ? Path : Path + TEXT(".") + FPackageName::GetShortName(Path);
+	UObject* Found = FindObject<UObject>(nullptr, *ObjectPath);
+	// A deleted asset is no asset any more, and one that was moved away leaves a pointer to its new place: Unreal answers those.
+	return IsValid(Found) && Found->IsAsset() && !Found->IsA<UObjectRedirector>() ? Found : nullptr;
 }
 
 void UPlynthLinkLibrary::HoldBlueprint(UBlueprint* Blueprint, bool bHold, bool bChanged)
@@ -256,6 +321,231 @@ void UPlynthLinkLibrary::HoldBlueprint(UBlueprint* Blueprint, bool bHold, bool b
 	{
 		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
 	}
+}
+
+TArray<UActorComponent*> UPlynthLinkLibrary::AddParts(UBlueprint* Blueprint, const FString& Parent, const TArray<FString>& Names, const TArray<UClass*>& Classes)
+{
+	TArray<UActorComponent*> Added;
+	USimpleConstructionScript* Parts = Blueprint ? Blueprint->SimpleConstructionScript.Get() : nullptr;
+	USCS_Node* Root = Parts ? Parts->FindSCSNode(FName(*Parent)) : nullptr;
+	if (!Root || Root->GetSCS() != Parts || Names.Num() != Classes.Num() || !Cast<UBlueprintGeneratedClass>(Blueprint->GeneratedClass))
+	{
+		return Added;
+	}
+	// The names are all checked first, so a refusal leaves the Blueprint as it was.
+	FKismetNameValidator Allowed(Blueprint);
+	TSet<FName> Taken;
+	for (int32 Index = 0; Index < Names.Num(); ++Index)
+	{
+		bool bTwice = false;
+		Taken.Add(FName(*Names[Index]), &bTwice);
+		if (bTwice || !Classes[Index] || !Classes[Index]->IsChildOf(USceneComponent::StaticClass()) || Allowed.IsValid(Names[Index]) != EValidatorResult::Ok)
+		{
+			return Added;
+		}
+	}
+	Blueprint->Modify();
+	Parts->SaveToTransactionBuffer();
+	Added.Reserve(Names.Num());
+	for (int32 Index = 0; Index < Names.Num(); ++Index)
+	{
+		const FName Name(*Names[Index]);
+		FBlueprintEditorUtils::ValidateBlueprintChildVariables(Blueprint, Name);
+		USCS_Node* Node = Parts->CreateNode(Classes[Index], Name);
+		Node->Modify();
+		Root->AddChildNode(Node);
+		Added.Add(Node->ComponentTemplate);
+	}
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
+	return Added;
+}
+
+TArray<FString> UPlynthLinkLibrary::RemoveParts(UBlueprint* Blueprint, const TArray<FString>& Names)
+{
+	TArray<FString> Removed;
+	USimpleConstructionScript* Parts = Blueprint ? Blueprint->SimpleConstructionScript.Get() : nullptr;
+	if (!Parts || !Blueprint->GeneratedClass)
+	{
+		return Removed;
+	}
+	TMap<FName, USCS_Node*> Nodes;
+	for (USCS_Node* Node : Parts->GetAllNodes())
+	{
+		if (Node && Node->ComponentTemplate)
+		{
+			Nodes.Add(Node->GetVariableName(), Node);
+		}
+	}
+	// The parts that follow each one are looked for once, while every part still has its name.
+	TArray<FString> Followed;
+	TArray<UActorComponent*> Followers;
+	FindFollowers(Blueprint, Followed, Followers);
+	TMap<FName, TArray<UActorComponent*>> FollowersOf;
+	for (int32 Index = 0; Index < Followers.Num(); ++Index)
+	{
+		FollowersOf.FindOrAdd(FName(*Followed[Index])).Add(Followers[Index]);
+	}
+	Blueprint->Modify();
+	Parts->SaveToTransactionBuffer();
+	for (const FString& Text : Names)
+	{
+		const FName Name(*Text);
+		USCS_Node* Node = Nodes.FindRef(Name);
+		if (!Node || !Node->GetChildNodes().IsEmpty() || Parts->GetRootNodes().Contains(Node) || Node == Parts->GetDefaultSceneRootNode())
+		{
+			continue;
+		}
+		TArray<UK2Node_ComponentBoundEvent*> Events;
+		FKismetEditorUtilities::FindAllBoundEventsForComponent(Blueprint, Name, Events);
+		if (!Events.IsEmpty())
+		{
+			continue;
+		}
+		FBlueprintEditorUtils::RemoveVariableNodes(Blueprint, Name);
+		Parts->RemoveNodeAndPromoteChildren(Node);
+		Node->SetOnNameChanged(FSCSNodeNameChanged());
+		// The old parts make way for a new one of the same name, as in Unreal's own removal.
+		const FString Gone = Name.ToString() + TEXT("_REMOVED_") + FGuid::NewGuid().ToString();
+		Node->ComponentTemplate->Modify();
+		Node->ComponentTemplate->Rename(*Gone, nullptr, REN_DontCreateRedirectors);
+		if (const TArray<UActorComponent*>* Found = FollowersOf.Find(Name))
+		{
+			for (UActorComponent* Follower : *Found)
+			{
+				if (Cast<UClass>(Follower->GetOuter()))
+				{
+					Follower->Modify();
+				}
+				else
+				{
+					Follower->DestroyComponent();
+				}
+				Follower->Rename(*Gone, nullptr, REN_DontCreateRedirectors);
+			}
+		}
+		Nodes.Remove(Name);
+		Removed.Add(Text);
+	}
+	if (!Removed.IsEmpty())
+	{
+		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
+	}
+	return Removed;
+}
+
+bool UPlynthLinkLibrary::UpdatePlacedParts(UBlueprint* Blueprint, const TArray<FString>& Names)
+{
+	USimpleConstructionScript* Parts = Blueprint ? Blueprint->SimpleConstructionScript.Get() : nullptr;
+	if (!Parts || !Blueprint->GeneratedClass)
+	{
+		return false;
+	}
+	TArray<UObject*> Copies;
+	GetObjectsOfClass(Blueprint->GeneratedClass, Copies, true, RF_ClassDefaultObject | RF_ArchetypeObject);
+	bool bAll = true;
+	for (UObject* Copy : Copies)
+	{
+		AActor* Actor = Cast<AActor>(Copy);
+		const UWorld* World = IsValid(Actor) ? Actor->GetWorld() : nullptr;
+		if (!World || World->WorldType != EWorldType::Editor)
+		{
+			continue;
+		}
+		TMap<FName, UActorComponent*> Have;
+		for (UActorComponent* Component : Actor->GetComponents())
+		{
+			if (Component && Component->CreationMethod == EComponentCreationMethod::SimpleConstructionScript)
+			{
+				Have.Add(Component->GetFName(), Component);
+			}
+		}
+		for (const FString& Text : Names)
+		{
+			const FName Name(*Text);
+			USCS_Node* Node = Parts->FindSCSNode(Name);
+			UActorComponent* Old = Have.FindRef(Name);
+			// The copies inside an instanced part are written to the Blueprint alone, so it is made again from there.
+			if (Node && Node->ComponentTemplate && Old && Old->GetClass() == Node->ComponentTemplate->GetClass()
+				&& !Old->IsA<UInstancedStaticMeshComponent>())
+			{
+				Old->ReregisterComponent();
+				continue;
+			}
+			if (Old)
+			{
+				Have.Remove(Name);
+				Old->DestroyComponent();
+			}
+			if (!Node)
+			{
+				continue;
+			}
+			const USCS_Node* Above = Parts->FindParentNode(Node);
+			USceneComponent* Parent = Above ? Cast<USceneComponent>(Have.FindRef(Above->GetVariableName())) : Actor->GetRootComponent();
+			UActorComponent* Made = IsValid(Parent) ? Node->ExecuteNodeOnActor(Actor, Parent, nullptr, nullptr, false) : nullptr;
+			if (Made)
+			{
+				Have.Add(Name, Made);
+			}
+			bAll &= Made != nullptr;
+		}
+	}
+	return bAll;
+}
+
+void UPlynthLinkLibrary::FindFollowers(UBlueprint* Blueprint, TArray<FString>& Names, TArray<UActorComponent*>& Followers)
+{
+	const UClass* Made = Blueprint ? Blueprint->GeneratedClass.Get() : nullptr;
+	if (!Made || !Blueprint->SimpleConstructionScript)
+	{
+		return;
+	}
+	TMap<FName, FString> Parts;
+	for (const USCS_Node* Node : Blueprint->SimpleConstructionScript->GetAllNodes())
+	{
+		if (Node && Node->ComponentTemplate)
+		{
+			const FString Name = Node->GetVariableName().ToString();
+			Parts.Add(Node->GetVariableName(), Name);
+			Parts.Add(Node->ComponentTemplate->GetFName(), Name);
+		}
+	}
+	for (TObjectIterator<UActorComponent> It; It; ++It)
+	{
+		UActorComponent* Component = *It;
+		const UObject* Outer = Component->GetOuter();
+		const UClass* Of = Cast<UClass>(Outer);
+		const bool bDerived = Of && Of != Made && Of->IsChildOf(Made);
+		const bool bPlaced = Outer && !Of && Outer->GetClass()->IsChildOf(Made) && Component->CreationMethod == EComponentCreationMethod::SimpleConstructionScript;
+		const FString* Name = (bDerived || bPlaced) && IsValid(Component) ? Parts.Find(Component->GetFName()) : nullptr;
+		if (Name)
+		{
+			Names.Add(*Name);
+			Followers.Add(Component);
+		}
+	}
+}
+
+bool UPlynthLinkLibrary::HidePattern(UObject* Part, bool bHide)
+{
+	if (!Part || (bHide && !Part->HasAnyFlags(RF_ArchetypeObject)))
+	{
+		return false;
+	}
+	if (bHide)
+	{
+		Part->ClearFlags(RF_ArchetypeObject);
+	}
+	else
+	{
+		Part->SetFlags(RF_ArchetypeObject);
+	}
+	return true;
+}
+
+bool UPlynthLinkLibrary::NeedsCompile(UBlueprint* Blueprint)
+{
+	return Blueprint && !Blueprint->IsUpToDate();
 }
 
 TArray<FString> UPlynthLinkLibrary::BrokenMaterials(const FString& ContentFolder)
@@ -358,11 +648,40 @@ FString UPlynthLinkLibrary::ReleaseMemory(const FString& ContentFolder)
 		Loaded, Left, Before / (1024 * 1024), FPlatformMemory::GetStats().UsedPhysical / (1024 * 1024));
 }
 
+// The memory compressing a texture takes: about 12 bytes for each pixel.
+static int64 CompressBytes(const UTexture* Texture)
+{
+	return static_cast<int64>(Texture->Source.GetSizeX()) * Texture->Source.GetSizeY() * 12;
+}
+
+bool UPlynthLinkLibrary::BeginTextureBatch(const TArray<FString>& PackagePaths)
+{
+	TArray<UTexture*> Textures;
+	int64 Bytes = 0;
+	for (const FString& Path : PackagePaths)
+	{
+		UPackage* Package = FindPackage(nullptr, *Path);
+		if (UTexture* Texture = Package ? Cast<UTexture>(Package->FindAssetInPackage()) : nullptr)
+		{
+			Textures.Add(Texture);
+			Bytes += CompressBytes(Texture);
+		}
+	}
+	if (Bytes > kCompressGroupBytes || FPlatformMemory::GetStats().AvailablePhysical < kLinkFreeFloorBytes + static_cast<uint64>(Bytes))
+	{
+		return false;
+	}
+	for (UTexture* Texture : Textures)
+	{
+		Texture->BeginCachePlatformData();
+	}
+	return true;
+}
+
 FString UPlynthLinkLibrary::FinishTextureBatch(const TArray<FString>& PackagePaths)
 {
 	const double Start = FPlatformTime::Seconds();
 	const uint64 Before = FPlatformMemory::GetStats().UsedPhysical;
-	FinishCompiles();
 	TArray<UPackage*> Packages;
 	for (const FString& Path : PackagePaths)
 	{
@@ -388,9 +707,8 @@ FString UPlynthLinkLibrary::FinishTextureBatch(const TArray<FString>& PackagePat
 	// Left for later, the first material to load them starts every compile at once and the editor runs out of memory.
 	int32 Compiled = 0;
 	{
-		// The compressors run side by side on every core: a group of textures is started together and then waited for. A
-		// group's estimated memory (width x height x 12 bytes each) is held to a share of what is free above the floor.
-		constexpr int64 kGroupBytes = 3ll * 1024 * 1024 * 1024;
+		// The compressors run side by side on every core: a group of textures is started together and then waited for. One
+		// that BeginTextureBatch started goes on from there.
 		TArray<UTexture*> Group;
 		int64 GroupBytes = 0;
 		const auto Run = [&]()
@@ -425,8 +743,8 @@ FString UPlynthLinkLibrary::FinishTextureBatch(const TArray<FString>& PackagePat
 			{
 				continue;
 			}
-			const int64 Estimate = static_cast<int64>(Texture->Source.GetSizeX()) * Texture->Source.GetSizeY() * 12;
-			if (!Group.IsEmpty() && GroupBytes + Estimate > kGroupBytes)
+			const int64 Estimate = CompressBytes(Texture);
+			if (!Group.IsEmpty() && GroupBytes + Estimate > kCompressGroupBytes)
 			{
 				Run();
 			}
@@ -446,7 +764,7 @@ FString UPlynthLinkLibrary::FinishTextureBatch(const TArray<FString>& PackagePat
 	const double Packed = FPlatformTime::Seconds();
 	if (!Packages.IsEmpty())
 	{
-		const bool bSaved = UEditorLoadingAndSavingUtils::SavePackages(Packages, true);
+		const bool bSaved = SaveLinkPackages(Packages);
 		// A saved asset is kept alive by its standalone flag; without it, collecting garbage frees its source data.
 		for (const TWeakObjectPtr<UTexture>& Weak : Watched)
 		{

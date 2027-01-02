@@ -273,7 +273,7 @@ class Overrides:
         self.keeps = keeps
         self.values = {}
 
-    def set_editor_property(self, name, value):
+    def set_editor_property(self, name, value, notify=None):
         if self.keeps:
             self.values[name] = value
 
@@ -289,7 +289,7 @@ class Scratch:
     def get_editor_property(self, name):
         return self.overrides
 
-    def set_editor_property(self, name, value):
+    def set_editor_property(self, name, value, notify=None):
         pass
 
 

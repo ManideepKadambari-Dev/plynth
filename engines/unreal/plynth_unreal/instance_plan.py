@@ -231,11 +231,12 @@ SEE_THROUGH_SCALARS = ("Opacity", "Transmission")
 
 
 # Returns the plan of the opaque version of a see-through material (issue 253): the same instance settings with the
-# see-through parts taken out, a dark glass colour, a smooth surface and a strong reflection. It lights up at night
+# see-through parts taken out, the mean colour of the rooms behind it through the glass's own tint (a dark glass colour
+# when rooms is None), a smooth surface and a strong reflection. It lights up at night
 # (issue 270), as does the interior window made from it. It is masked like the interior window, so it hides the panes
 # of the still door leaves and window sashes when the building's glass component asks for that (the master's opacity
 # mask is 1 everywhere else, so it looks as an opaque one).
-def opaque_glass_plan(entry, wanted):
+def opaque_glass_plan(entry, wanted, rooms=None):
     found = copy.deepcopy(wanted)
     for name in SEE_THROUGH_SWITCHES:
         found["switches"].pop(name, None)
@@ -244,8 +245,11 @@ def opaque_glass_plan(entry, wanted):
     for name in SEE_THROUGH_SCALARS:
         found["scalars"].pop(name, None)
     colour = [float(part) for part in entry["values"]["base_color"]]
-    found["vectors"]["BaseColor"] = [round(FAR_GLASS_SCALE * c + shade, 6) for c, shade in
-                                     zip(colour, FAR_GLASS_SHADE)] + [1.0]
+    if rooms is None:
+        shown = [FAR_GLASS_SCALE * c + shade for c, shade in zip(colour, FAR_GLASS_SHADE)]
+    else:
+        shown = [c * room for c, room in zip(colour, rooms)]
+    found["vectors"]["BaseColor"] = [round(part, 6) for part in shown] + [1.0]
     found["scalars"]["Roughness"] = FAR_GLASS_ROUGHNESS
     found["switches"]["UseSpecular"] = True
     found["scalars"]["Specular"] = FAR_GLASS_SPECULAR

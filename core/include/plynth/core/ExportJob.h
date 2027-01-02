@@ -245,6 +245,7 @@ struct ExportInteriorSplit {
 
 // The end of the name of the file that says how an engine reads the room pictures of the fake interiors (issue 257).
 inline constexpr std::string_view kInteriorsFileSuffix = "_interiors.json";
+inline constexpr std::string_view kMovingPiecesFileSuffix = "_openings.json";
 
 // The room pictures of the fake interiors, made only when the export asked for them. rooms is 0 and atlas empty when the
 // building has no room large enough to picture.
@@ -257,6 +258,18 @@ struct ExportInteriors {
     std::filesystem::path file;      // <Stem>_interiors.json; absolute in an export report
 
     bool operator==(const ExportInteriors&) const = default;
+};
+
+// What a shell only export holds, for a building that is never entered: everything is drawn at its full detail, without the
+// far version.
+struct ExportShellOnly {
+    long long triangles = 0;        // for every placement
+    long long meshes = 0;           // different meshes
+    long long textures = 0;         // pictures in the export's Textures folder
+    long long backPlanes = 0;       // the planes behind doors, windows and fixed glass
+    long long leftOutTriangles = 0; // what cannot be seen from outside, for every placement
+
+    bool operator==(const ExportShellOnly&) const = default;
 };
 
 // The file of the door leaves and window sashes that swing, and its data file, as the worker wrote them (the

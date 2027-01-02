@@ -1,10 +1,13 @@
 #include "JoinMeshes.h"
 
 #include "ExportState.h"
+#include "InteriorFloors.h"
 #include "MeshCut.h"
 #include "SlotLook.h"
 
 #include "plynth/core/native/NativeBuild.h"
+
+#include <oneapi/tbb/parallel_for.h>
 
 #include <algorithm>
 #include <cctype>
@@ -253,7 +256,8 @@ void dropUnused(NativeScene& scene)
     }
 }
 
-using BucketKey = std::tuple<std::size_t, std::string, std::string, int>;
+// The floor's place, the floor, the surface, 1 for the rooms' side and the floor tag (InteriorFloors.h).
+using BucketKey = std::tuple<std::size_t, std::string, std::string, int, std::string>;
 
 // Puts the joined meshes of the buckets in place of what they are made of.
 void joinBuckets(NativeScene& scene, std::map<BucketKey, Bucket>& buckets, int mostSlots)
@@ -299,6 +303,14 @@ bool inHalves(const NativeScene& scene)
     return std::any_of(scene.instances.begin(), scene.instances.end(), [](const NativeInstance& i) { return i.group == "shell_inside"; });
 }
 
+// The name ending of a joined mesh of the rooms' side. When the inside is told apart by floor, what runs through several
+// floors has a word of its own, so no mesh of a floor ever takes its name.
+std::string insideWord(bool inside, bool apart, const std::string& tag)
+{
+    if (!inside) return {};
+    return apart && tag.empty() ? "_Through_Inside" : "_Inside";
+}
+
 }
 
 bool joinsParts(const std::string& kind, Vec3 size, bool glowing)
@@ -324,16 +336,18 @@ std::string surfaceOf(const std::string& kind)
 void joinPartsByFloor(NativeScene& scene)
 {
     const bool halves = inHalves(scene);
+    const bool apart = nativefloors::floorsApart(scene);
     const SlotLook look(scene);
     std::map<BucketKey, Bucket> buckets;
     for (std::size_t i = 0; i < scene.instances.size(); ++i) {
         const NativeInstance& inst = scene.instances[i];
         if (!isPlain(scene, look, inst) || !joinsParts(inst.kind, placedSize(scene.meshes[inst.mesh], inst.transform), glows(scene, look, inst))) continue;
         const bool inside = halves && !hasTag(inst, "Plynth.Outside") && (inst.interior || hasTag(inst, "Plynth.Inside"));
-        Bucket& bucket = buckets[{floorPlace(scene, inst.floor), inst.floor, std::string(), inside ? 1 : 0}];
+        const std::string tag = inside ? nativefloors::floorTagOf(inst) : std::string();
+        Bucket& bucket = buckets[{floorPlace(scene, inst.floor), inst.floor, std::string(), inside ? 1 : 0, tag}];
         if (bucket.instances.empty()) {
             const std::string floor = wordOf(inst.floor);
-            bucket.object = scene.building + "_Merged_" + (floor.empty() ? std::string(kNoFloor) : floor) + (inside ? "_Inside" : "");
+            bucket.object = scene.building + "_Merged_" + (floor.empty() ? std::string(kNoFloor) : floor) + insideWord(inside, apart, tag);
             bucket.placement.kind = "merged";
             bucket.placement.id = inst.floor;
             bucket.placement.floor = inst.floor;
@@ -341,6 +355,7 @@ void joinPartsByFloor(NativeScene& scene)
             bucket.placement.interior = inside;
             bucket.placement.tags = {"Plynth.Part", "Part.Kind:merged"};
             if (halves && !inside) bucket.placement.tags.push_back("Plynth.Outside");
+            if (!tag.empty()) bucket.placement.tags.push_back(tag);
         }
         bucket.instances.push_back(i);
     }
@@ -349,6 +364,7 @@ void joinPartsByFloor(NativeScene& scene)
 
 void joinShell(NativeScene& scene, bool byFloor, int mostSlots)
 {
+    const bool apart = nativefloors::floorsApart(scene);
     const SlotLook look(scene);
     std::map<BucketKey, Bucket> buckets;
     for (std::size_t i = 0; i < scene.instances.size(); ++i) {
@@ -357,15 +373,17 @@ void joinShell(NativeScene& scene, bool byFloor, int mostSlots)
         if (surface.empty() || (inst.group != "shell" && inst.group != "shell_inside" && inst.group != "shell_outside") || !isPlain(scene, look, inst)) continue;
         const bool inside = inst.group == "shell_inside";
         const Id floor = byFloor ? inst.floor : Id();
-        Bucket& bucket = buckets[{byFloor ? floorPlace(scene, floor) : 0, floor, surface, inside ? 1 : 0}];
+        const std::string tag = nativefloors::floorTagOf(inst);
+        Bucket& bucket = buckets[{byFloor ? floorPlace(scene, floor) : 0, floor, surface, inside ? 1 : 0, tag}];
         if (bucket.instances.empty()) {
-            bucket.object = scene.building + (floor.empty() ? std::string() : "_" + wordOf(floor)) + "_" + surface + (inside ? "_Inside" : "");
+            bucket.object = scene.building + (floor.empty() ? std::string() : "_" + wordOf(floor)) + "_" + surface + insideWord(inside, apart, tag);
             // The kind the checks and the reports read: walls are measured against the plan.
             bucket.placement.kind = surface == "Walls" ? "walls" : (surface == "Floors" ? "floor" : "ceiling");
             bucket.placement.id = floor;
             bucket.placement.floor = floor;
             bucket.placement.group = inst.group;
             bucket.placement.interior = inside;
+            if (!tag.empty()) bucket.placement.tags.push_back(tag);
         }
         bucket.instances.push_back(i);
     }
@@ -383,46 +401,73 @@ void cutLibraryGlass(NativeScene& scene)
         placements[inst.mesh].push_back(i);
         if (inst.opening) whole.insert(inst.mesh);
     }
+    // Each mesh is cut on its own, so they are cut side by side and put into the scene after, in order.
+    struct Cut {
+        std::size_t mesh = 0;
+        const std::vector<std::size_t>* placements = nullptr;
+        bool made = false;
+        std::vector<char> clear;
+        std::vector<NativeSubmesh> submeshes;
+        NativeMesh solid;
+        NativeMesh glass;
+    };
+    std::vector<Cut> cuts;
     for (const auto& [m, list] : placements) {
         if (whole.count(m) != 0) continue;
-        const NativeMesh mesh = scene.meshes[m];
+        Cut cut;
+        cut.mesh = m;
+        cut.placements = &list;
+        cuts.push_back(std::move(cut));
+    }
+    tbb::parallel_for(std::size_t(0), cuts.size(), [&](std::size_t at) {
+        Cut& cut = cuts[at];
+        const std::vector<std::size_t>& list = *cut.placements;
+        const NativeMesh& mesh = scene.meshes[cut.mesh];
         const auto clearOf = [&](const NativeInstance& inst) {
             std::vector<char> clear;
             for (std::size_t s = 0; s < mesh.submeshes.size(); ++s) clear.push_back(seesThrough(scene, look, inst, s, mesh.submeshes[s].slot) ? 1 : 0);
             return clear;
         };
         const std::vector<char> clear = clearOf(scene.instances[list.front()]);
-        if (std::count(clear.begin(), clear.end(), 1) == 0 || std::count(clear.begin(), clear.end(), 0) == 0) continue;
+        if (std::count(clear.begin(), clear.end(), 1) == 0 || std::count(clear.begin(), clear.end(), 0) == 0) return;
         // Copies that differ in what is glass keep the mesh as it is.
-        if (std::any_of(list.begin(), list.end(), [&](std::size_t i) { return clearOf(scene.instances[i]) != clear; })) continue;
+        if (std::any_of(list.begin(), list.end(), [&](std::size_t i) { return clearOf(scene.instances[i]) != clear; })) return;
         std::vector<char> solidFaces(mesh.indices.size() / 3, 1);
         std::vector<char> clearFaces(mesh.indices.size() / 3, 0);
         for (std::size_t s = 0; s < mesh.submeshes.size(); ++s) {
             if (!clear[s]) continue;
             const NativeSubmesh& sub = mesh.submeshes[s];
-            for (std::uint32_t at = sub.firstIndex; at + 2 < sub.firstIndex + sub.indexCount; at += 3) {
-                solidFaces[at / 3] = 0;
-                clearFaces[at / 3] = 1;
+            for (std::uint32_t k = sub.firstIndex; k + 2 < sub.firstIndex + sub.indexCount; k += 3) {
+                solidFaces[k / 3] = 0;
+                clearFaces[k / 3] = 1;
             }
         }
-        NativeMesh solid = nativecut::pickTriangles(mesh, solidFaces);
-        solid.translucent = false;
-        setMeshHash(solid);
-        NativeMesh glass = nativecut::pickTriangles(mesh, clearFaces);
-        glass.name = mesh.name + "_Glass";
-        glass.translucent = true;
-        glass.collision = AssemblyCollision::None;
-        glass.hulls.clear();
-        setMeshHash(glass);
-        scene.meshes[m] = std::move(solid);
-        const std::size_t glassMesh = addSceneMesh(scene, std::move(glass));
-        for (const std::size_t i : list) {
+        cut.solid = nativecut::pickTriangles(mesh, solidFaces, false);
+        cut.solid.translucent = false;
+        setMeshHash(cut.solid);
+        cut.glass = nativecut::pickTriangles(mesh, clearFaces, false);
+        cut.glass.name = mesh.name + "_Glass";
+        cut.glass.translucent = true;
+        cut.glass.collision = AssemblyCollision::None;
+        cut.glass.hulls.clear();
+        setMeshHash(cut.glass);
+        cut.clear = clear;
+        cut.submeshes = mesh.submeshes;
+        cut.made = true;
+    });
+    for (Cut& done : cuts) {
+        if (!done.made) continue;
+        const std::vector<char>& clear = done.clear;
+        const std::vector<NativeSubmesh>& submeshes = done.submeshes;
+        scene.meshes[done.mesh] = std::move(done.solid);
+        const std::size_t glassMesh = addSceneMesh(scene, std::move(done.glass));
+        for (const std::size_t i : *done.placements) {
             NativeInstance pane = scene.instances[i];
             std::vector<std::string> solidKeys;
             std::vector<std::string> clearKeys;
-            for (std::size_t s = 0; s < mesh.submeshes.size(); ++s) {
-                if (mesh.submeshes[s].indexCount == 0) continue; // the cut leaves it out
-                const std::size_t shown = look.of(pane, s, mesh.submeshes[s].slot);
+            for (std::size_t s = 0; s < submeshes.size(); ++s) {
+                if (submeshes[s].indexCount == 0) continue; // the cut leaves it out
+                const std::size_t shown = look.of(pane, s, submeshes[s].slot);
                 (clear[s] ? clearKeys : solidKeys).push_back(shown == kNoMaterial ? std::string() : scene.materials[shown].key);
             }
             pane.mesh = glassMesh;

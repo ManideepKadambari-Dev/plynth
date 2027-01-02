@@ -13,7 +13,7 @@ class Props:
         self.__dict__["_values"] = dict(values)
 
     # Sets a property.
-    def set_editor_property(self, name, value):
+    def set_editor_property(self, name, value, notify=None):
         self._values[name] = value
 
     # Accepts a material for a slot.
@@ -116,7 +116,7 @@ class ConstrainComponentPropName:
         self.values = {"component_name": "None"}
 
     # Sets a property.
-    def set_editor_property(self, name, value):
+    def set_editor_property(self, name, value, notify=None):
         self.values[name] = value
 
     # Returns a property.
@@ -190,7 +190,7 @@ class Actor(Props):
         self.__dict__["label"] = label
 
     # Sets the tags, which an actor holds as an attribute.
-    def set_editor_property(self, name, value):
+    def set_editor_property(self, name, value, notify=None):
         if name == "tags":
             self.__dict__["tags"] = list(value)
         else:
@@ -426,7 +426,7 @@ class SubobjectLibrary:
 
 class Factory:
     # Takes the settings a factory takes.
-    def set_editor_property(self, name, value):
+    def set_editor_property(self, name, value, notify=None):
         pass
 
 

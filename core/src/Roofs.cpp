@@ -816,12 +816,16 @@ FloorRoofs floorRoofs(const Plan& plan, std::size_t floorIndex, const std::vecto
     const Floor& floor = plan.floors[floorIndex];
     const double level = floorIndex < levels.size() ? levels[floorIndex] : 0.0;
     const double base = level + floorRise(floor);
+    const std::vector<RoofArea> areas = areasOfFloor(plan, floorIndex);
     std::vector<WorldPolygon> above;
-    if (floorIndex + 1 < plan.floors.size()) above = worldPolygons(floorFootprint(plan.floors[floorIndex + 1]));
-
-    const std::vector<RoofStorey> below = roofStoreysBelow(plan, floorIndex, levels);
+    std::vector<RoofStorey> below;
+    // The outlines of the other floors take a while on a tower, where most floors have no roof.
+    if (!areas.empty()) {
+        if (floorIndex + 1 < plan.floors.size()) above = worldPolygons(floorFootprint(plan.floors[floorIndex + 1]));
+        below = roofStoreysBelow(plan, floorIndex, levels);
+    }
     std::vector<roofparts::JoinSection> sections;
-    for (const RoofArea& area : areasOfFloor(plan, floorIndex)) {
+    for (const RoofArea& area : areas) {
         const RoofType* type = findRoofType(area.settings.type);
         if (!type) {
             out.problems.push_back({floor.id, area.section, "roof_type_unknown",

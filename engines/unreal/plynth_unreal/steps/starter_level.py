@@ -51,13 +51,34 @@ def leave(ctx):
     if dirty:
         ue.log("the open level stays open during the send, it has changes that are not saved: %s" % ", ".join(dirty[:3]))
         return
-    try:
-        unreal.EditorLoadingAndSavingUtils.new_blank_map(False)
-    except Exception as error:
-        ue.warn("could not close the open level before the send: %s" % error)
+    if not new_blank():
         return
     ctx.left_level = path
     ue.log("closed %s for the send. %s" % (path, link_bundle.release_memory("/Game/Plynth")))
+
+
+# Shows an empty level in place of the open one. Returns False when Unreal could not.
+def new_blank():
+    try:
+        unreal.EditorLoadingAndSavingUtils.new_blank_map(False)
+        return True
+    except Exception as error:
+        ue.warn("could not close the open level: %s" % error)
+        return False
+
+
+# Closes the open level when it is a saved one without unsaved changes. Returns its path, or None when it stays open.
+def close_level():
+    path = usage.open_level()
+    return path if path.startswith("/Game/") and nothing_unsaved() and new_blank() else None
+
+
+# Opens a level again.
+def open_level(path):
+    try:
+        unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).load_level(path)
+    except Exception as error:
+        ue.warn("could not open %s again: %s" % (path, error))
 
 
 # Opens the level the send left again when the building got no level of its own, such as after a send that failed.
@@ -65,10 +86,7 @@ def put_back(ctx):
     path = getattr(ctx, "left_level", None)
     if path is None or usage.open_level().startswith("/Game/"):
         return
-    try:
-        unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).load_level(path)
-    except Exception as error:
-        ue.warn("could not open %s again: %s" % (path, error))
+    open_level(path)
 
 
 # Makes a starter level for the building, once, and opens it so the building's actors land in it: a ground

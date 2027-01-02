@@ -2,10 +2,11 @@ import time
 
 import unreal
 
-from .. import assembly, component_state, components, light_scale, link_bundle, ue
+from .. import assembly, component_state, components, interior_floors, light_scale, link_bundle, live, ue
 from .. import blueprint_plan as bp
 from .. import game_classes as gc
-from .. import lights_near, room_lights
+from .. import kept as instance_paths
+from .. import lights_near, room_lights, set_aside
 from ..context import value_hash
 from ..errors import LinkError
 from ..registry import step
@@ -130,9 +131,12 @@ def run(ctx):
     path = blueprint_path(ctx)
     ctx.components, ctx.interior_components = bp.split_interior(ctx.components)
     ctx.components = opening_holders.convert(ctx, ctx.components, bp.blueprint_name(ctx.building))
-    ctx.interior_components = opening_holders.convert(ctx, ctx.interior_components,
-                                                      bp.interior_blueprint_name(ctx.building))
+    ctx.interior_parts = [(part, opening_holders.convert(ctx, specs, bp.interior_blueprint_name(ctx.building, part)))
+                          for part, specs in interior_floors.split(ctx.interior_components)]
+    ctx.interior_components = [item for _, specs in ctx.interior_parts for item in specs]
     ctx.components = add_near_lights(ctx, ctx.components)
+    note_shown(ctx, ctx.components)
+    note_shown(ctx, ctx.interior_components)
     fingerprint = plan_fingerprint(ctx)
     made_at = time.monotonic()
     blueprint, action, plan = load_or_make(ctx, ctx.content_path, bp.blueprint_name(ctx.building),
@@ -150,8 +154,11 @@ def run(ctx):
             plan = update(ctx, blueprint)
             if bp.changes_anything(plan):
                 unreal.BlueprintEditorLibrary.compile_blueprint(blueprint)
+        if link_bundle.needs_compile(blueprint):
+            unreal.BlueprintEditorLibrary.compile_blueprint(blueprint)
     if ue.get_tag(blueprint, TAG_PLAN) != fingerprint:
         ue.set_tag(blueprint, TAG_PLAN, fingerprint)
+    live.remember(ctx, path, fingerprint)
     set_class_tags(ctx, blueprint)
     changed = action == "created" or bp.changes_anything(plan)
     ctx.claim(blueprint, path, action if action == "created" else ("updated" if changed else "unchanged"))
@@ -168,6 +175,15 @@ def run(ctx):
                                if item["kind"] == "instanced")
     if ctx.job["level"]["place_actors"]:
         place(ctx, blueprint)
+
+
+# Notes in each planned component which material instances its slots show. A slot keeps its key when its paint changes, but
+# the instance then has another name, and without the note the part would count as unchanged and keep the old one.
+def note_shown(ctx, specs):
+    for item in specs:
+        keys = item["values"].get("materials")
+        if keys:
+            item["values"]["shown"] = [instance_paths.path_of(ctx.instances, key) if key else "" for key in keys]
 
 
 # Returns the names of the planned components the Blueprint no longer has, such as one the user deleted. Only the names
@@ -209,9 +225,12 @@ def update(ctx, blueprint, planned=None, static=None):
     actor_root, found = components.read(blueprint)
     static = getattr(ctx, "static_mobility", False) if static is None else static
     root, moved = components.root(blueprint, actor_root, found, static)
-    plan = bp.diff(components.notes(found), ctx.components if planned is None else planned, ctx.groups)
+    planned = ctx.components if planned is None else planned
+    note_shown(ctx, planned)
+    plan = bp.diff(components.notes(found), planned, ctx.groups)
     plan["root"] = moved
     if plan["change"]:
+        ue.log("%d components to add, %d to change, %d to remove" % (len(plan["add"]), len(plan["change"]), len(plan["remove"])))
         ue.log("components changed since the last send: %s" % ", ".join(
             "%s (%s)" % (item["name"], item["kind"]) for item in plan["change"][:12]))
     link_bundle.hold_blueprint(blueprint, True)
@@ -225,13 +244,22 @@ def update(ctx, blueprint, planned=None, static=None):
     return plan
 
 
-# Removes, changes and adds the parts a diff names, and returns the user's own values that stayed.
+# Removes, changes and adds the parts a diff names, and returns the user's own values that stayed. What the user changed on a
+# part that a shell only send takes out is set aside and comes back with the part when the whole building is sent again.
 def write_parts(ctx, blueprint, actor_root, root, found, plan):
     record = component_state.parse(ue.get_tag(blueprint, component_state.TAG_VALUES))
+    job = getattr(ctx, "job", None) or {}
+    aside = set_aside.parse(ue.get_tag(blueprint, set_aside.TAG))
     remade = dict((name.lower(), components.snapshot(found[name][1])) for name in plan["remove"]
                   if any(item["name"].lower() == name.lower() for item in plan["add"]))
     for name in plan["remove"]:
-        if not components.remove(blueprint, actor_root, found[name][0]):
+        if job.get("shell_only") and name.lower() not in remade:
+            entry = set_aside.entry_of(components.snapshot(found[name][1]), record.get(name.lower()))
+            if entry is not None:
+                aside[name.lower()] = entry
+    gone = link_bundle.remove_parts(blueprint, plan["remove"])
+    for name in plan["remove"]:
+        if name not in gone and not components.remove(blueprint, actor_root, found[name][0]):
             raise LinkError("level_failed", "The component %s could not be removed from %s." % (name, blueprint.get_name()))
         del found[name]
         if name.lower() not in remade:
@@ -241,35 +269,133 @@ def write_parts(ctx, blueprint, actor_root, root, found, plan):
         link_bundle.hold_blueprint(blueprint, False, True)
         link_bundle.hold_blueprint(blueprint, True)
     kept = {}
+    placed = link_bundle.followers(blueprint) if plan["change"] or plan["add"] else {}
+    hide = link_bundle.hide_pattern if placed is not None else None
+    if placed is None:
+        placed = placed_parts(blueprint) if plan["change"] else {}
     for item in plan["change"]:
         key = item["name"].lower()
-        with ue.changing_template(quiet=item["kind"] == "light"):
+        if any(thrown_away(part) for part in placed.get(key, ())):
+            placed = link_bundle.followers(blueprint) if hide is not None else placed_parts(blueprint)
+        with ue.changing_template(quiet=True, copies=placed.get(key, ()), hide=hide):
             record[key], values = components.guarded_write(ctx, found_template(found, item["name"]), item, record.get(key))
         if values:
             kept[item["name"]] = values
-    if plan["change"] and hasattr(blueprint, "modify"):
+    if (plan["change"] or plan["add"]) and hasattr(blueprint, "modify"):
         blueprint.modify()  # a quiet write does not mark the Blueprint as changed, and it must be saved
+    loose = ("switch", "openings", "near_lights")
+    under_root = [item for item in plan["add"] if item["kind"] not in loose]
+    made = link_bundle.add_parts(blueprint, bp.ROOT, [item["name"] for item in under_root],
+                                 [components.engine_class(bp.class_key(item)) for item in under_root])
+    made = dict(zip((item["name"] for item in under_root), made or ()))
     for item in plan["add"]:
         key = item["name"].lower()
-        parent = actor_root if item["kind"] in ("switch", "openings", "near_lights") else root
-        _, template = components.add(blueprint, parent, bp.class_key(item), item["name"])
-        if key in remade:
-            record[key], values = components.guarded_write(ctx, template, item, record.get(key), remade[key],
-                                                           component_state.TRANSFORM)
-        else:
-            record[key], values = components.guarded_write(ctx, template, item, None)
+        template = made.get(item["name"])
+        if template is None:
+            parent = actor_root if item["kind"] in loose else root
+            _, template = components.add(blueprint, parent, bp.class_key(item), item["name"])
+        with ue.changing_template(quiet=True, copies=(), hide=hide):
+            if key in remade:
+                record[key], values = components.guarded_write(ctx, template, item, record.get(key), remade[key],
+                                                               component_state.TRANSFORM)
+            elif key in aside:
+                entry = aside.pop(key)
+                before = set_aside.values_of(entry, lambda name: ue.try_get(template, name), load_named)
+                record[key], values = components.guarded_write(ctx, template, item, entry["last"], before)
+            else:
+                record[key], values = components.guarded_write(ctx, template, item, None)
         if values:
             kept[item["name"]] = values
+    if job and not job.get("shell_only") and set(bp.SEND_GROUPS) <= set(getattr(ctx, "groups", None) or ()):
+        aside = {}  # the whole building is back, so what is left belongs to parts that are gone from the plan
     save_record(blueprint, record)
+    save_tag(blueprint, set_aside.TAG, set_aside.dump(aside))
     return kept
+
+
+# True when the engine has made a placed building again since its parts were looked up, which leaves the old ones behind
+# under another name. A value written to those would never show.
+def thrown_away(part):
+    try:
+        return str(part.get_name()).startswith("TRASH_")
+    except Exception:
+        return True
+
+
+# Returns the asset an object path names, or None when it is gone.
+def load_named(path):
+    return ue.load(ue.package_path(path))
+
+
+# Returns the parts of the buildings placed in the open level by lower case name, to change together with the Blueprint's
+# own parts. Without them a placed building only follows when it is made again.
+def placed_parts(blueprint):
+    found = {}
+    try:
+        for copy in components.placed(ue.package_path(blueprint.get_path_name())):
+            for name, part in copy.items():
+                found.setdefault(name.lower(), []).append(part)
+    except Exception as error:
+        ue.warn("could not read the placed copies of %s: %s" % (blueprint.get_name(), error))
+    return found
+
+
+# Carries out a live change that adds, removes or rewrites whole components, and shows it in the placed copies: meshes at
+# once, with the compile left to the next send or to Unreal when Play starts, and anything else by compiling. A component
+# keeps its materials or takes those of the change's paint (live_paint.Paints), so only parts already in the building can be
+# added. Returns the user's own values that stayed.
+def write_live(blueprint, actor_root, found, plan, static, paints=None):
+    root, _ = components.root(blueprint, actor_root, found, static)
+    ctx = LiveContext(found, plan, paints)
+    parts = plan["add"] + plan["change"]
+    names = set(item["name"] for item in parts) | set(plan["remove"])
+    simple = (all(item["kind"] in ("mesh", "instanced") for item in parts) and
+              all(isinstance(found[name][1], unreal.StaticMeshComponent) for name in plan["remove"]))
+    link_bundle.hold_blueprint(blueprint, True)
+    try:
+        with ue.changing_template(quiet=True):
+            kept = write_parts(ctx, blueprint, actor_root, root, found, plan)
+    finally:
+        link_bundle.hold_blueprint(blueprint, False, bool(plan["add"] or plan["remove"]))
+    if not (simple and link_bundle.update_placed(blueprint, names)):
+        unreal.BlueprintEditorLibrary.compile_blueprint(blueprint)
+    return kept
+
+
+# What writing a component asks a send for, in a live change: the material instances by key, taken from the components
+# that already show them or from the change's paint.
+class LiveContext:
+    # Notes the materials of every component the change replaces or rewrites.
+    def __init__(self, found, plan, paints=None):
+        self.instances = {}
+        for item in plan["add"] + plan["change"]:
+            keys = item["values"].get("materials") or []
+            if item["name"] not in found or not keys:
+                continue
+            template = found[item["name"]][1]
+            shown = list(ue.try_get(template, "override_materials", []) or [])
+            order = components.keys_by_slot(components.mesh_slot_names(ue.try_get(template, "static_mesh")),
+                                            item["values"].get("slots") or [], keys)
+            for key, material in zip(order, shown):
+                if key and material is not None:
+                    self.instances[key] = material
+        for item in plan["add"] + plan["change"] if paints is not None else []:
+            for key in item["values"].get("materials") or []:
+                material = paints.get(key)
+                if material is not None:
+                    self.instances[key] = material
 
 
 # Notes on the Blueprint asset what Plynth wrote to its components, when that changed.
 def save_record(blueprint, record):
-    text = component_state.dump(record)
-    if ue.get_tag(blueprint, component_state.TAG_VALUES) != text:
+    save_tag(blueprint, component_state.TAG_VALUES, component_state.dump(record))
+
+
+# Writes a note on the Blueprint asset when its text changed.
+def save_tag(blueprint, tag, text):
+    if ue.get_tag(blueprint, tag) != text:
         try:
-            ue.set_tag(blueprint, component_state.TAG_VALUES, text)
+            ue.set_tag(blueprint, tag, text)
         except Exception as error:
             ue.warn("could not note what Plynth wrote to the components of %s: %s" % (blueprint.get_name(), error))
 

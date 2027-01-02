@@ -28,6 +28,8 @@ public class PlynthLink : ModuleRules
 			"ImageWrapper",
 			"MaterialEditor",
 			"Sockets",
+			"SourceControl",
+			"UncontrolledChangelists",
 			"Projects",
 			"PythonScriptPlugin"
 		});

@@ -28,6 +28,12 @@
 // given only the context. Set for the thread that runs the steps; absent when the steps run by themselves.
 namespace plynth::nativeexport {
 
+// What the marks of the building's glass are worked out from: the middle of the building and the order of its rooms.
+struct GlassFrame {
+    std::array<double, 3> middle{};
+    std::vector<std::string> rooms;
+};
+
 struct State {
     bool link = false;                      // an engine link's output folder, not a plain export
     bool write = true;                      // false for a run that only checks: no picture is made
@@ -38,7 +44,9 @@ struct State {
     bool packOrm = false;                   // occlusion, roughness and metallic maps of a material in one image
     bool removeHiddenFaces = false;         // the faces nobody can see go (HiddenFaces.h)
     bool splitInterior = false;             // rooms as separate meshes (shaping or the project's shared export options)
+    bool interiorFloors = false;            // the inside of a tall building is told apart by floor (InteriorFloors.h)
     bool exteriorOnly = false;              // also the outside only version
+    bool shellOnly = false;                 // nothing but the outside (ShellOnly.h)
     bool atlas = false;                     // small library parts share atlas pages
     bool trimSheet = false;                 // trims share trim sheets
     bool bakeWear = false;                  // a baked wear colour layer on every mesh
@@ -55,8 +63,11 @@ struct State {
     std::vector<BuildStepTime> steps;       // the steps done so far, for the link bundle
     std::optional<ModularKit> kit;          // link: the kit to put in the scene (NativeKit.h); empty for none
     NativeKitOptions kitOptions;
+    std::filesystem::path sentLightmaps;    // a live change: the light map layouts the last send kept
+    std::optional<GlassFrame> wholeGlass;   // the frame of the whole building, for a scene that holds only a part of it
     std::string projectName;
     const Project* built = nullptr;         // the project with the plan of the last build, for the part slots; null when unknown
+    const BuildPlan* builtPlan = nullptr;   // that project's plan without library assets, for the part slots
 
     // Results.
     std::vector<UsedPartSlot> partSlots;    // the slots of single wall faces and parts
@@ -82,6 +93,9 @@ struct State {
     int libraryReused = 0;                  // library assets whose cache folder was already right
     std::optional<ExportInteriorSplit> interiorSplit; // how the faces were told inside from outside; set when asked for
     std::optional<ExportInteriors> interiors; // the room pictures made, file as its name; set when asked for
+    bool wantsRoomColour = false; // the colour of the rooms is needed, but no pictures of them
+    std::optional<std::array<float, 3>> roomColour; // the mean linear colour of the rooms, from pictures of them
+    std::optional<ExportShellOnly> shell;   // what a shell only export left out and closed; set when asked for
     std::optional<NativeMesh> exteriorMesh; // the outside only version's mesh, in world coordinates; written by exterior_only
     std::string exteriorFileName;           // <Stem>_Exterior.glb, once written
     std::string exteriorDataName;           // <stem>_exterior.json, once written
@@ -93,6 +107,7 @@ struct State {
     Json sheets = Json::object();           // what the atlas, trim sheets and baked wear did, by "atlas", "trim_sheet", "bake_wear"
     std::optional<ExportFarOutput> farOutput; // link: the far version with its picture, when one was made
     std::optional<nativefar::RoomTable> windowRooms; // link: the rooms the windows light, found before the kit takes the floors
+    std::optional<GlassFrame> glassFrame;   // link: what the glass was marked by
     NativeOpeningsGlass openingsGlass;      // link: the still copies of the leaves whose glass is in the building's glass mesh
     int meshesWritten = 0;
     int meshesKept = 0;

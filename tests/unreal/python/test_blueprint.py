@@ -38,7 +38,7 @@ class Template:
         self.color = None
         self.points = None
 
-    def set_editor_property(self, name, value):
+    def set_editor_property(self, name, value, notify=None):
         self.props[name] = value
         if name == "child_actor_class":
             self.props["child_actor_template"] = ChildActor(value)
@@ -80,7 +80,7 @@ class ChildActor:
         door = getattr(getattr(actor_class, "blueprint", None), "name", "") == "BP_PlynthDoor"
         self.props = dict((name, None) for name in gc.opening_data("x", 90.0, "o", [])) if door else {}
 
-    def set_editor_property(self, name, value):
+    def set_editor_property(self, name, value, notify=None):
         if name not in self.props:
             raise AttributeError(name)
         self.props[name] = value
@@ -129,7 +129,7 @@ class Default:
     def get_editor_property(self, name):
         return self.blueprint.default_tags
 
-    def set_editor_property(self, name, value):
+    def set_editor_property(self, name, value, notify=None):
         self.blueprint.default_tags = list(value)
 
 
@@ -153,7 +153,7 @@ class Actor:
     def get_editor_property(self, name):
         return self.tags
 
-    def set_editor_property(self, name, value):
+    def set_editor_property(self, name, value, notify=None):
         self.tags = list(value)
 
     def set_folder_path(self, path):
@@ -246,6 +246,21 @@ class PlanTests(unittest.TestCase):
         moved = bp.spec("Inst", "instanced", "shell", mesh="/Game/A", instances=[bp.transform([1.0, 2.0, 4.0])])
         self.assertEqual(bp.spec_hash(one), bp.spec_hash(same))
         self.assertNotEqual(bp.spec_hash(one), bp.spec_hash(moved))
+
+    # New paint under the same slot key gives the slot another material instance, so the part counts as changed.
+    def test_new_paint_changes_the_part(self):
+        from plynth_unreal import kept
+        from plynth_unreal.steps import blueprint as step
+        ctx = mock.Mock(instances=kept.Assets({"Wall@copy0": kept.Kept("/Game/M/MI_Wall_Copy_1")}))
+        item = bp.spec("Shell", "mesh", "shell", mesh="/Game/A", materials=["Wall@copy0", ""])
+        step.note_shown(ctx, [item])
+        self.assertEqual(item["values"]["shown"], ["/Game/M/MI_Wall_Copy_1", ""])
+        before = bp.spec_hash(item)
+        step.note_shown(ctx, [item])
+        self.assertEqual(bp.spec_hash(item), before)
+        ctx.instances["Wall@copy0"] = kept.Kept("/Game/M/MI_Wall_Copy_2")
+        step.note_shown(ctx, [item])
+        self.assertNotEqual(bp.spec_hash(item), before)
 
     # An unknown kind, group or light type is refused.
     def test_spec_refuses_unknown_values(self):
@@ -536,6 +551,8 @@ class StepTests(unittest.TestCase):
             mock.patch.object(unreal, "get_default_object", lambda cls: Default(cls.blueprint), create=True),
             mock.patch.object(ue, "load", lambda path: editor.assets.get(path)),
             mock.patch.object(ue, "exists", lambda path: path in editor.assets),
+            mock.patch.object(ue, "list_folder", lambda path, recursive=True: sorted(
+                p for p in editor.assets if p.startswith(path + "/"))),
             mock.patch.object(ue, "delete", lambda path: editor.assets.pop(path, None) or True),
             mock.patch.object(ue, "make_folder", lambda path: None),
             mock.patch.object(ue, "assets", lambda: assets),
@@ -628,6 +645,23 @@ class StepTests(unittest.TestCase):
                 mock.patch.object(step, "save_record"):
             step.write_parts(self.context(), blueprint, None, None, {"Lamp": (None, None)}, plan)
         self.assertEqual(calls, ["remove", (False, True), (True, False), "add"])
+
+    # Parts under the root are written to the ones the plugin made at once; only the loose ones are added one by one.
+    def test_parts_made_at_once_are_written(self):
+        singles, written = [], []
+        plan = {"remove": [], "change": [], "add": [{"name": "Lamp", "kind": "light"}, {"name": "Switch", "kind": "switch"},
+                                                    {"name": "Wall", "kind": "mesh"}]}
+        with mock.patch.object(step.link_bundle, "add_parts", lambda blueprint, parent, names, classes: [n + "_part" for n in names]), \
+                mock.patch.object(step.ue, "get_tag", return_value=""), \
+                mock.patch.object(step.components, "engine_class", return_value=None), \
+                mock.patch.object(step.components, "add", lambda _, parent, key, name: singles.append((parent, name)) or (None, "one")), \
+                mock.patch.object(step.components, "guarded_write",
+                                  lambda ctx, part, item, *_: written.append((part, item["name"])) or ({}, {})), \
+                mock.patch.object(step.bp, "class_key", return_value="mesh"), \
+                mock.patch.object(step, "save_record"):
+            step.write_parts(self.context(), mock.Mock(), "actor", "root", {}, plan)
+        self.assertEqual([("actor", "Switch")], singles)
+        self.assertEqual([("Lamp_part", "Lamp"), ("one", "Switch"), ("Wall_part", "Wall")], written)
 
     # A second send of the same job changes nothing: no compile, no new copy, the asset unchanged.
     def test_same_send_changes_nothing(self):

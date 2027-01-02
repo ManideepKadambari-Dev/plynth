@@ -103,10 +103,10 @@ def delete_unused(entries, users, live):
     failed = set()
     for kind in PHASES:
         live = kept_assets(entries, users, set(live) | failed)
-        for path in sorted(entries):
-            if entries[path] != kind or path in live or path in deleted:
-                continue
-            if ue.delete(path):
+        unused = [path for path in sorted(entries) if entries[path] == kind and path not in live and path not in deleted]
+        gone = ue.delete_all(unused)
+        for path in unused:
+            if path in gone:
                 deleted.append(path)
             else:
                 ue.warn("could not delete the shared asset %s" % path)

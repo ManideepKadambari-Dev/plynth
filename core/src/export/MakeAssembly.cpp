@@ -1,11 +1,14 @@
 #include "plynth/core/ExportAssembly.h"
 
+#include "AssemblyTransforms.h"
+
 #include "../Sha1.h"
 
 #include "plynth/core/BuildJob.h"
 #include "plynth/core/ExportGroups.h"
 #include "plynth/core/Exporter.h"
 #include "plynth/core/GameplayData.h"
+#include "plynth/core/Storeys.h"
 #include "plynth/core/LightBudgetPlan.h"
 #include "plynth/core/LightOutput.h"
 #include "plynth/core/LightReach.h"
@@ -144,6 +147,8 @@ double turnDegrees(double degrees)
     return d;
 }
 
+}
+
 // The transform of a 4 by 4 matrix given row by row with the position in the last column, in the building's frame.
 // A matrix that turns the asset inside out has a negative X scale. Turns are the angles of R = Rz * Ry * Rx about the
 // X, Y and Z axes in degrees, so the forward axis +X goes to (cos yaw cos pitch, sin yaw cos pitch, -sin pitch).
@@ -171,6 +176,8 @@ AssemblyTransform transformOfMatrix(const std::array<double, 16>& m)
     if (std::abs(pitch) > kFlatDegrees || std::abs(roll) > kFlatDegrees) t.rotation = Vec3{roll, pitch, yaw};
     return t;
 }
+
+namespace {
 
 // The transform of something that looks along a unit direction (+X forward) from a place.
 AssemblyTransform aimedTransform(const Vec3& place, const Vec3& facing)
@@ -1125,6 +1132,7 @@ AssemblyExtras makeAssemblyExtras(const Project& project, const BuildPlan& plan,
     ExportAssembly out;
     Names names;
     MaterialFacts facts;
+    const FloorFootprintScope footprints(project.plan);
     if (!stripMaterialKey.empty()) facts.keyOfSlot["Light_Strip"] = stripMaterialKey;
     const GameplayData rooms = gameplayData(project.settings.name, project.plan, plan.floors, {});
     addLights(project.plan, plan, rooms, lights, facts, names, out);

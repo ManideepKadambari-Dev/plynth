@@ -171,6 +171,7 @@ struct EngineLinkProgress {
     EngineLinkStage stage = EngineLinkStage::Finding;
     BlenderProgress blender;
     std::string message; // one plain sentence
+    bool buildingShown = false; // the building is in the engine and its furniture is still coming
 };
 
 // One material the engine could not show exactly, with the neutral feature names it left out.
@@ -264,12 +265,16 @@ struct EngineLinkReport {
         long long libraryMs = 0;  // the shared library step inside the delivery
         long long editorMs = 0;   // what the editor script reports for its own work (UnrealResult::ms)
         long long deliverMs = 0;  // the whole delivery: library, job file, the editor run
+        long long buildingMs = 0; // from the start of the run until the building was in the engine with plain boxes for its
+                                  // furniture; 0 when everything came at once. A link counts it from the start of deliver.
 
         bool operator==(const Timing&) const = default;
     };
     std::optional<Sync> sync;
     std::optional<Timing> timing;
 };
+
+struct LiveReport;
 
 class EngineLink {
 public:
@@ -296,6 +301,9 @@ public:
     virtual Status deliver(const EngineDelivery& delivery, EngineLinkReport& report,
                            const std::function<void(const EngineLinkProgress&)>& onProgress,
                            std::stop_token stop) const = 0;
+    // Hands a live change (LiveLink.h), written to a file, to the editor the building is linked to. Only asks an editor
+    // that is open already. The default takes none.
+    virtual LiveReport live(const EngineTarget& target, const std::filesystem::path& message, std::stop_token stop) const;
 };
 
 // Adds a link. False, and it is dropped, when its id is taken or not a well formed lower case name.
@@ -332,6 +340,7 @@ struct EngineLinkRequest {
     // the import after it (UnrealLink.h UnrealCheck) and saves a picture of the level. Off for users.
     bool selfCheck = false;
     std::filesystem::path screenshot;
+    std::optional<bool> shellOnly; // for this send only: nothing but the outside, or the whole building. Unset: the project's choice
     std::string swapProbe; // headless test only, UnrealJobChecks::swapProbe
     EngineSendPart part = EngineSendPart::All; // issue 169, the old form of send, kept one release
     // Issue 241: what to deliver. The run sends what both send and part allow, so a caller that only sets part keeps

@@ -16,7 +16,7 @@ namespace fs = std::filesystem;
 
 constexpr std::size_t kImageExtension = 5;   // ".jpeg", the longest the textures use
 constexpr std::size_t kNeutralImageName = 28; // "Wall_Outside_base_color.png" and its kind, never cut
-constexpr std::size_t kBuiltName = 13;        // "building.glb"
+constexpr std::size_t kBuiltName = 32;        // "meshes/<20 digits>l.bin"
 constexpr std::size_t kWorkFile = 64;         // "export_work/<job id>/<file>", the job files of an export
 
 // The characters of "<folder>/<stem>" with the stem cut as far as it goes and the longest extension.

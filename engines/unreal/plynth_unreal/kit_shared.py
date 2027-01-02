@@ -39,11 +39,26 @@ def layout_name(data_files):
     return None
 
 
-# Reads a kit layout file and returns it. Raises ValueError with a plain sentence when it is not a version 2 layout.
-def read_layout(path):
+# Returns a layout file without its placements, which come last in the file and are a hundred megabytes for a tower. None
+# when the file is not laid out as Plynth writes it.
+def read_head(path):
+    lines = []
+    with open(path, "r", encoding="utf-8") as handle:
+        for line in handle:
+            if line.startswith('  "placements": ['):
+                return json.loads("".join(lines).rstrip().rstrip(",") + "}")
+            lines.append(line)
+    return None
+
+
+# Reads a kit layout file and returns it, without its placements when they are not asked for. Raises ValueError with a
+# plain sentence when it is not a version 2 layout.
+def read_layout(path, placements=True):
     try:
-        with open(path, "r", encoding="utf-8") as handle:
-            layout = json.load(handle)
+        layout = None if placements else read_head(path)
+        if layout is None:
+            with open(path, "r", encoding="utf-8") as handle:
+                layout = json.load(handle)
     except (OSError, ValueError) as error:
         raise ValueError("The kit layout file %s could not be read: %s." % (path, error))
     if not isinstance(layout, dict) or layout.get("format") != LAYOUT_FORMAT:

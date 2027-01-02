@@ -1,30 +1,27 @@
 import re
 import time
 
-from .. import instance_plan, library_manifest, light_scale, link_bundle, mesh_settings, ue
+from .. import facts, instance_plan, kept, library_manifest, light_scale, link_bundle, mesh_settings, stand_ins, ue
 from ..master import TAG_SHADING_MODE
 from ..registry import step
 from . import instances
-from .library_meshes import asset_folder, freed_at_times
+from .library_meshes import asset_folder, freed_at_times, keep_or_change
 
 
 # Makes the material instances of each library asset, MI_<key>, in the asset's own folder, with the master as parent
-# and the textures of Library/Textures, then puts them on the slots of the library meshes together with the Nanite
-# setting library_meshes noted, so a mesh is built again only when that setting
-# changed. Meshes are saved and freed a few at a time. An instance the user changed is left as it is. Nothing
-# is deleted.
-@step("library_instances", 75, "material_failed",
+# and the textures of Library/Textures. Runs before library_meshes, so the plugin can build each new mesh with its
+# materials. An instance the user changed is left as it is. Nothing is deleted.
+@step("library_materials", 52, "material_failed",
       applies=lambda ctx: ctx.job["library"] is not None and ctx.pack and ctx.send_parts())
-def run(ctx):
-    started = time.monotonic()
+def make_materials(ctx):
     ctx.texture_cache = {}
     made = {}
     for entry in ctx.library_docs:
         item = entry["item"]
-        if item not in ctx.library["assets"]:
+        if item not in ctx.library["assets"] or stand_ins.item_waits(ctx, item):
             continue
         folder = asset_folder(ctx, item)
-        keys = {}
+        keys = kept.Assets()
         for material in entry["doc"]["materials"]:
             instance = make_instance(ctx, item, folder, material, entry["texture_assets"])
             keys[material["key"]] = instance
@@ -32,22 +29,55 @@ def run(ctx):
         entries = dict((material["key"], material) for material in entry["doc"]["materials"])
         made[(item["id"], item["variant"])] = (keys, slots, entries)
     ctx.texture_cache = None
-    instances_done = time.monotonic()
+    ctx.library_made = made
+    ue.log("instance times: %s" % ", ".join("%s %.1f s" % (k, v) for k, v in instances.TIMES.items()))
+
+
+# Puts the material instances on the slots of the library meshes together with the Nanite setting library_meshes noted,
+# so a mesh is built again only when that setting changed. A mesh the plugin just built has both already. Meshes are saved
+# and freed a few at a time.
+@step("library_instances", 75, "material_failed",
+      applies=lambda ctx: ctx.job["library"] is not None and ctx.pack and ctx.send_parts())
+def run(ctx):
+    started = time.monotonic()
+    if getattr(ctx, "library_made", None) is None:
+        make_materials(ctx)
+    made = ctx.library_made
     waiting = getattr(ctx, "library_nanite", {})
     ctx.library_slot_plans = {}
     done = []
     for (asset_id, variant, mesh_name), path in ctx.library_meshes.items():
+        if path in stand_ins.paths(ctx):
+            continue
         keys, slots, entries = made.get((asset_id, variant), ({}, {}, {}))
+        ctx.library_slot_plans[path] = {"keys": keys, "slots": slots, "entries": entries}
+        if settled(path, keys, slots, waiting):
+            continue
         mesh = ue.load(path)
         nanite_changed = mesh is not None and path in waiting and mesh_settings.set_nanite(mesh, waiting[path], apply=False)
-        put_on_slots(ctx, mesh, keys, slots, nanite_changed)
-        ctx.library_slot_plans[path] = {"keys": keys, "slots": slots, "entries": entries}
+        keep_or_change(path, mesh, put_on_slots(ctx, mesh, keys, slots, nanite_changed))
         mesh = None
         done = freed_at_times(done, path)
     link_bundle.save_and_free(done)
-    ue.log("instance times: %s" % ", ".join("%s %.1f s" % (k, v) for k, v in instances.TIMES.items()))
-    ue.log("library instances: %.1f s making the material instances, %.1f s putting them on %d meshes" % (
-        instances_done - started, time.monotonic() - instances_done, len(ctx.library_meshes)))
+    ue.log("library instances: %.1f s checking or setting the slots of %d meshes" % (
+        time.monotonic() - started, len(ctx.library_meshes)))
+
+
+# True when what is known of a library mesh says every slot shows what it should and Nanite is as noted, so it need not be
+# loaded.
+def settled(path, keys, slots, waiting):
+    book = facts.book()
+    if not book.knows(path, "slots"):
+        return False
+    if path in waiting and not mesh_settings.nanite_settled(book, path, waiting[path]):
+        return False
+    for _, names, current in book.get(path, "slots"):
+        if current and not current.startswith("/Engine/") and not book.tag(current, library_manifest.TAG_LIBRARY):
+            continue
+        key = next((slots[slot_key(name)] for name in names if slots.get(slot_key(name)) in keys), None)
+        if key is not None and kept.path_of(keys, key) != current:
+            return False
+    return True
 
 
 # Returns the form a slot name is looked up by: lower case, with every character the engine does not keep in a slot
@@ -70,10 +100,10 @@ def make_instance(ctx, item, folder, material, texture_assets):
 
 # Puts the instance of each slot on a library mesh in one edit, so the engine builds the mesh once and not once for
 # each slot (issue 175). A slot that holds a material of the user's own is left alone. With build set the mesh is
-# built even when no slot changed, for a setting that waits for it.
+# built even when no slot changed, for a setting that waits for it. Returns True when the mesh changed.
 def put_on_slots(ctx, mesh, keys, slots, build=False):
     if mesh is None:
-        return
+        return False
     entries = list(mesh.get_editor_property("static_materials"))
     changed = []
     for index, slot in enumerate(entries):
@@ -89,12 +119,13 @@ def put_on_slots(ctx, mesh, keys, slots, build=False):
     if not changed:
         if build:
             mesh_settings.apply_changes(mesh)
-        return
+        return build
     if not build and link_bundle.set_materials(mesh, changed):
-        return
+        return True
     if not set_all(mesh, entries, changed):
         for index, material in changed:
             mesh.set_material(index, material)
+    return True
 
 
 # Gives the slots their new materials and sets the whole list at once, filling an empty slot name the way the

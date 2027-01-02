@@ -21,9 +21,14 @@ def engine_numbers():
 
 # Returns the blend of the material a slot shows in the materials file, or None.
 def slot_blend(ctx, slot):
+    return names_blend(ctx, user_slots.slot_names(slot))
+
+
+# Returns the blend of the material a slot known by these names shows in the materials file, or None.
+def names_blend(ctx, names):
     if ctx.doc is None:
         return None
-    for name in user_slots.slot_names(slot):
+    for name in names:
         key = ctx.slot_key(name)
         for entry in ctx.doc["materials"]:
             if entry["key"] == key:
@@ -55,11 +60,23 @@ def key_blends(ctx, keys):
 # off, not with a translucent slot (by the job, the materials file or a material the components put on it), and
 # not with a masked slot before the engine draws those.
 def wants_nanite(ctx, mesh, flagged, keys=()):
-    if not quality(ctx)["nanite"]:
+    if not quality(ctx)["nanite"] or flagged:
         return False
-    if has_translucent(ctx, mesh, flagged) or "translucent" in key_blends(ctx, keys):
+    return blends_take_nanite(mesh_blends(ctx, mesh) | key_blends(ctx, keys))
+
+
+# Returns what wants_nanite gives for a mesh whose slots are known by these lists of names.
+def slots_want_nanite(ctx, slots, flagged, keys=()):
+    if not quality(ctx)["nanite"] or flagged:
         return False
-    if "masked" in mesh_blends(ctx, mesh) | key_blends(ctx, keys):
+    return blends_take_nanite(set(names_blend(ctx, names) for names in slots) | key_blends(ctx, keys))
+
+
+# Returns True when Nanite draws every one of the blends.
+def blends_take_nanite(blends):
+    if "translucent" in blends:
+        return False
+    if "masked" in blends:
         version = engine_numbers()
         if version is not None and version < MASKED_NANITE_VERSION:
             return False
@@ -178,11 +195,32 @@ def quality(ctx):
     return found if isinstance(found, dict) else {"nanite": True, "lod_count": 3, "collision": "simple", "extras": []}
 
 
+# Returns the plain name of a collision trace flag, so a flag read in an earlier send can be compared.
+def flag_name(flag):
+    for name in ("CTF_USE_DEFAULT", "CTF_USE_SIMPLE_AND_COMPLEX", "CTF_USE_SIMPLE_AS_COMPLEX",
+                 "CTF_USE_COMPLEX_AS_SIMPLE"):
+        found = ue.enum_value("CollisionTraceFlag", name)
+        if found is not None and found == flag:
+            return name
+    return "other"
+
+
 # Returns the trace flag a mesh should have: its simple collision used as complex for the simple kind, the
 # engine's default (traces hit the mesh's own triangles) for the detailed kind.
 def wanted_trace_flag(ctx):
-    name = "CTF_USE_DEFAULT" if quality(ctx)["collision"] == "detailed" else "CTF_USE_SIMPLE_AS_COMPLEX"
-    return ue.enum_value("CollisionTraceFlag", name)
+    return ue.enum_value("CollisionTraceFlag", wanted_flag_name(ctx))
+
+
+# Returns the plain name of the trace flag a mesh should have.
+def wanted_flag_name(ctx):
+    return "CTF_USE_DEFAULT" if quality(ctx)["collision"] == "detailed" else "CTF_USE_SIMPLE_AS_COMPLEX"
+
+
+# True when what is known of a mesh (the facts of facts.py) says set_nanite would change nothing.
+def nanite_settled(book, path, wanted):
+    if not book.knows(path, "nanite", "fallback"):
+        return False
+    return book.get(path, "nanite") is bool(wanted) and (not wanted or book.get(path, "fallback"))
 
 
 # Returns True when the mesh's trace flag is the one the job's collision kind wants, or None when this engine

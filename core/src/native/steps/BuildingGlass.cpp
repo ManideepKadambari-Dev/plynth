@@ -1,7 +1,10 @@
 #include "BuildingGlass.h"
 
 #include "ExportState.h"
+#include "InteriorFloors.h"
 #include "StepKit.h"
+
+#include "../KeptWork.h"
 
 #include "plynth/core/native/NativeBuild.h"
 #include "plynth/core/native/SceneMaterials.h"
@@ -126,16 +129,26 @@ void addGlass(Glass& out, const NativeScene& scene, const SceneMaterials& shown,
     }
 }
 
+// The least depth of a pane's box, in metres: a pane left with its front alone still stops a player.
+constexpr float kLeastPaneDepth = 0.01f;
+
 // Adds the collision of a pane that never moves, as the closed shapes it had, or its box.
 void addCollision(Glass& out, const NativeMesh& mesh, const NativeMatrix& matrix)
 {
     if (mesh.collision == AssemblyCollision::None) return;
     std::vector<std::vector<Float3>> hulls = mesh.hulls;
     if (hulls.empty()) {
+        Float3 low = mesh.boundsMin;
+        Float3 high = mesh.boundsMax;
+        for (float Float3::*axis : {&Float3::x, &Float3::y, &Float3::z}) {
+            if (high.*axis - low.*axis >= 1e-4f) continue;
+            low.*axis -= kLeastPaneDepth / 2.0f;
+            high.*axis += kLeastPaneDepth / 2.0f;
+        }
         std::vector<Float3> box;
-        for (const float z : {mesh.boundsMin.z, mesh.boundsMax.z}) {
-            for (const float y : {mesh.boundsMin.y, mesh.boundsMax.y}) {
-                for (const float x : {mesh.boundsMin.x, mesh.boundsMax.x}) box.push_back(Float3{x, y, z});
+        for (const float z : {low.z, high.z}) {
+            for (const float y : {low.y, high.y}) {
+                for (const float x : {low.x, high.x}) box.push_back(Float3{x, y, z});
             }
         }
         hulls.push_back(std::move(box));
@@ -286,19 +299,134 @@ void dropMeshes(NativeScene& scene, const std::set<std::size_t>& gone, NativeOpe
     leaves.glassOnly = std::move(glassOnly);
 }
 
+// The form of the kept frame. Counted up when it changes.
+constexpr std::string_view kFrameKey = "glass-frame-1";
+
+// A glass triangle by its slot and its three corners, each with its place and first texture coordinates.
+using PaneKey = std::pair<std::string, std::array<std::array<float, 5>, 3>>;
+using PaneCount = std::map<PaneKey, int>;
+
+// The key of the triangle that starts at an index. It starts with its smallest corner, so the same triangle has one key.
+PaneKey paneKey(const NativeMesh& mesh, const std::string& slot, std::uint32_t at)
+{
+    PaneKey key{slot, {}};
+    for (std::uint32_t c = 0; c < 3; ++c) {
+        const std::uint32_t point = mesh.indices[at + c];
+        const Float3& p = mesh.positions[point];
+        const Float2 uv = !mesh.uvs.empty() && point < mesh.uvs[0].size() ? mesh.uvs[0][point] : Float2{};
+        key.second[c] = {p.x, p.y, p.z, uv.x, uv.y};
+    }
+    std::rotate(key.second.begin(), std::min_element(key.second.begin(), key.second.end()), key.second.end());
+    return key;
 }
 
-NativeOpeningsGlass joinBuildingGlass(NativeScene& scene, const nativefar::RoomTable& rooms)
+// Adds a number to the count of every triangle of a mesh.
+void countPanes(const NativeMesh& mesh, int by, PaneCount& out)
 {
+    for (const NativeSubmesh& sub : mesh.submeshes) {
+        for (std::uint32_t at = sub.firstIndex; at + 2 < sub.firstIndex + sub.indexCount; at += 3) out[paneKey(mesh, sub.slot, at)] += by;
+    }
+}
+
+// The points of a closed shape in order, so the same shape has one key.
+using HullKey = std::vector<std::array<float, 3>>;
+HullKey hullKey(const std::vector<Float3>& hull)
+{
+    HullKey key;
+    for (const Float3& p : hull) key.push_back({p.x, p.y, p.z});
+    std::sort(key.begin(), key.end());
+    return key;
+}
+
+// Says whether two glass meshes hold the same kinds of values for each point.
+bool sameStreams(const NativeMesh& sent, const NativeMesh* other)
+{
+    if (!other) return true;
+    return sent.uvs.size() == other->uvs.size() && sent.normals.empty() == other->normals.empty() &&
+           sent.tangents.empty() == other->tangents.empty() && sent.colours.empty() == other->colours.empty() &&
+           sent.weathering.empty() == other->weathering.empty();
+}
+
+// Copies a point of one mesh to the end of another with the same kinds of values. Returns its new number.
+std::int64_t addPoint(NativeMesh& to, const NativeMesh& from, std::uint32_t point)
+{
+    to.positions.push_back(from.positions[point]);
+    if (!to.normals.empty()) to.normals.push_back(from.normals[point]);
+    if (!to.tangents.empty()) to.tangents.push_back(from.tangents[point]);
+    if (!to.colours.empty()) to.colours.push_back(from.colours[point]);
+    if (!to.weathering.empty()) to.weathering.push_back(from.weathering[point]);
+    for (std::size_t set = 0; set < to.uvs.size(); ++set) to.uvs[set].push_back(from.uvs[set][point]);
+    return static_cast<std::int64_t>(to.positions.size()) - 1;
+}
+
+// Takes the points out that no triangle uses.
+void dropLoosePoints(NativeMesh& mesh)
+{
+    std::vector<std::int64_t> moved(mesh.positions.size(), -1);
+    std::vector<std::uint32_t> kept;
+    for (std::uint32_t& index : mesh.indices) {
+        if (moved[index] < 0) {
+            moved[index] = static_cast<std::int64_t>(kept.size());
+            kept.push_back(index);
+        }
+        index = static_cast<std::uint32_t>(moved[index]);
+    }
+    const auto pick = [&](auto& values) {
+        if (values.empty()) return;
+        auto out = values;
+        out.resize(kept.size());
+        for (std::size_t i = 0; i < kept.size(); ++i) out[i] = values[kept[i]];
+        values = std::move(out);
+    };
+    pick(mesh.positions);
+    pick(mesh.normals);
+    pick(mesh.tangents);
+    pick(mesh.colours);
+    pick(mesh.weathering);
+    for (auto& set : mesh.uvs) pick(set);
+}
+
+// A mesh with the given slots of another one only, or nothing when it has none of them.
+std::optional<NativeMesh> onlySlots(const NativeMesh& mesh, const std::set<std::string>& slots)
+{
+    NativeMesh out = mesh;
+    out.submeshes.clear();
+    out.indices.clear();
+    for (const NativeSubmesh& sub : mesh.submeshes) {
+        if (!slots.count(sub.slot)) continue;
+        out.submeshes.push_back(NativeSubmesh{static_cast<std::uint32_t>(out.indices.size()), sub.indexCount, sub.slot});
+        out.indices.insert(out.indices.end(), mesh.indices.begin() + sub.firstIndex, mesh.indices.begin() + sub.firstIndex + sub.indexCount);
+    }
+    if (out.indices.empty()) return std::nullopt;
+    dropLoosePoints(out);
+    setMeshHash(out);
+    return out;
+}
+
+}
+
+NativeOpeningsGlass joinBuildingGlass(NativeScene& scene, const nativefar::RoomTable& given, const nativeexport::GlassFrame* whole,
+                                      nativeexport::GlassFrame* used)
+{
+    nativefar::RoomTable rooms = given;
+    if (whole) rooms.order = whole->rooms;
     NativeOpeningsGlass out;
     out.rooms = rooms.order;
     if (std::any_of(scene.instances.begin(), scene.instances.end(), [&](const NativeInstance& i) { return i.mesh >= scene.meshes.size(); })) return out;
     const bool halves = std::any_of(scene.instances.begin(), scene.instances.end(),
                                     [](const NativeInstance& i) { return i.group == "shell_inside"; });
-    const nativefar::P3 middle = middleOf(scene);
+    const nativefar::P3 middle = whole ? nativefar::P3{whole->middle[0], whole->middle[1], whole->middle[2]} : middleOf(scene);
+    if (used) *used = nativeexport::GlassFrame{{middle.x, middle.y, middle.z}, rooms.order};
     const SceneMaterials shown(scene);
-    std::array<Glass, 2> glass; // the outside or the whole building, then the inside
-    for (Glass& g : glass) g.mesh.uvs.emplace_back();
+    // With the inside told apart by floor the panes of each floor are a mesh of their own, on both sides of the building, so
+    // far glass can close a floor's windows before its rooms stop drawing. What spans several floors comes first.
+    const bool byFloor = nativefloors::floorsApart(scene);
+    const nativefloors::FloorParts parts(scene.floors);
+    struct Side {
+        Glass glass;
+        std::string tag;
+    };
+    std::map<std::pair<std::size_t, std::size_t>, Side> sides; // by 0 for the outside or the whole building, 1 for the inside
 
     std::set<std::size_t> gone;
     std::vector<NativeInstance> kept;
@@ -314,11 +442,18 @@ NativeOpeningsGlass joinBuildingGlass(NativeScene& scene, const nativefar::RoomT
                 (seesThrough(materialOf(scene, shown, inst, s, mesh.submeshes[s].slot)) ? clear : solid).push_back(s);
             }
         }
-        Glass& into = glass[halves && isInside(inst) ? 1 : 0];
         if (clear.empty() || (!inst.opening && !solid.empty())) {
             kept.push_back(inst);
             continue;
         }
+        const bool inside = halves && isInside(inst);
+        const std::string tag = !byFloor ? std::string() : (inside ? nativefloors::floorTagOf(inst) : parts.tagFor(scene, inst));
+        const std::size_t half = inside ? 1 : 0;
+        const std::size_t place = tag.empty() ? 0 : parts.placeOf(tag) + 1;
+        Side& side = sides[{half, place}];
+        side.tag = tag;
+        Glass& into = side.glass;
+        if (into.mesh.uvs.empty()) into.mesh.uvs.emplace_back();
         addGlass(into, scene, shown, inst, clear, inst.opening.has_value());
         if (!inst.opening) {
             addCollision(into, scene.meshes[inst.mesh], inst.transform);
@@ -337,8 +472,10 @@ NativeOpeningsGlass joinBuildingGlass(NativeScene& scene, const nativefar::RoomT
     }
     scene.instances = std::move(kept);
 
-    for (std::size_t half = 0; half < glass.size(); ++half) {
-        Glass& g = glass[half];
+    std::array<std::size_t, 2> made{};
+    for (auto& [place, side] : sides) {
+        const std::size_t half = place.first;
+        Glass& g = side.glass;
         if (g.runs.empty()) continue;
         NativeMesh& mesh = g.mesh;
         NativeInstance inst;
@@ -353,7 +490,9 @@ NativeOpeningsGlass joinBuildingGlass(NativeScene& scene, const nativefar::RoomT
         mesh.translucent = true;
         mesh.collision = mesh.hulls.empty() ? AssemblyCollision::None : AssemblyCollision::Ucx;
         markWindows(g, middle, rooms);
-        const std::string object = scene.building + std::string(kGlassWord) + (half == 1 ? std::string(kInsideWord) : std::string());
+        ++made[half];
+        const std::string object = scene.building + std::string(kGlassWord) + (half == 1 ? std::string(kInsideWord) : std::string()) +
+                                   (made[half] > 1 ? "_" + std::to_string(made[half]) : std::string());
         mesh.name = freeName(scene, "SM_" + object);
         setMeshHash(mesh);
         inst.mesh = addSceneMesh(scene, std::move(mesh));
@@ -361,9 +500,134 @@ NativeOpeningsGlass joinBuildingGlass(NativeScene& scene, const nativefar::RoomT
         inst.kind = "glass";
         inst.group = !halves ? "shell" : (half == 1 ? "shell_inside" : "shell_outside");
         inst.interior = half == 1;
+        if (!side.tag.empty()) inst.tags.push_back(side.tag);
         scene.instances.push_back(std::move(inst));
     }
     dropMeshes(scene, gone, out);
+    return out;
+}
+
+void keepGlassFrame(const std::filesystem::path& file, const NativeScene& scene, const nativeexport::GlassFrame& frame)
+{
+    keptwork::Packer out;
+    std::vector<std::string> hashes;
+    for (const NativeInstance& inst : scene.instances) {
+        if (inst.kind == "glass" && inst.mesh < scene.meshes.size()) hashes.push_back(scene.meshes[inst.mesh].hash);
+    }
+    out.value(static_cast<std::uint64_t>(hashes.size()));
+    for (const std::string& hash : hashes) out.text(hash);
+    for (const double v : frame.middle) out.value(v);
+    out.value(static_cast<std::uint64_t>(frame.rooms.size()));
+    for (const std::string& room : frame.rooms) out.text(room);
+    keptwork::writeKept(file, kFrameKey, out.bytes);
+}
+
+std::optional<nativeexport::GlassFrame> keptGlassFrame(const std::filesystem::path& file, const std::string& meshHash)
+{
+    const std::optional<std::string> bytes = keptwork::readKept(file, kFrameKey);
+    if (!bytes) return std::nullopt;
+    keptwork::Unpacker in(*bytes);
+    bool found = false;
+    for (std::uint64_t n = in.value<std::uint64_t>(); in.good && n > 0; --n) found = in.text() == meshHash || found;
+    nativeexport::GlassFrame frame;
+    for (double& v : frame.middle) v = in.value<double>();
+    for (std::uint64_t n = in.value<std::uint64_t>(); in.good && n > 0; --n) frame.rooms.push_back(in.text());
+    if (!in.finished() || !found) return std::nullopt;
+    return frame;
+}
+
+GlassSwap swapGlass(const NativeMesh& sent, const NativeMesh* before, const NativeMesh* after)
+{
+    GlassSwap out;
+    PaneCount count;
+    if (before) countPanes(*before, -1, count);
+    if (after) countPanes(*after, 1, count);
+    std::map<HullKey, int> hulls;
+    if (before) {
+        for (const std::vector<Float3>& hull : before->hulls) --hulls[hullKey(hull)];
+    }
+    if (after) {
+        for (const std::vector<Float3>& hull : after->hulls) ++hulls[hullKey(hull)];
+    }
+    const auto differs = [](const auto& entry) { return entry.second != 0; };
+    out.changed = std::any_of(count.begin(), count.end(), differs) || std::any_of(hulls.begin(), hulls.end(), differs);
+    if (!out.changed) return out;
+    if (!sameStreams(sent, before) || !sameStreams(sent, after)) return out;
+    std::set<std::string> touched;
+    for (const auto& [pane, by] : count) {
+        if (by != 0) touched.insert(pane.first);
+    }
+
+    // The sent triangles without the ones that go, slot by slot.
+    std::vector<std::pair<std::string, std::vector<std::uint32_t>>> runs;
+    NativeMesh mesh = sent;
+    mesh.lods.clear();
+    for (const NativeSubmesh& sub : sent.submeshes) {
+        std::vector<std::uint32_t> kept;
+        for (std::uint32_t at = sub.firstIndex; at + 2 < sub.firstIndex + sub.indexCount; at += 3) {
+            const auto found = count.find(paneKey(sent, sub.slot, at));
+            if (found != count.end() && found->second < 0) {
+                ++found->second;
+                continue;
+            }
+            kept.insert(kept.end(), sent.indices.begin() + at, sent.indices.begin() + at + 3);
+        }
+        runs.emplace_back(sub.slot, std::move(kept));
+    }
+    if (std::any_of(count.begin(), count.end(), [](const auto& entry) { return entry.second < 0; })) return out;
+
+    // The new ones at the end of their slot. A slot the glass did not have goes last.
+    if (after) {
+        std::vector<std::int64_t> moved(after->positions.size(), -1);
+        for (const NativeSubmesh& sub : after->submeshes) {
+            auto run = std::find_if(runs.begin(), runs.end(), [&](const auto& r) { return r.first == sub.slot; });
+            for (std::uint32_t at = sub.firstIndex; at + 2 < sub.firstIndex + sub.indexCount; at += 3) {
+                const auto found = count.find(paneKey(*after, sub.slot, at));
+                if (found == count.end() || found->second <= 0) continue;
+                --found->second;
+                if (run == runs.end()) run = runs.insert(runs.end(), {sub.slot, {}});
+                for (std::uint32_t c = 0; c < 3; ++c) {
+                    const std::uint32_t old = after->indices[at + c];
+                    if (moved[old] < 0) moved[old] = addPoint(mesh, *after, old);
+                    run->second.push_back(static_cast<std::uint32_t>(moved[old]));
+                }
+            }
+        }
+    }
+
+    // Closed shapes of the panes that went and of the new ones.
+    std::vector<std::vector<Float3>> shapes;
+    for (const std::vector<Float3>& hull : sent.hulls) {
+        const auto found = hulls.find(hullKey(hull));
+        if (found != hulls.end() && found->second < 0) ++found->second;
+        else shapes.push_back(hull);
+    }
+    if (std::any_of(hulls.begin(), hulls.end(), [](const auto& entry) { return entry.second < 0; })) return out;
+    if (after) {
+        for (const std::vector<Float3>& hull : after->hulls) {
+            const auto found = hulls.find(hullKey(hull));
+            if (found == hulls.end() || found->second <= 0) continue;
+            --found->second;
+            shapes.push_back(hull);
+        }
+    }
+    mesh.hulls = std::move(shapes);
+    mesh.collision = mesh.hulls.empty() ? AssemblyCollision::None : AssemblyCollision::Ucx;
+
+    mesh.submeshes.clear();
+    mesh.indices.clear();
+    for (const auto& [slot, indices] : runs) {
+        if (indices.empty()) continue;
+        mesh.submeshes.push_back(NativeSubmesh{static_cast<std::uint32_t>(mesh.indices.size()), static_cast<std::uint32_t>(indices.size()), slot});
+        mesh.indices.insert(mesh.indices.end(), indices.begin(), indices.end());
+    }
+    if (mesh.hulls.empty() && sent.hulls.empty()) {
+        out.slots.assign(touched.begin(), touched.end());
+        out.part = onlySlots(mesh, touched);
+    }
+    dropLoosePoints(mesh);
+    setMeshHash(mesh);
+    out.mesh = std::move(mesh);
     return out;
 }
 
@@ -397,8 +661,11 @@ public:
     {
         nativeexport::State* state = nativeexport::g_state;
         if (!state || !state->link) return {};
+        nativeexport::GlassFrame used;
         state->openingsGlass = nativeglass::joinBuildingGlass(
-            context.scene, state->windowRooms ? *state->windowRooms : nativefar::roomTableOf(context.scene));
+            context.scene, state->windowRooms ? *state->windowRooms : nativefar::roomTableOf(context.scene),
+            state->wholeGlass ? &*state->wholeGlass : nullptr, &used);
+        state->glassFrame = std::move(used);
         return {};
     }
 };

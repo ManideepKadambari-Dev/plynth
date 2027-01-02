@@ -100,7 +100,7 @@ class SettingTests(unittest.TestCase):
         class Settings:
             values = {"bThrottleCPUWhenNotForeground": True}
 
-            def set_editor_property(self, name, value):
+            def set_editor_property(self, name, value, notify=None):
                 if name not in self.values:
                     raise Exception("Failed to find property '%s'" % name)
                 self.values[name] = value

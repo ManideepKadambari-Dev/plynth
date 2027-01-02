@@ -6196,6 +6196,14 @@ private:
 	ClusteredCharts m_clusteredCharts;
 };
 
+// A UV of one material. Charts never mix materials, and many charts can start at the same UV.
+struct UvOfMaterial
+{
+	Vector2 uv;
+	uint32_t material;
+	bool operator==(const UvOfMaterial &other) const { return material == other.material && uv == other.uv; }
+};
+
 struct ComputeUvMeshChartsTaskArgs
 {
 	UvMesh *mesh;
@@ -6217,7 +6225,7 @@ struct ComputeUvMeshChartsTask
 		m_mesh->vertexToChartMap.fill(UINT32_MAX);
 		// Map vertex UV to edge. Face is then edge / 3.
 		for (uint32_t i = 0; i < indexCount; i++)
-			m_uvToEdgeMap.add(m_mesh->texcoords[m_mesh->indices[i]]);
+			m_uvToEdgeMap.add(keyOf(i));
 		// Find charts.
 		m_faceAssigned.zeroOutMemory();
 		for (uint32_t f = 0; f < faceCount; f++) {
@@ -6242,15 +6250,15 @@ struct ComputeUvMeshChartsTask
 					const uint32_t face = chart->faces[f2];
 					for (uint32_t i = 0; i < 3; i++) {
 						// Add any valid faces with colocal UVs to the chart.
-						const Vector2 &uv = m_mesh->texcoords[m_mesh->indices[face * 3 + i]];
-						uint32_t edge = m_uvToEdgeMap.get(uv);
+						const UvOfMaterial key = keyOf(face * 3 + i);
+						uint32_t edge = m_uvToEdgeMap.get(key);
 						while (edge != UINT32_MAX) {
 							const uint32_t newFace = edge / 3;
 							if (canAddFaceToChart(chartIndex, newFace)) {
 								addFaceToChart(chartIndex, newFace);
 								newFaceAssigned = true;
 							}
-							edge = m_uvToEdgeMap.getNext(uv, edge);
+							edge = m_uvToEdgeMap.getNext(key, edge);
 						}
 					}
 				}
@@ -6261,6 +6269,11 @@ struct ComputeUvMeshChartsTask
 	}
 
 private:
+	UvOfMaterial keyOf(uint32_t edge) const
+	{
+		return { m_mesh->texcoords[m_mesh->indices[edge]], m_mesh->faceMaterials.isEmpty() ? 0 : m_mesh->faceMaterials[edge / 3] };
+	}
+
 	// The chart at chartIndex doesn't have to exist yet.
 	bool canAddFaceToChart(uint32_t chartIndex, uint32_t face) const
 	{
@@ -6294,7 +6307,7 @@ private:
 
 	UvMesh * const m_mesh;
 	Progress * const m_progress;
-	HashMap<Vector2> m_uvToEdgeMap; // Face is edge / 3.
+	HashMap<UvOfMaterial> m_uvToEdgeMap; // Face is edge / 3.
 	BitArray m_faceAssigned;
 };
 

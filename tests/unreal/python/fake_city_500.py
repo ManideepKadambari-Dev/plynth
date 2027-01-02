@@ -110,7 +110,7 @@ class Switch(Part):
         super().__init__()
         self.owner = owner
 
-    def set_editor_property(self, name, value):
+    def set_editor_property(self, name, value, notify=None):
         self.props[name] = value
         self.owner.parts["ChildActorComponent"][1].props["child_actor"] = Doors() if value is self.owner else None
 
@@ -125,7 +125,7 @@ class NearLights(Part):
         super().__init__(NearDistance=9000.0, FarDistance=9500.0)
         self.owner = owner
 
-    def set_editor_property(self, name, value):
+    def set_editor_property(self, name, value, notify=None):
         self.props[name] = value
         for light in self.owner.parts["LightComponent"]:
             light.props["hidden_in_game"] = value is not self.owner
@@ -205,7 +205,7 @@ class Actor:
     def get_editor_property(self, name):
         return self.props[name]
 
-    def set_editor_property(self, name, value):
+    def set_editor_property(self, name, value, notify=None):
         self.props[name] = value
 
 
@@ -252,7 +252,7 @@ class Placed:
     def get_editor_property(self, name):
         return self.props[name]
 
-    def set_editor_property(self, name, value):
+    def set_editor_property(self, name, value, notify=None):
         self.props[name] = value
 
 
@@ -402,7 +402,7 @@ class StaticMeshActor:
     def get_editor_property(self, name):
         return self.props[name]
 
-    def set_editor_property(self, name, value):
+    def set_editor_property(self, name, value, notify=None):
         self.props[name] = value
 
 
@@ -438,7 +438,7 @@ class PcgComponentNoGenerate:
         self.graph = None
         self.cleaned = 0
 
-    def set_editor_property(self, name, value):
+    def set_editor_property(self, name, value, notify=None):
         self.props[name] = value
 
     def set_graph(self, graph):
@@ -501,7 +501,7 @@ class PcgVolume:
     def get_editor_property(self, name):
         return self.props[name]
 
-    def set_editor_property(self, name, value):
+    def set_editor_property(self, name, value, notify=None):
         self.props[name] = value
 
 

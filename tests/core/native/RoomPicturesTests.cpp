@@ -440,6 +440,29 @@ TEST_CASE("an export with fake interiors writes the atlas and the interiors file
     }
 }
 
+TEST_CASE("an export can tell the colour of the rooms without making pictures of them", "[core][native][export][interiors]") {
+    RoomExport f("rooms-colour", closedRoom());
+    ExportRequest request = f.request(ExportProfile::Unreal);
+    request.settings.shaping.fakeInteriors = false;
+    CHECK_FALSE(runExport(request).roomColour.has_value());
+    request.settings.shaping.roomColour = true;
+    const ExportReport report = runExport(request);
+    requireOk(report.status);
+    CHECK_FALSE(report.kept);
+    REQUIRE(report.roomColour.has_value());
+    for (const double part : *report.roomColour) {
+        CHECK(part > 0.0);
+        CHECK(part < 1.0);
+    }
+    CHECK_FALSE(report.interiors.has_value());
+    CHECK_FALSE(fs::exists(request.outputFolder / "Textures" / "T_Sample_Interiors.png"));
+    CHECK(schemaProblem("export-report.schema.json", readJsonFile(report.reportFile)).empty());
+    // An export that is kept still tells it.
+    const ExportReport again = runExport(request);
+    requireOk(again.status);
+    CHECK(again.roomColour == report.roomColour);
+}
+
 TEST_CASE("a check only export takes no room pictures", "[core][native][export][interiors]") {
     RoomExport f("rooms-check", closedRoom());
     ExportRequest request = f.request(ExportProfile::Plain);

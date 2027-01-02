@@ -40,14 +40,17 @@ namespace plynth {
 //                 collision 500, weathering 880 (the look's dirt and wear, painted once nothing else changes the
 //                 meshes), assemble 900
 //   Export phase: fake_interiors 12 (room pictures of the building as it was built), hidden_faces 20 (faces nobody can
-//                 see go), texture_limits 60, lightmap_uvs 95 (xatlas), lods 100 (meshoptimizer, export only),
+//                 see go), shell_only 45 (only the outside stays, when asked for), texture_limits 60,
+//                 lightmap_uvs 95 (xatlas), lods 100 (meshoptimizer, export only),
 //                 cull_distance 110, far_proxy 200, kit 250, part_slots 251 (a material slot
-//                 for each wall face and part), joining and one glass mesh 252 to 260 (links),
+//                 for each wall face and part), interior_floors 253 (the inside of a tall building told apart by floor,
+//                 links), joining and one glass mesh 252 to 260 (links),
 //                 lightmap_uvs_late 290 (the meshes made since), clean_paint 280 (links), textures 300,
 //                 write_glb 800, link_bundle 850, checks 900
 // A step adds work objects, changes them, or (assemble) turns them into the scene's unique meshes and instances.
 
 inline constexpr std::string_view kBuildGlbFileName = "building.glb"; // in build/, read by the export and the 3D view
+inline constexpr std::string_view kBuildMeshFolderName = "meshes"; // beside it, the library meshes building.glb names
 
 enum class NativePhase { Build, Export };
 

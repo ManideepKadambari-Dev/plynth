@@ -1,6 +1,7 @@
 #include "RoomPictures.h"
 
 #include "ExportState.h"
+#include "FarBake.h"
 
 #include "plynth/core/Exporter.h"
 #include "plynth/core/ProjectFiles.h"
@@ -276,6 +277,71 @@ Status writePicture(const fs::path& file, const Picture& picture)
     return {};
 }
 
+// The mean linear colour of some room pictures, which is how a window with rooms behind it looks from far away.
+std::array<float, 3> meanColour(const std::vector<Picture>& pictures)
+{
+    std::array<double, 3> sum{};
+    std::size_t count = 0;
+    for (const Picture& picture : pictures) {
+        for (std::size_t i = 0; i + 2 < picture.rgb.size(); i += 3) {
+            for (std::size_t c = 0; c < 3; ++c) sum[c] += nativefar::decodeSrgb(static_cast<std::uint8_t>(std::clamp(std::nearbyint(picture.rgb[i + c] * 255.0f), 0.0f, 255.0f)));
+            ++count;
+        }
+    }
+    if (count == 0) return {};
+    return {static_cast<float>(sum[0] / count), static_cast<float>(sum[1] / count), static_cast<float>(sum[2] / count)};
+}
+
+// How many pixels across a room is pictured when only its colour is wanted.
+constexpr int kColourCell = 32;
+// How much of their colour rooms show through glass by day, beside walls in the sun: daylight reaches them through the glass
+// and leaves through it again. Measured in Unreal against the see-through glass.
+constexpr float kThroughGlass = 0.45f;
+
+// The building without its furniture and set dressing, which cost much time to picture and change the mean colour little.
+NativeScene emptyRooms(const NativeScene& scene)
+{
+    NativeScene out;
+    out.building = scene.building;
+    out.materials = scene.materials;
+    out.floors = scene.floors;
+    out.others = scene.others;
+    out.lighting = scene.lighting;
+    std::map<std::size_t, std::size_t> places;
+    for (const NativeInstance& inst : scene.instances) {
+        if (inst.kind == "item" || inst.kind == "dressing" || inst.mesh >= scene.meshes.size()) continue;
+        const auto [place, fresh] = places.emplace(inst.mesh, out.meshes.size());
+        if (fresh) out.meshes.push_back(scene.meshes[inst.mesh]);
+        out.instances.push_back(inst);
+        out.instances.back().mesh = place->second;
+    }
+    return out;
+}
+
+// Finds the mean colour of the largest rooms, without writing a picture.
+Status findRoomColour(const NativeBuildContext& context, nativeexport::State& state)
+{
+    std::vector<Picture> cells;
+    std::vector<RoomView> views;
+    double pixel = 1e300;
+    const NativeScene scene = emptyRooms(context.scene);
+    for (const RoomBox& room : pickRooms(roomBoxes(scene))) {
+        views.push_back(viewOf(room));
+        pixel = std::min(pixel, std::max(views.back().width, views.back().height) / kColourCell);
+    }
+    if (views.empty()) return {};
+    const RoomRenderer renderer(scene, pixel);
+    for (const RoomView& view : views) {
+        const Picture picture = renderer.render(view, kColourCell, context.stop);
+        if (picture.rgb.empty()) return fail(ErrorCode::Cancelled, "The export was stopped.");
+        cells.push_back(toCell(picture, kColourCell));
+    }
+    std::array<float, 3> colour = meanColour(cells);
+    for (float& part : colour) part *= kThroughGlass;
+    state.roomColour = colour;
+    return {};
+}
+
 // Makes the fake interiors when the export asks for them: a one point picture of each of the largest rooms, seen from
 // outside its long wall with that wall left out, or the pictures of a library folder, side by side in one atlas
 // T_<Stem>_Interiors.png in the Textures folder, with <Stem>_interiors.json saying how the engine reads it. It runs on the
@@ -289,6 +355,7 @@ public:
     Status run(NativeBuildContext& context) const override
     {
         nativeexport::State* state = nativeexport::g_state;
+        if (state && state->wantsRoomColour) return findRoomColour(context, *state);
         if (!state || !state->fakeInteriors) return {};
         const int cell = std::max(16, state->interiorsCell);
         std::vector<Picture> cells;
@@ -330,6 +397,7 @@ public:
         std::error_code ec;
         fs::create_directories(textures, ec);
         if (const Status written = writePicture(textures / pathFromUtf8(atlasName), atlasOf(cells, cell)); !written.ok()) return written;
+        state->roomColour = meanColour(cells);
         const auto [columns, rows] = gridOf(static_cast<int>(cells.size()));
         made.rooms = static_cast<int>(cells.size());
         made.atlas = std::string(kExportTexturesFolder) + "/" + atlasName;

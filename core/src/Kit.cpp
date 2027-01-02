@@ -4,14 +4,19 @@
 #include "BandOutline.h"
 #include "ClipperInclude.h"
 #include "Fnv.h"
+#include "KitPieces.h"
 
 #include "plynth/core/WallGeometry.h"
 #include "plynth/core/WallSlope.h"
+
+#include <oneapi/tbb/parallel_for.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
+#include <fstream>
+#include <map>
 #include <numbers>
 #include <optional>
 #include <sstream>
@@ -1412,6 +1417,21 @@ struct Builder {
         placements.push_back(std::move(p));
     }
 
+    // The frame a piece of the whole building was found in, when this is the place it was found at.
+    static std::optional<std::size_t> foundAt(const std::string& id, const Cand& c, const FloorCtx& ctx, const std::vector<Frame>& frames)
+    {
+        const KitPieces* whole = KitPieceScope::known();
+        if (!whole) return std::nullopt;
+        const auto first = whole->first.find(id);
+        if (first == whole->first.end() || first->second.floor != ctx.floor->id) return std::nullopt;
+        if (first->second.point != c.point || (c.kind != KitPieceKind::Corner && first->second.wall != c.wall)) return std::nullopt;
+        for (std::size_t v = 0; v < frames.size(); ++v) {
+            const Vec3& at = first->second.location;
+            if (at.x == frames[v].origin.x && at.y == frames[v].origin.y && first->second.rotationZ == wrappedAngle(frames[v].theta)) return v;
+        }
+        return std::nullopt;
+    }
+
     // Rule 9: a placement of a piece found before, or a new piece in the frame whose data sorts first, so the
     // name and shape do not depend on which wall or direction found it. The piece keeps generic slots and no
     // materials; the placement keeps what the building puts on them.
@@ -1441,7 +1461,8 @@ struct Builder {
         for (const KitPiece& existing : pieces) {
             for (std::size_t v = 0; v < locals.size(); ++v) {
                 if (nearlySame(locals[v], existing)) {
-                    record(existing.id, c, ctx, frames[v], walkSlots(locals[v]));
+                    const std::size_t at = foundAt(existing.id, c, ctx, frames).value_or(v);
+                    record(existing.id, c, ctx, frames[at], walkSlots(locals[at]));
                     return;
                 }
             }
@@ -1850,6 +1871,8 @@ ModularKit modularKit(const Project& project, const BuildPlan& plan, const KitKi
 {
     ModularKit kit;
     Builder builder;
+    const KitPieces* whole = KitPieceScope::known();
+    if (whole) builder.pieces = whole->pieces;
     for (std::size_t i = 0; i < plan.floors.size(); ++i) {
         const FloorBuild& build = plan.floors[i];
         const Floor* floor = findFloor(project.plan, build.id);
@@ -1862,12 +1885,16 @@ ModularKit modularKit(const Project& project, const BuildPlan& plan, const KitKi
         if (kinds.surfaces && i < plan.floorMaterials.size()) cutSurfaces(build, plan.floorMaterials[i], ctx.grid, floor->id, builder);
         if (kinds.stairs && i < plan.floorMaterials.size()) cutStairs(build, plan.floorMaterials[i], floor->id, builder, kit.coveredStairs);
     }
+    if (KitPieces* note = KitPieceScope::note()) {
+        note->pieces = builder.pieces;
+        for (const KitPlacement& p : builder.placements) note->first.emplace(p.piece, p);
+    }
     kit.pieces = std::move(builder.pieces);
     kit.placements = std::move(builder.placements);
-    for (KitPiece& piece : kit.pieces) {
-        piece.count = static_cast<int>(std::count_if(kit.placements.begin(), kit.placements.end(),
-                                                     [&](const KitPlacement& p) { return p.piece == piece.id; }));
-    }
+    std::map<std::string, int> counts;
+    for (const KitPlacement& p : kit.placements) ++counts[p.piece];
+    for (KitPiece& piece : kit.pieces) piece.count = counts[piece.id];
+    if (whole) std::erase_if(kit.pieces, [](const KitPiece& piece) { return piece.count == 0; });
     std::sort(kit.pieces.begin(), kit.pieces.end(), [](const KitPiece& a, const KitPiece& b) { return a.id < b.id; });
     return kit;
 }
@@ -1926,11 +1953,16 @@ std::vector<std::string> kitCovers(const ModularKit& kit)
 }
 
 // The layout file's form.
-Json kitLayoutToJson(const ModularKit& kit, std::string_view projectName, std::string_view kitFile)
-{
-    const auto rounded = [](double v) { return std::round(v * 1e6) / 1e6; };
-    const auto idOrNull = [](const Id& id) { return id.empty() ? Json(nullptr) : Json(id); };
+namespace {
 
+double roundedLayout(double v)
+{
+    return std::round(v * 1e6) / 1e6;
+}
+
+// Everything of a layout but its placements, which come last in the file.
+Json kitLayoutHead(const ModularKit& kit, std::string_view projectName, std::string_view kitFile)
+{
     Json json = Json::object();
     json["format"] = std::string(kKitLayoutFormat);
     json["version"] = kKitLayoutVersion;
@@ -1954,39 +1986,121 @@ Json kitLayoutToJson(const ModularKit& kit, std::string_view projectName, std::s
         item["id"] = p.id;
         item["mesh"] = p.mesh;
         item["kind"] = std::string(kitPieceKindName(p.kind));
-        item["length"] = rounded(p.length);
-        item["height"] = rounded(p.height);
-        item["thickness"] = rounded(p.thickness);
+        item["length"] = roundedLayout(p.length);
+        item["height"] = roundedLayout(p.height);
+        item["thickness"] = roundedLayout(p.thickness);
         item["count"] = p.count;
         item["hash"] = p.hash;
         item["slots"] = p.slotNames;
         pieces.push_back(std::move(item));
     }
     json["pieces"] = std::move(pieces);
+    return json;
+}
 
+// The mesh name of each piece by its id.
+std::map<std::string, std::string> kitMeshNames(const ModularKit& kit)
+{
+    std::map<std::string, std::string> names;
+    for (const KitPiece& p : kit.pieces) names[p.id] = p.mesh;
+    return names;
+}
+
+Json kitPlacementToJson(const KitPlacement& pl, const std::map<std::string, std::string>& meshNames)
+{
+    const auto idOrNull = [](const Id& id) { return id.empty() ? Json(nullptr) : Json(id); };
+    const auto mesh = meshNames.find(pl.piece);
+    double degrees = std::fmod(roundedLayout(pl.rotationZ * 180.0 / std::numbers::pi), 360.0);
+    if (degrees < 0.0) degrees += 360.0;
+    if (degrees >= 360.0) degrees = 0.0;
+    Json item = Json::object();
+    item["piece"] = pl.piece;
+    item["mesh"] = mesh != meshNames.end() ? mesh->second : std::string(kKitMeshPrefix) + pl.piece;
+    item["floor"] = pl.floor;
+    item["wall"] = idOrNull(pl.wall);
+    item["point"] = idOrNull(pl.point);
+    item["location"] = Json::array({roundedLayout(pl.location.x), roundedLayout(pl.location.y), roundedLayout(pl.location.z)});
+    item["rotation_z_degrees"] = degrees;
+    item["materials"] = pl.materials;
+    item["slots"] = pl.slotNames;
+    return item;
+}
+
+// The text of a JSON value as the layout file has it.
+std::string layoutDump(const Json& json)
+{
+    return json.dump(2, ' ', false, Json::error_handler_t::replace);
+}
+
+}
+
+Json kitLayoutToJson(const ModularKit& kit, std::string_view projectName, std::string_view kitFile)
+{
+    Json json = kitLayoutHead(kit, projectName, kitFile);
+    const std::map<std::string, std::string> meshNames = kitMeshNames(kit);
     Json placements = Json::array();
-    for (const KitPlacement& pl : kit.placements) {
-        std::string mesh = std::string(kKitMeshPrefix) + pl.piece;
-        for (const KitPiece& p : kit.pieces) {
-            if (p.id == pl.piece) mesh = p.mesh;
-        }
-        double degrees = std::fmod(rounded(pl.rotationZ * 180.0 / std::numbers::pi), 360.0);
-        if (degrees < 0.0) degrees += 360.0;
-        if (degrees >= 360.0) degrees = 0.0;
-        Json item = Json::object();
-        item["piece"] = pl.piece;
-        item["mesh"] = mesh;
-        item["floor"] = pl.floor;
-        item["wall"] = idOrNull(pl.wall);
-        item["point"] = idOrNull(pl.point);
-        item["location"] = Json::array({rounded(pl.location.x), rounded(pl.location.y), rounded(pl.location.z)});
-        item["rotation_z_degrees"] = degrees;
-        item["materials"] = pl.materials;
-        item["slots"] = pl.slotNames;
-        placements.push_back(std::move(item));
-    }
+    for (const KitPlacement& pl : kit.placements) placements.push_back(kitPlacementToJson(pl, meshNames));
     json["placements"] = std::move(placements);
     return json;
+}
+
+std::string kitLayoutText(const ModularKit& kit, std::string_view projectName, std::string_view kitFile)
+{
+    Json head = kitLayoutHead(kit, projectName, kitFile);
+    head["placements"] = Json::array();
+    std::string text = layoutDump(head);
+    if (kit.placements.empty()) return text;
+
+    // A list on its own one level deep has the same indent as in the file, so the lists of the parts join up as they are.
+    constexpr std::size_t kTogether = 2000;
+    constexpr std::string_view kOpen = "{\n  \"p\": [";
+    constexpr std::string_view kClose = "\n  ]\n}";
+    const std::map<std::string, std::string> meshNames = kitMeshNames(kit);
+    std::vector<std::string> parts((kit.placements.size() + kTogether - 1) / kTogether);
+    tbb::parallel_for(std::size_t(0), parts.size(), [&](std::size_t i) {
+        Json list = Json::array();
+        const std::size_t end = std::min(kit.placements.size(), (i + 1) * kTogether);
+        for (std::size_t k = i * kTogether; k < end; ++k) list.push_back(kitPlacementToJson(kit.placements[k], meshNames));
+        Json holder = Json::object();
+        holder["p"] = std::move(list);
+        const std::string dumped = layoutDump(holder);
+        parts[i] = dumped.substr(kOpen.size(), dumped.size() - kOpen.size() - kClose.size());
+    });
+    std::size_t size = text.size() + 16;
+    for (const std::string& part : parts) size += part.size() + 1;
+    text.resize(text.size() - std::string_view("]\n}").size());
+    text.reserve(size);
+    for (std::size_t i = 0; i < parts.size(); ++i) {
+        if (i > 0) text += ',';
+        text += parts[i];
+    }
+    text += kClose;
+    return text;
+}
+
+Json readKitLayoutHead(const std::filesystem::path& file)
+{
+    std::ifstream in(file, std::ios::binary);
+    if (!in) return nullptr;
+    std::string head;
+    for (std::string line; std::getline(in, line);) {
+        if (!line.starts_with("  \"placements\": [")) {
+            head += line + "\n";
+            continue;
+        }
+        const std::size_t last = head.find_last_not_of(" \r\n");
+        if (last == std::string::npos || head[last] != ',') break;
+        Json json = Json::parse(head.substr(0, last) + "}", nullptr, false);
+        if (!json.is_discarded()) return json;
+        break;
+    }
+    // A layout that is not written as Plynth does is read whole.
+    in.clear();
+    in.seekg(0);
+    Json whole = Json::parse(in, nullptr, false);
+    if (!whole.is_object()) return nullptr;
+    whole.erase("placements");
+    return whole;
 }
 
 }

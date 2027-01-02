@@ -5,6 +5,7 @@
 #include "FarBake.h"
 #include "FarFile.h"
 #include "FillKit.h"
+#include "../KeptWork.h"
 #include "Sha1.h"
 #include "StepKit.h"
 
@@ -18,6 +19,7 @@
 #include <oneapi/tbb/blocked_range.h>
 #include <oneapi/tbb/parallel_for.h>
 #include <oneapi/tbb/parallel_invoke.h>
+#include <oneapi/tbb/parallel_sort.h>
 
 #include <map>
 #include <tuple>
@@ -26,7 +28,11 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
+#include <limits>
+#include <numeric>
+#include <optional>
 #include <set>
 
 namespace plynth {
@@ -38,6 +44,12 @@ constexpr double kUndersideHeight = 0.05;
 constexpr double kUndersideNormal = -0.9;
 constexpr int kMaxTries = 4;
 constexpr double kBackPlaneMax = 60.0;
+constexpr int kLookPixels = 192;       // the side of the picture two versions are compared in
+constexpr double kLookBehind = 0.03;   // of the building's size: farther behind than this is a hole
+constexpr double kSheetDepth = 0.005;   // of the building's size: surfaces this near one plane become one sheet
+constexpr int kSheetCells = 400;       // cells of a sheet along the building's size
+constexpr int kSheetGap = 2;           // cells on each side a gap in a sheet is closed by, such as a bar between panes
+constexpr double kMostOpen = 0.04;     // of the building seen from a side, which a far version may leave open
 constexpr std::string_view kBackSlot = "Window_Back";
 
 // Everything that makes the building seen from outside: the shell and what is fitted to it, with its doors and windows.
@@ -144,6 +156,19 @@ bool hasGlassWord(const std::string& text) {
     return lower.find("glass") != std::string::npos;
 }
 
+// The colour see-through glass shows from far away: the rooms behind it when their colour is known, else as dark as a
+// window looks by day. The dark one is that of the opaque glass Unreal shows before the far version takes over
+// (opaque_glass_plan in instance_plan.py), so the front does not change colour between the two.
+std::array<float, 3> seenFromFar(const std::array<float, 3>& colour) {
+    if (nativeexport::g_state != nullptr && nativeexport::g_state->roomColour) {
+        const std::array<float, 3>& rooms = *nativeexport::g_state->roomColour;
+        // Pictures in the windows are not tinted by the glass, the rooms behind clear glass are.
+        if (nativeexport::g_state->fakeInteriors) return rooms;
+        return {colour[0] * rooms[0], colour[1] * rooms[1], colour[2] * rooms[2]};
+    }
+    return {0.05f * colour[0] + 0.01f, 0.05f * colour[1] + 0.012f, 0.05f * colour[2] + 0.016f};
+}
+
 // The materials the bake reads: the scene's own, then the dark back of an opening and a neutral grey.
 struct BakeMaterials {
     std::vector<nativefar::BakeMaterial> list;
@@ -160,6 +185,10 @@ struct BakeMaterials {
             b.colour = {m.baseColour[0], m.baseColour[1], m.baseColour[2]};
             for (const LibraryTexture& t : m.textures) {
                 if (t.role == "base_color" && !t.file.empty()) b.texture = t.file;
+            }
+            if (m.alpha == NativeAlpha::Blend) {
+                b.colour = seenFromFar(b.colour);
+                b.texture.clear();
             }
             const auto index = static_cast<std::int32_t>(list.size());
             list.push_back(std::move(b));
@@ -297,9 +326,437 @@ double gatherSources(const FarMesh& far, const NativeScene& scene, const BakeMat
 
 namespace {
 
+// Everything the far version with its pictures is made from, as one text, so an earlier one is taken again only when all of
+// it is the same. Empty when a mesh has no hash to tell it by.
+std::string farInputs(const NativeScene& scene, const BuildPlan* plan, const NativeExportShaping& shaping) {
+    keptwork::Packer key;
+    key.text("far 2");
+    key.text(shaping.stem);
+    key.value(shaping.farBudget.triangles);
+    key.value(shaping.farBudget.textureSize);
+    const auto anyUv = std::any_of(scene.meshes.begin(), scene.meshes.end(),
+                                   [](const NativeMesh& m) { return !m.uvs.empty() && m.uvs[0].size() == m.positions.size(); });
+    key.value(static_cast<char>(anyUv ? 1 : 0));
+    const BakeMaterials materials(scene);
+    std::map<std::filesystem::path, std::string> contentOf;
+    for (const NativeMaterial& m : scene.materials) {
+        for (const LibraryTexture& t : m.textures) {
+            if (!t.file.empty() && !t.hash.empty()) contentOf.emplace(t.file, t.hash);
+        }
+    }
+    // What the bake reads of a material. Its place in the list does not matter, only whether it is the dark back.
+    const auto look = [&](std::int32_t index) {
+        const nativefar::BakeMaterial& m = materials.list[static_cast<std::size_t>(index)];
+        for (const float c : m.colour) key.value(c);
+        const auto content = contentOf.find(m.texture);
+        key.text(m.texture.empty() ? std::string() : keptwork::fileText(m.texture));
+        key.text(content != contentOf.end() ? content->second : std::string());
+        key.value(materials.glass[static_cast<std::size_t>(index)]);
+        key.value(static_cast<char>(index == materials.back ? 1 : 0));
+    };
+    look(materials.back);
+    for (const NativeInstance& instance : scene.instances) {
+        if (instance.mesh >= scene.meshes.size()) continue;
+        const bool source = isSourceKind(instance.kind) && !instance.interior;
+        const bool room = instance.kind == "floor" && !instance.id.empty();
+        if (!source && !room) continue;
+        const NativeMesh& mesh = scene.meshes[instance.mesh];
+        if (mesh.hash.empty()) return {};
+        key.value(static_cast<char>(source ? 1 : 0));
+        key.text(room ? instance.id : Id());
+        key.text(mesh.hash);
+        key.value(instance.transform);
+        for (std::size_t s = 0; source && s < mesh.submeshes.size(); ++s) {
+            key.text(mesh.submeshes[s].slot);
+            look(materials.of(instance, s, mesh.submeshes[s].slot));
+        }
+    }
+    key.value(static_cast<char>(plan != nullptr ? 1 : 0));
+    if (plan != nullptr) {
+        for (const FloorBuild& floor : plan->floors) {
+            key.value(floor.elevation);
+            for (const OpeningBuild& o : floor.openings) {
+                if (o.uncut || o.ruined) continue;
+                key.value(static_cast<std::uint64_t>(o.outline.size()));
+                for (const Vec2& p : o.outline) {
+                    key.value(p.x);
+                    key.value(p.y);
+                }
+                for (const double v : {o.centre.x, o.centre.y, o.tangent.x, o.tangent.y, o.right.x, o.right.y, o.sill, o.shear}) key.value(v);
+            }
+        }
+    }
+    return std::move(key.bytes);
+}
+
+// A number for a triangle by where it stands, so the same triangle is known again whatever list it is in.
+std::uint64_t placeHash(const std::array<Float3, 3>& p, bool repeated) {
+    std::array<std::uint32_t, 9> words;
+    static_assert(sizeof(words) == sizeof(p));
+    std::memcpy(words.data(), p.data(), sizeof(words));
+    std::uint64_t h = repeated ? 0x9e3779b97f4a7c15ull : 0xc2b2ae3d27d4eb4full;
+    for (const std::uint32_t word : words) {
+        h = (h ^ word) * 0xff51afd7ed558ccdull;
+        h ^= h >> 32;
+    }
+    return h;
+}
+
+// Which triangles of a building can be seen from outside, kept between exports. Paint changes no shape, so after new paint
+// the slow look at every triangle is not done again. The key is made of all triangles together, in any order.
+class SeenBefore {
+public:
+    struct Sum {
+        std::uint64_t count = 0;
+        std::uint64_t added = 0;
+        std::uint64_t mixed = 0;
+
+        // Adds one triangle.
+        void add(std::uint64_t hash) {
+            ++count;
+            added += hash;
+            mixed += (hash ^ (hash >> 29)) * 0xbf58476d1ce4e5b9ull;
+        }
+
+        // Adds the triangles of another sum.
+        void add(const Sum& other) {
+            count += other.count;
+            added += other.added;
+            mixed += other.mixed;
+        }
+    };
+
+    // Reads what was kept for the same shape. An empty path keeps nothing.
+    SeenBefore(std::filesystem::path file, const Sum& scene, const Sum& extra) : file_(std::move(file)) {
+        if (file_.empty()) return;
+        keptwork::Packer key;
+        key.text("far seen 1");
+        key.value(scene);
+        key.value(extra);
+        key_ = std::move(key.bytes);
+        const std::optional<std::string> bytes = keptwork::readKept(file_, key_);
+        if (!bytes) return;
+        keptwork::Unpacker in(*bytes);
+        seen_ = in.list<std::uint64_t>();
+        known_ = in.finished();
+    }
+
+    // Whether the answers are known.
+    bool known() const { return known_; }
+
+    // Whether a triangle could be seen.
+    bool sees(std::uint64_t hash) const { return std::binary_search(seen_.begin(), seen_.end(), hash); }
+
+    // Keeps the triangles that can be seen.
+    void keep(std::vector<std::uint64_t> seen) {
+        if (file_.empty()) return;
+        tbb::parallel_sort(seen.begin(), seen.end());
+        seen.erase(std::unique(seen.begin(), seen.end()), seen.end());
+        keptwork::Packer out;
+        out.list(seen);
+        keptwork::writeKept(file_, key_, out.bytes);
+    }
+
+private:
+    std::filesystem::path file_;
+    std::string key_;
+    std::vector<std::uint64_t> seen_;
+    bool known_ = false;
+};
+
+// How near every spot of a building is to somebody looking straight at it from one side.
+std::vector<float> depthsFrom(const std::vector<Float3>& points, const std::vector<std::uint32_t>& indices, Vec3 centre, double half, const std::array<Vec3, 3>& axes) {
+    std::vector<float> depths(static_cast<std::size_t>(kLookPixels) * kLookPixels, std::numeric_limits<float>::infinity());
+    const double scale = kLookPixels / (2.0 * half);
+    const auto along = [](Vec3 a, Vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; };
+    for (std::size_t k = 0; k + 2 < indices.size(); k += 3) {
+        double x[3];
+        double y[3];
+        double z[3];
+        for (std::size_t c = 0; c < 3; ++c) {
+            const Float3& p = points[indices[k + c]];
+            const Vec3 q{p.x - centre.x, p.y - centre.y, p.z - centre.z};
+            x[c] = (along(q, axes[0]) + half) * scale;
+            y[c] = (along(q, axes[1]) + half) * scale;
+            z[c] = along(q, axes[2]);
+        }
+        const double area = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]);
+        if (std::abs(area) < 1e-9) continue;
+        const int left = std::max(0, static_cast<int>(std::ceil(std::min({x[0], x[1], x[2]}) - 0.5)));
+        const int right = std::min(kLookPixels - 1, static_cast<int>(std::floor(std::max({x[0], x[1], x[2]}) - 0.5)));
+        const int low = std::max(0, static_cast<int>(std::ceil(std::min({y[0], y[1], y[2]}) - 0.5)));
+        const int high = std::min(kLookPixels - 1, static_cast<int>(std::floor(std::max({y[0], y[1], y[2]}) - 0.5)));
+        for (int row = low; row <= high; ++row) {
+            for (int column = left; column <= right; ++column) {
+                const double px = column + 0.5;
+                const double py = row + 0.5;
+                const double b = ((px - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (py - y[0])) / area;
+                const double c = ((x[1] - x[0]) * (py - y[0]) - (px - x[0]) * (y[1] - y[0])) / area;
+                if (b < 0.0 || c < 0.0 || b + c > 1.0) continue;
+                float& depth = depths[static_cast<std::size_t>(row) * kLookPixels + static_cast<std::size_t>(column)];
+                depth = std::min(depth, static_cast<float>(z[0] + b * (z[1] - z[0]) + c * (z[2] - z[0])));
+            }
+        }
+    }
+    return depths;
+}
+
+// Looks at a building from the sides, the corners and above, and says how much of it a simpler version leaves open: the
+// largest share, over those looks, of spots that show nothing any more or only something far behind.
+class OutsideLook {
+public:
+    OutsideLook(const std::vector<Float3>& points, const std::vector<std::uint32_t>& indices) : points_(points) {
+        Vec3 lo{1e300, 1e300, 1e300};
+        Vec3 hi{-1e300, -1e300, -1e300};
+        for (const std::uint32_t i : indices) {
+            const Float3& p = points[i];
+            lo = {std::min<double>(lo.x, p.x), std::min<double>(lo.y, p.y), std::min<double>(lo.z, p.z)};
+            hi = {std::max<double>(hi.x, p.x), std::max<double>(hi.y, p.y), std::max<double>(hi.z, p.z)};
+        }
+        centre_ = {(lo.x + hi.x) / 2, (lo.y + hi.y) / 2, (lo.z + hi.z) / 2};
+        half_ = std::max(std::sqrt((hi.x - lo.x) * (hi.x - lo.x) + (hi.y - lo.y) * (hi.y - lo.y) + (hi.z - lo.z) * (hi.z - lo.z)) / 2, 1e-3);
+        for (int turn = 0; turn < 8; ++turn) {
+            const double angle = turn * 3.14159265358979323846 / 4.0;
+            const double c = std::cos(angle);
+            const double d = std::sin(angle);
+            sides_.push_back({Vec3{-d, c, 0}, Vec3{0, 0, 1}, Vec3{c, d, 0}});
+        }
+        sides_.push_back({Vec3{1, 0, 0}, Vec3{0, 1, 0}, Vec3{0, 0, -1}});
+        whole_.resize(sides_.size());
+        tbb::parallel_for(std::size_t(0), sides_.size(), [&](std::size_t i) { whole_[i] = depthsFrom(points_, indices, centre_, half_, sides_[i]); });
+    }
+
+    double open(const std::vector<std::uint32_t>& indices) const {
+        std::vector<double> lost(sides_.size(), 0.0);
+        tbb::parallel_for(std::size_t(0), sides_.size(), [&](std::size_t i) {
+            const std::vector<float> now = depthsFrom(points_, indices, centre_, half_, sides_[i]);
+            const float behind = static_cast<float>(half_ * 2.0 * kLookBehind);
+            std::size_t covered = 0;
+            std::size_t gone = 0;
+            for (std::size_t k = 0; k < now.size(); ++k) {
+                if (!std::isfinite(whole_[i][k])) continue;
+                ++covered;
+                if (now[k] > whole_[i][k] + behind) ++gone;
+            }
+            if (covered > 0) lost[i] = static_cast<double>(gone) / static_cast<double>(covered);
+        });
+        return *std::max_element(lost.begin(), lost.end());
+    }
+
+private:
+    const std::vector<Float3>& points_;
+    Vec3 centre_{};
+    double half_ = 1.0;
+    std::vector<std::array<Vec3, 3>> sides_;
+    std::vector<std::vector<float>> whole_;
+};
+
+// One flat side of a building: the plane its triangles lie near and which triangles they are.
+struct Sheet {
+    Vec3 normal{};
+    double offset = 0.0;
+    double area = 0.0;
+    double offsetSum = 0.0;
+    std::vector<std::size_t> triangles;
+};
+
+// A rectangle of a sheet.
+struct SheetPart {
+    double area = 0.0;
+    std::array<Vec3, 4> corners{};
+};
+
+double dotOf(Vec3 a, Vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+
+Vec3 crossOf(Vec3 a, Vec3 b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
+
+// Grows the covered cells of a grid by a number of cells, or the empty ones when covered is off. Beyond the grid nothing
+// grows in, so the outer edge of a sheet stays where it is.
+void growCells(std::vector<char>& cells, int wide, int high, int by, bool covered) {
+    const char grown = covered ? 1 : 0;
+    for (const bool across : {true, false}) {
+        const std::vector<char> from = cells;
+        for (int row = 0; row < high; ++row) {
+            for (int column = 0; column < wide; ++column) {
+                for (int step = -by; step <= by; ++step) {
+                    const int r = across ? row : row + step;
+                    const int c = across ? column + step : column;
+                    if (r < 0 || c < 0 || r >= high || c >= wide) continue;
+                    if (from[static_cast<std::size_t>(r) * wide + c] == grown) {
+                        cells[static_cast<std::size_t>(row) * wide + column] = grown;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The rectangles that cover one sheet, with narrow gaps closed.
+std::vector<SheetPart> sheetParts(const Sheet& sheet, Vec3 across, double size, const std::vector<Float3>& points, const std::vector<std::uint32_t>& indices) {
+    const Vec3 up = crossOf(sheet.normal, across);
+    double lo[2] = {1e300, 1e300};
+    double hi[2] = {-1e300, -1e300};
+    for (const std::size_t t : sheet.triangles) {
+        for (std::size_t c = 0; c < 3; ++c) {
+            const Vec3 p = nativekit::toVec(points[indices[t * 3 + c]]);
+            const double at[2] = {dotOf(p, across), dotOf(p, up)};
+            for (int axis = 0; axis < 2; ++axis) {
+                lo[axis] = std::min(lo[axis], at[axis]);
+                hi[axis] = std::max(hi[axis], at[axis]);
+            }
+        }
+    }
+    const double cell = size / kSheetCells;
+    const int wide = std::max(1, static_cast<int>(std::ceil((hi[0] - lo[0]) / cell)));
+    const int high = std::max(1, static_cast<int>(std::ceil((hi[1] - lo[1]) / cell)));
+    const double stepX = (hi[0] - lo[0]) / wide;
+    const double stepY = (hi[1] - lo[1]) / high;
+    if (stepX <= 0.0 || stepY <= 0.0) return {};
+    std::vector<char> cells(static_cast<std::size_t>(wide) * high, 0);
+    for (const std::size_t t : sheet.triangles) {
+        double x[3];
+        double y[3];
+        for (std::size_t c = 0; c < 3; ++c) {
+            const Vec3 p = nativekit::toVec(points[indices[t * 3 + c]]);
+            x[c] = (dotOf(p, across) - lo[0]) / stepX;
+            y[c] = (dotOf(p, up) - lo[1]) / stepY;
+        }
+        const double area = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]);
+        if (std::abs(area) < 1e-9) continue;
+        const int left = std::max(0, static_cast<int>(std::floor(std::min({x[0], x[1], x[2]}))));
+        const int right = std::min(wide - 1, static_cast<int>(std::floor(std::max({x[0], x[1], x[2]}))));
+        const int low = std::max(0, static_cast<int>(std::floor(std::min({y[0], y[1], y[2]}))));
+        const int top = std::min(high - 1, static_cast<int>(std::floor(std::max({y[0], y[1], y[2]}))));
+        for (int row = low; row <= top; ++row) {
+            for (int column = left; column <= right; ++column) {
+                const double px = column + 0.5;
+                const double py = row + 0.5;
+                const double b = ((px - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (py - y[0])) / area;
+                const double c = ((x[1] - x[0]) * (py - y[0]) - (px - x[0]) * (y[1] - y[0])) / area;
+                if (b >= 0.0 && c >= 0.0 && b + c <= 1.0) cells[static_cast<std::size_t>(row) * wide + column] = 1;
+            }
+        }
+    }
+    growCells(cells, wide, high, kSheetGap, true);
+    growCells(cells, wide, high, kSheetGap, false);
+    std::vector<SheetPart> parts;
+    const double plane = sheet.offsetSum / sheet.area;
+    for (int row = 0; row < high; ++row) {
+        for (int column = 0; column < wide; ++column) {
+            if (!cells[static_cast<std::size_t>(row) * wide + column]) continue;
+            int end = column;
+            while (end < wide && cells[static_cast<std::size_t>(row) * wide + end]) ++end;
+            int last = row + 1;
+            for (; last < high; ++last) {
+                bool full = true;
+                for (int c = column; c < end && full; ++c) full = cells[static_cast<std::size_t>(last) * wide + c] != 0;
+                if (!full) break;
+            }
+            for (int r = row; r < last; ++r) {
+                for (int c = column; c < end; ++c) cells[static_cast<std::size_t>(r) * wide + c] = 0;
+            }
+            const auto corner = [&](int c, int r) {
+                const double u = lo[0] + c * stepX;
+                const double v = lo[1] + r * stepY;
+                return Vec3{across.x * u + up.x * v + sheet.normal.x * plane, across.y * u + up.y * v + sheet.normal.y * plane,
+                            across.z * u + up.z * v + sheet.normal.z * plane};
+            };
+            parts.push_back({(end - column) * stepX * (last - row) * stepY, {corner(column, row), corner(end, row), corner(end, last), corner(column, last)}});
+        }
+    }
+    return parts;
+}
+
+// A building as flat sheets, the largest first, in at most the wanted number of triangles. Its points are added to the list.
+std::vector<std::uint32_t> flatSheets(std::vector<Float3>& points, const std::vector<std::uint32_t>& indices, std::size_t wanted) {
+    struct Face {
+        Vec3 normal{};
+        double area = 0.0;
+    };
+    std::vector<Face> faces(indices.size() / 3);
+    Vec3 lo{1e300, 1e300, 1e300};
+    Vec3 hi{-1e300, -1e300, -1e300};
+    for (std::size_t t = 0; t < faces.size(); ++t) {
+        const Vec3 a = nativekit::toVec(points[indices[t * 3]]);
+        const Vec3 b = nativekit::toVec(points[indices[t * 3 + 1]]);
+        const Vec3 c = nativekit::toVec(points[indices[t * 3 + 2]]);
+        const Vec3 n = crossOf({b.x - a.x, b.y - a.y, b.z - a.z}, {c.x - a.x, c.y - a.y, c.z - a.z});
+        const double length = std::sqrt(dotOf(n, n));
+        if (length > 1e-12) faces[t] = {{n.x / length, n.y / length, n.z / length}, length / 2.0};
+        for (const Vec3& p : {a, b, c}) {
+            lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+            hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+        }
+    }
+    const double size = std::max(std::sqrt((hi.x - lo.x) * (hi.x - lo.x) + (hi.y - lo.y) * (hi.y - lo.y) + (hi.z - lo.z) * (hi.z - lo.z)), 1e-3);
+    std::vector<std::size_t> order(faces.size());
+    std::iota(order.begin(), order.end(), std::size_t(0));
+    std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return faces[a].area > faces[b].area; });
+    std::vector<Sheet> sheets;
+    for (const std::size_t t : order) {
+        const Face& face = faces[t];
+        if (face.area <= 0.0) break;
+        const Vec3 p = nativekit::toVec(points[indices[t * 3]]);
+        Sheet* home = nullptr;
+        for (Sheet& sheet : sheets) {
+            if (dotOf(sheet.normal, face.normal) > 0.998 && std::abs(dotOf(sheet.normal, p) - sheet.offset) < size * kSheetDepth) {
+                home = &sheet;
+                break;
+            }
+        }
+        if (home == nullptr) {
+            // The small faces left when there are more sides than triangles would only fall away again.
+            if (sheets.size() >= wanted) continue;
+            sheets.push_back(Sheet{face.normal, dotOf(face.normal, p), 0.0, 0.0, {}});
+            home = &sheets.back();
+        }
+        home->area += face.area;
+        home->offsetSum += face.area * dotOf(home->normal, p);
+        home->triangles.push_back(t);
+    }
+    // A flat roof lies along the largest wall, every other side along the ground.
+    Vec3 along{1, 0, 0};
+    double largest = 0.0;
+    const auto levelOf = [](Vec3 n) {
+        const double length = std::sqrt(n.x * n.x + n.y * n.y);
+        return Vec3{-n.y / length, n.x / length, 0.0};
+    };
+    for (const Sheet& sheet : sheets) {
+        if (std::abs(sheet.normal.z) < 0.5 && sheet.area > largest) {
+            largest = sheet.area;
+            along = levelOf(sheet.normal);
+        }
+    }
+    std::vector<std::vector<SheetPart>> made(sheets.size());
+    tbb::parallel_for(std::size_t(0), sheets.size(), [&](std::size_t i) {
+        const bool flat = std::abs(sheets[i].normal.z) > 0.999;
+        Vec3 across = flat ? along : levelOf(sheets[i].normal);
+        if (flat) {
+            const double off = dotOf(across, sheets[i].normal);
+            across = {across.x - sheets[i].normal.x * off, across.y - sheets[i].normal.y * off, across.z - sheets[i].normal.z * off};
+            const double length = std::sqrt(dotOf(across, across));
+            across = {across.x / length, across.y / length, across.z / length};
+        }
+        made[i] = sheetParts(sheets[i], across, size, points, indices);
+    });
+    std::vector<SheetPart> parts;
+    for (const std::vector<SheetPart>& list : made) parts.insert(parts.end(), list.begin(), list.end());
+    std::stable_sort(parts.begin(), parts.end(), [](const SheetPart& a, const SheetPart& b) { return a.area > b.area; });
+    if (parts.size() > wanted / 2) parts.resize(wanted / 2);
+    std::vector<std::uint32_t> out;
+    for (const SheetPart& part : parts) {
+        const auto base = static_cast<std::uint32_t>(points.size());
+        for (const Vec3& corner : part.corners) points.push_back(nativekit::toFloat(corner));
+        for (const std::uint32_t c : {0u, 1u, 2u, 0u, 2u, 3u}) out.push_back(base + c);
+    }
+    return out;
+}
+
 // Gathers only the triangles that can be seen from outside, without ever holding the others: a tower with one detailed
 // door on every floor would otherwise need tens of gigabytes for doors nobody sees from the street.
-long long gatherSeen(FarMesh& far, const NativeScene& scene, const BuildPlan* plan, const BakeMaterials& materials, std::size_t& total) {
+long long gatherSeen(FarMesh& far, const NativeScene& scene, const BuildPlan* plan, const BakeMaterials& materials, const std::filesystem::path& seenFile,
+                     std::size_t& total) {
     std::vector<const NativeInstance*> used;
     std::vector<nativefar::OpenView::Place> places;
     long long sourceTriangles = 0;
@@ -336,7 +793,30 @@ long long gatherSeen(FarMesh& far, const NativeScene& scene, const BuildPlan* pl
             if (!underside(p)) extra.push_back(p);
         }
     }
-    const nativefar::OpenView view(places, extra, underside);
+    std::map<const NativeMesh*, std::size_t> uses;
+    for (const nativefar::OpenView::Place& place : places) ++uses[place.mesh];
+    std::vector<char> repeated(places.size(), 0);
+    for (std::size_t i = 0; i < places.size(); ++i) repeated[i] = uses[places[i].mesh] > 1 ? 1 : 0;
+    SeenBefore::Sum sceneSum;
+    SeenBefore::Sum extraSum;
+    if (!seenFile.empty()) {
+        std::vector<SeenBefore::Sum> sums(places.size());
+        tbb::parallel_for(std::size_t(0), places.size(), [&](std::size_t i) {
+            const NativeMesh& mesh = *places[i].mesh;
+            for (std::size_t t = 0; t < mesh.indices.size() / 3; ++t) {
+                sums[i].add(placeHash(nativefar::OpenView::placed(mesh, places[i].transform, t), repeated[i] != 0));
+            }
+        });
+        for (const SeenBefore::Sum& sum : sums) sceneSum.add(sum);
+        for (const std::array<Float3, 3>& p : extra) extraSum.add(placeHash(p, false));
+    }
+    SeenBefore before(seenFile, sceneSum, extraSum);
+    std::optional<nativefar::OpenView> view;
+    if (!before.known()) view.emplace(places, extra, underside);
+    // Whether a triangle can be seen, from what is kept or by looking.
+    const auto sees = [&](const std::array<Float3, 3>& p, bool repeats) {
+        return view ? !underside(p) && view->sees(p) : before.sees(placeHash(p, repeats));
+    };
     const auto keep = [&](FarRun& run, const std::array<Float3, 3>& p, const std::array<Float3, 3>& n, const std::array<Float2, 3>& uv, std::int32_t material) {
         for (std::size_t c = 0; c < 3; ++c) {
             run.indices.push_back(static_cast<std::uint32_t>(run.positions.size()));
@@ -347,25 +827,35 @@ long long gatherSeen(FarMesh& far, const NativeScene& scene, const BuildPlan* pl
         run.materials.push_back(material);
         ++total;
     };
-    std::vector<char> seen;
+    // The triangles of each place that can be seen, in the order of their submeshes.
+    std::vector<std::vector<std::uint32_t>> seenOf(places.size());
+    tbb::parallel_for(std::size_t(0), places.size(), [&](std::size_t i) {
+        const NativeMesh& mesh = *places[i].mesh;
+        std::vector<char> seen(mesh.indices.size() / 3, 0);
+        tbb::parallel_for(tbb::blocked_range<std::size_t>(0, seen.size(), 256), [&](const tbb::blocked_range<std::size_t>& range) {
+            for (std::size_t t = range.begin(); t < range.end(); ++t) {
+                const std::array<Float3, 3> p = nativefar::OpenView::placed(mesh, places[i].transform, t);
+                seen[t] = sees(p, repeated[i] != 0) ? 1 : 0;
+            }
+        });
+        for (const NativeSubmesh& sub : mesh.submeshes) {
+            for (std::uint32_t k = sub.firstIndex; k + 2 < sub.firstIndex + sub.indexCount; k += 3) {
+                if (seen[k / 3]) seenOf[i].push_back(k);
+            }
+        }
+    });
     for (std::size_t i = 0; i < places.size(); ++i) {
         const NativeMesh& mesh = *places[i].mesh;
         const NativeMatrix& transform = places[i].transform;
         const std::size_t mirrored = determinant(transform) < 0.0 ? 1 : 0;
         const bool hasUv = !mesh.uvs.empty() && mesh.uvs[0].size() == mesh.positions.size();
-        seen.assign(mesh.indices.size() / 3, 0);
-        tbb::parallel_for(tbb::blocked_range<std::size_t>(0, seen.size(), 256), [&](const tbb::blocked_range<std::size_t>& range) {
-            for (std::size_t t = range.begin(); t < range.end(); ++t) {
-                const std::array<Float3, 3> p = nativefar::OpenView::placed(mesh, transform, t);
-                seen[t] = !underside(p) && view.sees(p) ? 1 : 0;
-            }
-        });
+        std::size_t next = 0;
         for (std::size_t submesh = 0; submesh < mesh.submeshes.size(); ++submesh) {
             const NativeSubmesh& sub = mesh.submeshes[submesh];
             FarRun& run = far.run(sub.slot);
             const std::int32_t material = materials.of(*used[i], submesh, sub.slot);
-            for (std::uint32_t k = sub.firstIndex; k + 2 < sub.firstIndex + sub.indexCount; k += 3) {
-                if (!seen[k / 3]) continue;
+            for (; next < seenOf[i].size() && seenOf[i][next] >= sub.firstIndex && seenOf[i][next] + 2 < sub.firstIndex + sub.indexCount; ++next) {
+                const std::uint32_t k = seenOf[i][next];
                 const std::uint32_t order[3] = {k, k + 1 + static_cast<std::uint32_t>(mirrored), k + 2 - static_cast<std::uint32_t>(mirrored)};
                 Vec3 p[3];
                 std::array<Float2, 3> uv{};
@@ -379,15 +869,48 @@ long long gatherSeen(FarMesh& far, const NativeScene& scene, const BuildPlan* pl
             }
         }
     }
+    std::vector<std::uint64_t> seenPlanes;
     for (const FarRun& from : planes.runs) {
         FarRun& run = far.run(from.slot);
         for (std::size_t k = 0; k + 2 < from.positions.size(); k += 3) {
             const std::array<Float3, 3> p{from.positions[k], from.positions[k + 1], from.positions[k + 2]};
-            if (underside(p) || !view.sees(p)) continue;
+            if (!sees(p, false)) continue;
+            if (view) seenPlanes.push_back(placeHash(p, false));
             keep(run, p, {from.normals[k], from.normals[k + 1], from.normals[k + 2]}, {}, from.materials[k / 3]);
         }
     }
+    if (view && !seenFile.empty()) {
+        std::vector<std::size_t> starts(places.size() + 1, 0);
+        for (std::size_t i = 0; i < places.size(); ++i) starts[i + 1] = starts[i] + seenOf[i].size();
+        std::vector<std::uint64_t> seen(starts.back());
+        tbb::parallel_for(std::size_t(0), places.size(), [&](std::size_t i) {
+            for (std::size_t n = 0; n < seenOf[i].size(); ++n) {
+                seen[starts[i] + n] = placeHash(nativefar::OpenView::placed(*places[i].mesh, places[i].transform, seenOf[i][n] / 3), repeated[i] != 0);
+            }
+        });
+        seen.insert(seen.end(), seenPlanes.begin(), seenPlanes.end());
+        before.keep(std::move(seen));
+    }
     return sourceTriangles;
+}
+
+}
+
+namespace {
+
+// Puts the far mesh into the scene with its one placement, and gives its triangles.
+long long addFarMesh(NativeScene& scene, NativeMesh mesh, const NativeExportShaping& shaping) {
+    nativekit::computeBounds(mesh);
+    setMeshHash(mesh);
+    const long long triangles = meshTriangles(mesh);
+    NativeInstance instance;
+    instance.mesh = addSceneMesh(scene, std::move(mesh));
+    instance.object = shaping.stem + "_Far";
+    instance.kind = "far";
+    instance.group = "far";
+    instance.minDistance = shaping.farBudget.distance;
+    scene.instances.push_back(std::move(instance));
+    return triangles;
 }
 
 }
@@ -419,7 +942,7 @@ long long makeNativeFarMesh(NativeScene& scene, const BuildPlan* plan, const Nat
     if (bake != nullptr) {
         // Only what can be seen from outside goes into the far version and the bake: the inner faces of walls and the
         // tops of ceilings under a roof would only fill the picture with rooms.
-        sourceTriangles = gatherSeen(far, scene, plan, *bakeMaterials, total);
+        sourceTriangles = gatherSeen(far, scene, plan, *bakeMaterials, bake->seenFile, total);
     } else {
         double lowest = 1e300;
         for (const NativeInstance& instance : scene.instances) {
@@ -576,16 +1099,29 @@ long long makeNativeFarMesh(NativeScene& scene, const BuildPlan* plan, const Nat
                 }
                 return made;
             };
+            // The first result that fits and leaves no holes is taken, else the one with the fewest.
+            const OutsideLook look(joinedPoints, joinedIndices);
+            std::vector<std::uint32_t> fewest;
+            double fewestOpen = 2.0;
+            const auto whole = [&](const std::vector<std::uint32_t>& made) {
+                if (made.empty() || made.size() / 3 > wanted) return false;
+                const double open = look.open(made);
+                if (open < fewestOpen) {
+                    fewestOpen = open;
+                    fewest = made;
+                }
+                return open <= kMostOpen;
+            };
             bool fits = false;
             for (const Way& way : {Way{meshopt_SimplifyLockBorder, 0.2f}, Way{0, 1.0f}, Way{meshopt_SimplifyPermissive, 1.0f}}) {
                 kept = simplifyWith(joinedIndices, way);
-                if (kept.size() / 3 <= wanted) {
+                if (whole(kept)) {
                     fits = true;
                     break;
                 }
             }
             if (!fits) {
-                // Still too many, because the separate pieces cannot join: the smallest pieces go, as few as it takes.
+                // Still too many, because the separate pieces cannot join, or holes: piece by piece.
                 std::vector<std::uint32_t> parent(joinedPoints.size());
                 for (std::uint32_t i = 0; i < parent.size(); ++i) parent[i] = i;
                 const auto find = [&](std::uint32_t i) {
@@ -691,10 +1227,17 @@ long long makeNativeFarMesh(NativeScene& scene, const BuildPlan* plan, const Nat
                         share *= 0.85 * static_cast<double>(wanted) / static_cast<double>(all.size() / 3);
                     }
                 }
-                if (pieceFit) {
+                if (pieceFit && whole(kept)) {
                     joinedIndices = std::move(kept);
                     goto simplified;
                 }
+                // Fronts of more panes than the far version has triangles: flat sheets over the sides of the building.
+                whole(flatSheets(joinedPoints, joinedIndices, wanted));
+                if (!fewest.empty()) {
+                    joinedIndices = std::move(fewest);
+                    goto simplified;
+                }
+                // Nothing fits: the smallest pieces go, as few as it takes.
                 const auto without = [&](std::size_t dropped) {
                     std::vector<std::uint32_t> input;
                     for (std::size_t k = 0; k + 2 < joinedIndices.size(); k += 3) {
@@ -800,32 +1343,27 @@ long long makeNativeFarMesh(NativeScene& scene, const BuildPlan* plan, const Nat
             mesh.submeshes.push_back(std::move(sub));
         }
     }
-    nativekit::computeBounds(mesh);
-    setMeshHash(mesh);
-    const long long triangles = meshTriangles(mesh);
-    NativeInstance instance;
-    instance.mesh = addSceneMesh(scene, std::move(mesh));
-    instance.object = shaping.stem + "_Far";
-    instance.kind = "far";
-    instance.group = "far";
-    instance.minDistance = shaping.farBudget.distance;
-    scene.instances.push_back(std::move(instance));
-    return triangles;
+    return addFarMesh(scene, std::move(mesh), shaping);
 }
 
 namespace {
 
-// Saves a picture as a PNG with its three channels as they are.
-Status writePng(const std::filesystem::path& file, const NativeFarImage& image) {
+// Turns a picture into the bytes of a PNG with its three channels as they are. False when it cannot be made.
+bool encodePng(const NativeFarImage& image, std::string& png) {
     cv::Mat rgb(image.size, image.size, CV_8UC3, const_cast<std::uint8_t*>(image.rgb.data()));
     cv::Mat bgr;
     cv::cvtColor(rgb, bgr, cv::COLOR_RGB2BGR);
     std::vector<std::uint8_t> bytes;
-    if (!cv::imencode(".png", bgr, bytes, {cv::IMWRITE_PNG_COMPRESSION, 1})) {
-        return fail(ErrorCode::CannotWrite, "The far picture " + pathToUtf8(file) + " could not be made.");
-    }
+    if (!cv::imencode(".png", bgr, bytes, {cv::IMWRITE_PNG_COMPRESSION, 1})) return false;
+    png.assign(bytes.begin(), bytes.end());
+    return true;
+}
+
+// Saves the bytes of a picture.
+Status writePng(const std::filesystem::path& file, const std::string& png) {
+    if (png.empty()) return fail(ErrorCode::CannotWrite, "The far picture " + pathToUtf8(file) + " could not be made.");
     std::ofstream out(file, std::ios::binary | std::ios::trunc);
-    out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    out.write(png.data(), static_cast<std::streamsize>(png.size()));
     out.close();
     if (!out) return fail(ErrorCode::CannotWrite, "The file " + pathToUtf8(file) + " could not be written.");
     return {};
@@ -843,6 +1381,59 @@ LibraryTexture textureOf(const std::filesystem::path& staged, const std::filesys
     const FileHash hash = sha256OfFile(staged);
     if (hash.status.ok() && hash.sha256.size() >= 16) t.hash = hash.sha256.substr(0, 16);
     return t;
+}
+
+// A far version with its pictures, as it is kept between exports.
+struct KeptFar {
+    NativeMesh mesh;
+    long long sourceTriangles = 0;
+    int colourSize = 0;
+    int glowSize = 0;
+    bool hasGlow = false;
+    std::string colour; // the bytes of the PNG files
+    std::string glow;
+};
+
+// The bytes of a far version for its file.
+std::string packFar(const KeptFar& far) {
+    keptwork::Packer out;
+    out.list(far.mesh.positions);
+    out.list(far.mesh.normals);
+    out.list(far.mesh.uvs.front());
+    out.list(far.mesh.indices);
+    out.value(far.sourceTriangles);
+    out.value(far.colourSize);
+    out.value(far.glowSize);
+    out.value(static_cast<char>(far.hasGlow ? 1 : 0));
+    out.text(far.colour);
+    out.text(far.glow);
+    return std::move(out.bytes);
+}
+
+// The far version of an earlier export, when it was made from the same building.
+std::optional<KeptFar> keptFar(const std::filesystem::path& file, const std::string& inputs, const NativeExportShaping& shaping) {
+    if (inputs.empty()) return std::nullopt;
+    const std::optional<std::string> bytes = keptwork::readKept(file, inputs);
+    if (!bytes) return std::nullopt;
+    keptwork::Unpacker in(*bytes);
+    KeptFar far;
+    far.mesh.name = "SM_" + shaping.stem + "_Far";
+    far.mesh.positions = in.list<Float3>();
+    far.mesh.normals = in.list<Float3>();
+    far.mesh.uvs.push_back(in.list<Float2>());
+    far.mesh.indices = in.list<std::uint32_t>();
+    far.sourceTriangles = in.value<long long>();
+    far.colourSize = in.value<int>();
+    far.glowSize = in.value<int>();
+    far.hasGlow = in.value<char>() != 0;
+    far.colour = in.text();
+    far.glow = in.text();
+    if (!in.finished() || far.colour.empty() || (far.hasGlow && far.glow.empty()) || far.mesh.indices.empty()) return std::nullopt;
+    NativeSubmesh sub;
+    sub.slot = farMaterialKey(shaping.stem);
+    sub.indexCount = static_cast<std::uint32_t>(far.mesh.indices.size());
+    far.mesh.submeshes.push_back(std::move(sub));
+    return far;
 }
 
 class FarProxyStep final : public NativeStep {
@@ -868,7 +1459,23 @@ public:
         NativeFarBake bake;
         const std::size_t before = context.scene.instances.size();
         const std::size_t meshesBefore = context.scene.meshes.size();
-        const long long triangles = makeNativeFarMesh(context.scene, plan, shaping, &bake);
+        const std::filesystem::path keptFile = state->work.empty() ? std::filesystem::path() : state->work / "kept" / "far_version.bin";
+        const std::string inputs = keptFile.empty() ? std::string() : farInputs(context.scene, plan, shaping);
+        std::optional<KeptFar> kept = keptFar(keptFile, inputs, shaping);
+        const bool again = kept.has_value();
+        long long triangles = 0;
+        if (kept) {
+            bake.done = true;
+            bake.material = farMaterialKey(shaping.stem);
+            bake.sourceTriangles = kept->sourceTriangles;
+            bake.colour.size = kept->colourSize;
+            bake.glow.size = kept->glowSize;
+            bake.hasGlow = kept->hasGlow;
+            triangles = addFarMesh(context.scene, std::move(kept->mesh), shaping);
+        } else {
+            if (!keptFile.empty()) bake.seenFile = keptFile.parent_path() / "far_seen.bin";
+            triangles = makeNativeFarMesh(context.scene, plan, shaping, &bake);
+        }
         if (!bake.done) {
             // Without its picture the engine cannot show the far version, so the send has none.
             context.scene.instances.resize(before);
@@ -885,14 +1492,31 @@ public:
         const fs::path folder = state->staging / "Textures";
         std::error_code ec;
         fs::create_directories(folder, ec);
+        if (!again) {
+            kept.emplace();
+            kept->sourceTriangles = bake.sourceTriangles;
+            kept->colourSize = bake.colour.size;
+            kept->glowSize = bake.glow.size;
+            kept->hasGlow = bake.hasGlow;
+        }
         Status colourStatus;
         Status glowStatus;
-        tbb::parallel_invoke([&] { colourStatus = writePng(folder / pathFromUtf8(colourName), bake.colour); },
-                             [&] {
-                                 if (bake.hasGlow) glowStatus = writePng(folder / pathFromUtf8(glowName), bake.glow);
-                             });
+        tbb::parallel_invoke(
+            [&] {
+                if (!again && !encodePng(bake.colour, kept->colour)) kept->colour.clear();
+                colourStatus = writePng(folder / pathFromUtf8(colourName), kept->colour);
+            },
+            [&] {
+                if (!bake.hasGlow) return;
+                if (!again && !encodePng(bake.glow, kept->glow)) kept->glow.clear();
+                glowStatus = writePng(folder / pathFromUtf8(glowName), kept->glow);
+            });
         if (!colourStatus.ok()) return colourStatus;
         if (!glowStatus.ok()) return glowStatus;
+        if (!again && !inputs.empty()) {
+            kept->mesh = context.scene.meshes[context.scene.instances.back().mesh];
+            if (kept->mesh.uvs.size() == 1) keptwork::writeKept(keptFile, inputs, packFar(*kept));
+        }
         const fs::path finalFolder = state->outputRoot / "Textures";
         NativeMaterial material;
         material.key = bake.material;

@@ -1,4 +1,4 @@
-from .. import instance_state, ue, usage
+from .. import instance_state, live_meshes, live_paint, ue, usage
 from ..registry import step
 
 
@@ -10,11 +10,14 @@ from ..registry import step
 # the building's folder uses, is kept too, and those levels are listed in the result.
 @step("cleanup", 110, "import_failed")
 def run(ctx):
+    unused = {}
     for path in ue.list_folder(ctx.content_path):
         if path in ctx.expected or kept_for_parts(ctx, path):
             continue
         asset = ue.load(path)
         if asset is None or ue.get_tag(asset, ue.TAG_BUILDING) != ctx.building:
+            continue
+        if live_in_part(ctx, path, asset):
             continue
         if changed_by_user(ctx, asset):
             ue.warn("%s was changed after Plynth made it, so it is kept although the building no longer uses it"
@@ -25,9 +28,11 @@ def run(ctx):
         if used_elsewhere(ctx, path):
             ctx.result.asset(path, ue.kind_of(asset), "unchanged")
             continue
-        kind = ue.kind_of(asset)
-        del asset
-        if ue.delete(path):
+        unused[path] = ue.kind_of(asset)
+    asset = None
+    gone = ue.delete_all(sorted(unused))
+    for path, kind in sorted(unused.items()):
+        if path in gone:
             ctx.result.asset(path, kind, "removed")
         else:
             ue.warn("could not delete %s, which this building no longer uses" % path)
@@ -62,6 +67,14 @@ def changed_by_user(ctx, asset):
     if not ue.get_tag(asset, instance_state.TAG_VALUES):
         return False
     return instance_state.user_edited(ctx, asset)
+
+
+# True for a mesh or material a live change made, when only a part of the building is sent: the parts left alone may
+# still show it. The next send of the whole building deletes it.
+def live_in_part(ctx, path, asset):
+    if all(ctx.sends(group) for group in ("shell", "openings", "props")):
+        return False
+    return path.endswith(live_paint.SUFFIX) or bool(ue.get_tag(asset, live_meshes.TAG_DONE))
 
 
 # True for an asset of the parts that a shell send leaves alone: the moving pieces and their Blueprint, which only

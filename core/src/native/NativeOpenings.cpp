@@ -3,6 +3,7 @@
 #include "../FileIo.h"
 
 #include "plynth/core/Blender.h"
+#include "plynth/core/ExportJob.h"
 #include "plynth/core/ProjectFiles.h"
 
 #include <algorithm>
@@ -78,7 +79,7 @@ NativeOpeningsOutcome writeNativeOpenings(const NativeScene& scene, const LinkBu
     json["bundle"] = true;
     json["pieces"] = std::move(pieces);
     json["rooms"] = glass.rooms;
-    outcome.fileName = name + "_openings.json";
+    outcome.fileName = name + std::string(kMovingPiecesFileSuffix);
     const std::string text = json.dump(2, ' ', false, Json::error_handler_t::replace) + "\n";
     outcome.status = fileio::writeAtomic(folder / pathFromUtf8(outcome.fileName), text);
     if (!outcome.status.ok()) outcome.fileName.clear();

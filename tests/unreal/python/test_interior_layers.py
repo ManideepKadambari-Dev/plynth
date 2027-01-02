@@ -84,7 +84,7 @@ class LayerAsset:
     def get_editor_property(self, name):
         return self.props[name]
 
-    def set_editor_property(self, name, value):
+    def set_editor_property(self, name, value, notify=None):
         self.props[name] = value
 
 
@@ -99,7 +99,7 @@ class Params:
     def __init__(self):
         self.values = {}
 
-    def set_editor_property(self, name, value):
+    def set_editor_property(self, name, value, notify=None):
         self.values[name] = value
 
 

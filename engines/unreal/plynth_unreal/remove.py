@@ -27,10 +27,11 @@ def run(ctx):
             label = actor.get_actor_label()
             ue.actors().destroy_actor(actor)
             ctx.result.actor(label, path, "removed")
-        for actor in interior_blueprint.interior_copies(ctx):
-            label = actor.get_actor_label()
-            ue.actors().destroy_actor(actor)
-            ctx.result.actor(label, interior_blueprint.interior_path(ctx), "removed")
+        for part in interior_blueprint.made_parts(ctx):
+            for actor in interior_blueprint.interior_copies(ctx, part):
+                label = actor.get_actor_label()
+                ue.actors().destroy_actor(actor)
+                ctx.result.actor(label, interior_blueprint.interior_path(ctx, part), "removed")
         for actor in packed_level.placed_copies(ctx):
             label = actor.get_actor_label()
             ue.actors().destroy_actor(actor)
@@ -130,11 +131,12 @@ def remove_folder(ctx):
                 ctx.result.used_in(user)
     kept = with_needs(kept, ctx.content_path)
     deleted = 0
+    gone_now = ue.delete_all(sorted((path for path in kinds if path not in kept), key=lambda item: (KIND_ORDER.get(kinds[item], 9), item)))
     for path in sorted(kinds, key=lambda item: (KIND_ORDER.get(kinds[item], 9), item)):
         if path in kept:
             ctx.result.asset(path, kinds[path], "unchanged")
             continue
-        if ue.delete(path):
+        if path in gone_now:
             ctx.result.asset(path, kinds[path], "removed")
             deleted += 1
         else:

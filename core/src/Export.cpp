@@ -286,6 +286,14 @@ Json exportReportToJson(const ExportReport& report)
         }
         json["interiors"] = std::move(interiors);
     }
+    if (report.roomColour) json["room_colour"] = *report.roomColour;
+    if (report.shellOnly) {
+        json["shell_only"] = Json{{"triangles", report.shellOnly->triangles},
+                                  {"meshes", report.shellOnly->meshes},
+                                  {"textures", report.shellOnly->textures},
+                                  {"back_planes", report.shellOnly->backPlanes},
+                                  {"left_out_triangles", report.shellOnly->leftOutTriangles}};
+    }
     if (!report.partsData.empty()) {
         Json assets = Json::array();
         for (const ExportPartsAsset& a : report.partsAssets) {
@@ -621,6 +629,26 @@ ExportReportRead readExportReportFrom(const fs::path& folder)
                 }
             }
             report.interiors = std::move(found);
+        }
+        if (json.contains("room_colour") && !json["room_colour"].is_null()) {
+            const Json& colour = array(json, "room_colour", "");
+            std::array<double, 3> found{};
+            if (colour.size() != found.size()) throw std::string("/room_colour");
+            for (std::size_t i = 0; i < found.size(); ++i) {
+                if (!colour[i].is_number()) throw std::string("/room_colour");
+                found[i] = colour[i].get<double>();
+            }
+            report.roomColour = found;
+        }
+        if (json.contains("shell_only") && json["shell_only"].is_object()) {
+            const Json& shell = json["shell_only"];
+            ExportShellOnly found;
+            found.triangles = whole(shell, "triangles", "/shell_only");
+            found.meshes = whole(shell, "meshes", "/shell_only");
+            found.textures = whole(shell, "textures", "/shell_only");
+            found.backPlanes = whole(shell, "back_planes", "/shell_only");
+            found.leftOutTriangles = whole(shell, "left_out_triangles", "/shell_only");
+            report.shellOnly = found;
         }
         if (json.contains("parts") && json["parts"].is_object()) {
             const Json& parts = json["parts"];

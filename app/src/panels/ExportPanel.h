@@ -98,6 +98,8 @@ public:
     void setLinkContext(LinkContextSource source);
     // Updates the linked Unreal project after a good build of the app.
     void syncLinksAfterBuild();
+    // Shows a plan edit in the linked Unreal project at once, as far as it goes without a build.
+    void planChanged();
     // True while the Unreal Engine link sends or syncs, work the window must not overlap with a build or an export.
     bool linkBusy() const;
     // Asks the link's running send or sync to stop.

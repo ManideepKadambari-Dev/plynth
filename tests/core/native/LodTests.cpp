@@ -4,6 +4,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <filesystem>
+#include <fstream>
 #include <map>
 #include <tuple>
 
@@ -95,6 +97,43 @@ TEST_CASE("with Nanite on solid meshes get none and with it off they do") {
     CHECK(solid.meshes[0].lods.size() >= 1);
     shaping.lodCount = 1;
     CHECK(makeNativeLods(solid, shaping).levels == 1);
+}
+
+TEST_CASE("the kept levels of a large mesh are the ones that would be made") {
+    const std::filesystem::path kept = std::filesystem::temp_directory_path() / "plynth_kept_levels";
+    std::filesystem::remove_all(kept);
+    NativeExportShaping shaping;
+    shaping.lods = true;
+    const auto run = [&](const std::filesystem::path& folder) {
+        NativeScene scene = sceneOf(grid(60, "Glass"), "window", true);
+        const NativeLodReport report = makeNativeLods(scene, shaping, 0, folder);
+        REQUIRE(report.meshes == 1);
+        CHECK(report.entries[0].triangles.size() == scene.meshes[0].lods.size() + 1);
+        return scene.meshes[0];
+    };
+    const auto same = [](const NativeMesh& a, const NativeMesh& b) {
+        CHECK(a.hash == b.hash);
+        REQUIRE(a.lods.size() == b.lods.size());
+        for (std::size_t l = 0; l < a.lods.size(); ++l) {
+            CHECK(a.lods[l].indices == b.lods[l].indices);
+            CHECK(a.lods[l].error == b.lods[l].error);
+            REQUIRE(a.lods[l].submeshes.size() == b.lods[l].submeshes.size());
+            CHECK(a.lods[l].submeshes[0].slot == b.lods[l].submeshes[0].slot);
+        }
+    };
+    const NativeMesh plain = run({});
+    REQUIRE_FALSE(plain.lods.empty());
+    same(run(kept), plain);
+    REQUIRE(std::distance(std::filesystem::directory_iterator(kept), std::filesystem::directory_iterator()) == 1);
+    same(run(kept), plain);
+
+    // A damaged file only means the levels are made again, and levels of a mesh that is gone are removed.
+    std::ofstream(std::filesystem::directory_iterator(kept)->path(), std::ios::binary | std::ios::trunc) << "broken";
+    same(run(kept), plain);
+    shaping.lodCount = 1;
+    CHECK(run(kept).lods.size() == 1);
+    CHECK(std::distance(std::filesystem::directory_iterator(kept), std::filesystem::directory_iterator()) == 1);
+    std::filesystem::remove_all(kept);
 }
 
 TEST_CASE("a plain export gives solid meshes a half and a quarter version with Nanite on, and glass none") {

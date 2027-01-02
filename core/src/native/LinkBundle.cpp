@@ -9,6 +9,8 @@
 #include "plynth/core/native/LibraryGlb.h"
 #include "plynth/core/native/NativeFarBake.h"
 
+#include <oneapi/tbb/parallel_for.h>
+
 #include <algorithm>
 #include <cctype>
 #include <fstream>
@@ -96,6 +98,33 @@ LinkBundleMade makeLinkBundle(const NativeScene& scene, const fs::path& folder, 
     // Meshes with the same content, such as a floor and a ceiling kit piece of one size, share one file named by the
     // hash. The file is written once and every entry takes its streams, since a second write under another name
     // moves the streams and leaves the first entry pointing at the wrong bytes.
+    struct MeshFile {
+        GlbMeshFile made;
+        bool kept = false;
+    };
+    std::vector<MeshFile> files(scene.meshes.size());
+    std::map<std::pair<bool, std::string>, std::vector<std::size_t>> sameHash;
+    for (std::size_t i = 0; i < scene.meshes.size(); ++i) sameHash[{libraryOf.count(i) != 0, scene.meshes[i].hash}].push_back(i);
+    std::vector<const std::vector<std::size_t>*> jobs;
+    for (const auto& entry : sameHash) jobs.push_back(&entry.second);
+    // The files are independent, so they are made side by side. A file that is there already with the right size is not
+    // put together again, only its streams are worked out.
+    tbb::parallel_for(std::size_t(0), jobs.size(), [&](std::size_t j) {
+        for (const std::size_t i : *jobs[j]) {
+            const NativeMesh& mesh = scene.meshes[i];
+            if (libraryOf.count(i) != 0) {
+                files[i].made = libraryMeshFile(*library, mesh);
+                continue;
+            }
+            const fs::path file = folder / pathFromUtf8(kLinkMeshesFolder) / (mesh.hash + ".glb");
+            std::uint64_t size = 0;
+            files[i].made = glbi::planMeshGlb(mesh, size);
+            if (!files[i].made.status.ok()) return;
+            files[i].kept = size != 0 && sizeOf(file) == size;
+            if (!files[i].kept) files[i].made = writeMeshGlb(mesh, file);
+            return;
+        }
+    });
     std::map<std::string, std::vector<GlbStream>> writtenStreams;
     std::set<std::string> usedIds;
     for (std::size_t i = 0; i < scene.meshes.size(); ++i) {
@@ -121,7 +150,7 @@ LinkBundleMade makeLinkBundle(const NativeScene& scene, const fs::path& folder, 
             out.library = lib->second;
             // The plugin builds a library mesh at <library root>/Assets/<AssetPascal>/<name>, where the library steps look.
             out.folder = "Assets/" + pascalName(lib->second.asset);
-            const GlbMeshFile cached = libraryMeshFile(*library, mesh);
+            const GlbMeshFile& cached = files[i].made;
             if (!cached.status.ok()) {
                 made.status = cached.status;
                 return made;
@@ -133,22 +162,12 @@ LinkBundleMade makeLinkBundle(const NativeScene& scene, const fs::path& folder, 
             out.streams = shared->second;
         } else {
             const fs::path relative = fs::path(std::string(kLinkMeshesFolder)) / (mesh.hash + ".glb");
-            const fs::path file = folder / relative;
-            std::string bytes;
-            GlbMeshFile planned = buildMeshGlb(mesh, &bytes);
+            GlbMeshFile& planned = files[i].made;
             if (!planned.status.ok()) {
                 made.status = planned.status;
                 return made;
             }
-            if (sizeOf(file) == bytes.size() && !bytes.empty()) {
-                ++made.kept;
-            } else {
-                if (const Status written = fileio::writeAtomic(file, bytes); !written.ok()) {
-                    made.status = fail(ErrorCode::CannotWrite, "The file " + pathToUtf8(file) + " could not be written.");
-                    return made;
-                }
-                ++made.written;
-            }
+            ++(files[i].kept ? made.kept : made.written);
             out.file = relative;
             out.streams = std::move(planned.streams);
             writtenStreams[mesh.hash] = out.streams;

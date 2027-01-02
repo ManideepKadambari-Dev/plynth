@@ -215,6 +215,10 @@ struct ExportReport {
     std::optional<ExportInteriorSplit> interiorSplit;
     // Issue 257: the room pictures behind the windows ("interiors"), only when the export was asked for them.
     std::optional<ExportInteriors> interiors;
+    // The mean linear colour of the rooms ("room_colour"), only when the export was asked for it and the building has rooms.
+    std::optional<std::array<double, 3>> roomColour;
+    // 0.7.0: what a shell only export holds ("shell_only"), only when the export was asked for nothing but the outside.
+    std::optional<ExportShellOnly> shellOnly;
     long long partsPlacements = 0;         // library asset placements in partsData
     std::vector<ExportPartsAsset> partsAssets; // each asset and variant partsData places
     bool kept = false;                     // issue 170: the last export's files were kept; "kept", only when true

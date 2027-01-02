@@ -2,9 +2,14 @@
 
 #include "CheckShapes.h"
 #include "ExportGroupOf.h"
+#include "KeptWork.h"
+#include "steps/InteriorFloors.h"
 
 #include "plynth/core/catalog/MaterialClass.h"
 #include "plynth/core/native/SceneMaterials.h"
+#include "plynth/core/ProjectFiles.h"
+
+#include <oneapi/tbb/parallel_for.h>
 
 #include <algorithm>
 #include <cctype>
@@ -21,6 +26,7 @@ namespace plynth {
 
 namespace {
 
+constexpr std::size_t kKeptIndices = 30000; // a smaller mesh is measured faster than its measures are looked up
 constexpr double kEmptyUvArea = 1e-10;
 constexpr double kMinFaceArea = 1e-8;
 constexpr int kConstantSize = 4;
@@ -133,6 +139,33 @@ std::vector<SubStats> subStats(const NativeMesh& mesh, long long& slivers) {
     return out;
 }
 
+// The measures of a mesh as they are kept.
+nlohmann::json measuresToJson(const std::vector<SubStats>& stats, long long slivers, char overlap) {
+    nlohmann::json subs = nlohmann::json::array();
+    for (const SubStats& s : stats)
+        subs.push_back(nlohmann::json::array({s.area, s.uvArea, s.empty}));
+    return nlohmann::json{{"subs", std::move(subs)}, {"slivers", slivers}, {"overlap", overlap != 0}};
+}
+
+// Takes the kept measures of a mesh. False when they are not whole.
+bool takeMeasures(const nlohmann::json& kept, const NativeMesh& mesh, std::vector<SubStats>& stats, long long& slivers, char& overlap) {
+    const auto subs = kept.find("subs");
+    if (subs == kept.end() || !subs->is_array() || subs->size() != std::max<std::size_t>(1, mesh.submeshes.size()))
+        return false;
+    std::vector<SubStats> read;
+    for (const auto& s : *subs) {
+        if (!s.is_array() || s.size() != 3 || !s[0].is_number() || !s[1].is_number() || !s[2].is_number_integer())
+            return false;
+        read.push_back({s[0].get<double>(), s[1].get<double>(), s[2].get<long long>()});
+    }
+    if (!kept.contains("slivers") || !kept["slivers"].is_number_integer() || !kept.contains("overlap") || !kept["overlap"].is_boolean())
+        return false;
+    stats = std::move(read);
+    slivers = kept["slivers"].get<long long>();
+    overlap = kept["overlap"].get<bool>() ? 1 : 0;
+    return true;
+}
+
 // The material key of a submesh of an instance: the one it names, whether or not the scene has it, else what the slot shows.
 std::string materialKey(const NativeScene& scene, const NativeInstance& instance, std::size_t index, const std::string& slot,
                         const SceneMaterials& shown) {
@@ -191,12 +224,38 @@ std::vector<QualityCheckResult> runNativeQualityChecks(const NativeScene& scene,
 
     std::vector<std::vector<SubStats>> stats(scene.meshes.size());
     std::vector<long long> slivers(scene.meshes.size(), 0);
-    std::vector<bool> counted(scene.meshes.size(), false);
-    for (const auto& instance : scene.instances) {
-        if (instance.mesh >= scene.meshes.size() || counted[instance.mesh])
-            continue;
-        counted[instance.mesh] = true;
-        stats[instance.mesh] = subStats(scene.meshes[instance.mesh], slivers[instance.mesh]);
+    // Whether the UVs of a piece of furniture overlap. Building surfaces tile on purpose, so they are not looked at.
+    std::vector<char> overlaps(scene.meshes.size(), 0);
+    {
+        std::vector<const NativeInstance*> firstOf;
+        std::vector<char> counted(scene.meshes.size(), 0);
+        for (const auto& instance : scene.instances) {
+            if (instance.mesh >= scene.meshes.size() || counted[instance.mesh])
+                continue;
+            counted[instance.mesh] = 1;
+            firstOf.push_back(&instance);
+        }
+        // Every triangle of the building is measured here, so the meshes are shared out over the cores.
+        // A large mesh keeps its measures for as long as its content stays the same.
+        keptwork::Records records(params.keptFile);
+        tbb::parallel_for(std::size_t(0), firstOf.size(), [&](std::size_t i) {
+            const std::size_t m = firstOf[i]->mesh;
+            const NativeMesh& mesh = scene.meshes[m];
+            const bool item = firstOf[i]->kind == "item";
+            const bool keeps = !params.keptFile.empty() && !mesh.hash.empty() && mesh.indices.size() >= kKeptIndices;
+            const std::string inputs = item ? "measures 1 item" : "measures 1";
+            if (keeps) {
+                const auto kept = records.find(mesh.hash, inputs);
+                if (kept && takeMeasures(*kept, mesh, stats[m], slivers[m], overlaps[m]))
+                    return;
+            }
+            stats[m] = subStats(mesh, slivers[m]);
+            if (item && uvsOverlap(mesh))
+                overlaps[m] = 1;
+            if (keeps)
+                records.put(mesh.hash, inputs, measuresToJson(stats[m], slivers[m], overlaps[m]));
+        });
+        records.save();
     }
 
     {
@@ -311,8 +370,7 @@ std::vector<QualityCheckResult> runNativeQualityChecks(const NativeScene& scene,
             if (empty)
                 warnings.add(name + " has " + std::to_string(empty) + " face" + (empty == 1 ? "" : "s") + " whose UVs have no area.", name,
                              instance.id);
-            // Building surfaces tile on purpose, so only furniture is looked at.
-            if (instance.kind == "item" && uvsOverlap(mesh))
+            if (overlaps[instance.mesh])
                 warnings.add(name + " has UVs that overlap, so a baked map would share space.", name, instance.id);
         }
         Collector all;
@@ -431,8 +489,8 @@ std::vector<QualityCheckResult> runNativeQualityChecks(const NativeScene& scene,
                 if (texture.file.empty())
                     continue;
                 std::error_code ec;
-                if (!std::filesystem::exists(texture.file, ec) && reported.insert(texture.file.generic_string()).second)
-                    c.add("The texture file " + texture.file.generic_string() + " of " + material.key + " is missing.", material.key);
+                if (!std::filesystem::exists(texture.file, ec) && reported.insert(pathToUtf8(texture.file)).second)
+                    c.add("The texture file " + pathToUtf8(texture.file) + " of " + material.key + " is missing.", material.key);
             }
         // The slots that still show the neutral look are only a warning: the export is right, no material was chosen.
         std::map<std::string, std::set<std::string>> neutral;
@@ -519,16 +577,18 @@ std::vector<QualityCheckResult> runNativeQualityChecks(const NativeScene& scene,
         }
         if (params.wallsMin && params.wallsMax) {
             if (!any) {
-                c.add("No wall mesh was found to measure.");
+                if (!params.wallsLeftOut) c.add("No wall mesh was found to measure.");
             } else {
                 const char* axes = "xyz";
                 const std::array<double, 3>& roundedMin = params.wallsMinRounded ? *params.wallsMinRounded : *params.wallsMin;
                 const std::array<double, 3>& roundedMax = params.wallsMaxRounded ? *params.wallsMaxRounded : *params.wallsMax;
                 for (int a = 0; a < 3; ++a) {
-                    if (lo[a] < (*params.wallsMin)[a] - params.boundsTolerance || lo[a] > roundedMin[a] + params.boundsTolerance)
+                    if (lo[a] < (*params.wallsMin)[a] - params.boundsTolerance ||
+                        (!params.wallsLeftOut && lo[a] > roundedMin[a] + params.boundsTolerance))
                         c.add(std::string("The lowest ") + axes[a] + " of the walls is " + number("%.4f", lo[a]) + " m, the plan says " +
                               number("%.4f", (*params.wallsMin)[a]) + " m.");
-                    if (hi[a] > (*params.wallsMax)[a] + params.boundsTolerance || hi[a] < roundedMax[a] - params.boundsTolerance)
+                    if (hi[a] > (*params.wallsMax)[a] + params.boundsTolerance ||
+                        (!params.wallsLeftOut && hi[a] < roundedMax[a] - params.boundsTolerance))
                         c.add(std::string("The highest ") + axes[a] + " of the walls is " + number("%.4f", hi[a]) + " m, the plan says " +
                               number("%.4f", (*params.wallsMax)[a]) + " m.");
                 }
@@ -544,9 +604,10 @@ std::vector<QualityCheckResult> runNativeQualityChecks(const NativeScene& scene,
         Collector c;
         std::set<std::size_t> done;
         // An asset of several parts can carry its collision on one of them, so an object counts as a whole.
+        // The same goes for the faces of a shaft that were cut from a floor sent apart, which keeps their collision.
         std::set<std::pair<std::string, Id>> solid;
         for (const auto& instance : scene.instances) {
-            if (instance.library && instance.mesh < scene.meshes.size() && scene.meshes[instance.mesh].collision != AssemblyCollision::None)
+            if ((instance.library || !nativefloors::floorTagOf(instance).empty()) && instance.mesh < scene.meshes.size() && scene.meshes[instance.mesh].collision != AssemblyCollision::None)
                 solid.insert({instance.kind, instance.id});
         }
         for (const auto& instance : scene.instances) {
@@ -555,7 +616,7 @@ std::vector<QualityCheckResult> runNativeQualityChecks(const NativeScene& scene,
             const NativeMesh& mesh = scene.meshes[instance.mesh];
             const std::string name = label(scene, instance);
             if (needsCollision(instance.kind) && mesh.collision == AssemblyCollision::None &&
-                !(instance.library && solid.count({instance.kind, instance.id}) != 0)) {
+                !((instance.library || instance.group == "shell_inside") && solid.count({instance.kind, instance.id}) != 0)) {
                 c.add(name + " has no collision mesh.", name, instance.id);
                 continue;
             }

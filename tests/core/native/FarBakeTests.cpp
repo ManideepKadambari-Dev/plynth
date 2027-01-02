@@ -159,6 +159,183 @@ TEST_CASE("a window finds the room whose floor lies behind it") {
     CHECK(roomIndex(table, {40.0, 2.0, 1.5}, {1, 0, 0}) == 0);
 }
 
+TEST_CASE("the far picture is the same every time it is made") {
+    NativeScene first = boxWithWindow();
+    NativeFarBake kept;
+    makeNativeFarMesh(first, nullptr, shapingOf(256), &kept);
+    REQUIRE(kept.done);
+    for (int i = 0; i < 8; ++i) {
+        NativeScene again = boxWithWindow();
+        NativeFarBake bake;
+        makeNativeFarMesh(again, nullptr, shapingOf(256), &bake);
+        REQUIRE(bake.colour.rgb == kept.colour.rgb);
+        REQUIRE(bake.glow.rgb == kept.glow.rgb);
+    }
+}
+
+// A tower of 12 by 12 by 40 metres, turned, whose fronts are panes of glass with gaps between them, far more than a far
+// version has triangles.
+NativeScene paneTower(double turn) {
+    NativeScene scene;
+    scene.building = "Test";
+    nativekit::Soup soup;
+    const double side = 12.0;
+    const double height = 40.0;
+    const double c = std::cos(turn);
+    const double s = std::sin(turn);
+    const auto put = [&](double x, double y, double z) { return Vec3{x * c - y * s, x * s + y * c, z}; };
+    for (int front = 0; front < 4; ++front) {
+        // Along a front anticlockwise seen from above, so its panes look out.
+        const auto at = [&](double u, double z) {
+            switch (front) {
+            case 0: return put(u, 0, z);
+            case 1: return put(side, u, z);
+            case 2: return put(side - u, side, z);
+            default: return put(0, side - u, z);
+            }
+        };
+        for (int column = 0; column < 12; ++column) {
+            for (int row = 0; row < 40; ++row) {
+                const double u = column + 0.05;
+                const double z = row + 0.05;
+                soup.quad(at(u, z), at(u + 0.9, z), at(u + 0.9, z + 0.9), at(u, z + 0.9), "Glass");
+            }
+        }
+    }
+    soup.quad(put(0, 0, height), put(side, 0, height), put(side, side, height), put(0, side, height), "Wall");
+    NativeMesh mesh = soup.take("tower");
+    setMeshHash(mesh);
+    scene.meshes.push_back(mesh);
+    scene.materials.push_back(flat("Wall", 0.8f, 0.1f, 0.1f));
+    scene.materials.push_back(flat("Glass", 0.1f, 0.2f, 0.9f));
+    NativeInstance shell;
+    shell.mesh = 0;
+    shell.kind = "walls";
+    scene.instances.push_back(shell);
+    return scene;
+}
+
+// Whether a mesh has a face within a distance of a point, looking the same way as the normal.
+bool covers(const NativeMesh& mesh, Vec3 point, Vec3 normal, double within) {
+    for (std::size_t k = 0; k + 2 < mesh.indices.size(); k += 3) {
+        const Vec3 a = nativekit::toVec(mesh.positions[mesh.indices[k]]);
+        const Vec3 b = nativekit::toVec(mesh.positions[mesh.indices[k + 1]]);
+        const Vec3 d = nativekit::toVec(mesh.positions[mesh.indices[k + 2]]);
+        const Vec3 n = nativekit::triangleNormal(a, b, d);
+        if (n.x * normal.x + n.y * normal.y + n.z * normal.z < 0.95) continue;
+        const double off = (point.x - a.x) * n.x + (point.y - a.y) * n.y + (point.z - a.z) * n.z;
+        if (std::abs(off) > within) continue;
+        const Vec3 p{point.x - off * n.x, point.y - off * n.y, point.z - off * n.z};
+        const auto inside = [&](Vec3 from, Vec3 to) {
+            const Vec3 e{to.x - from.x, to.y - from.y, to.z - from.z};
+            const Vec3 q{p.x - from.x, p.y - from.y, p.z - from.z};
+            return (e.y * q.z - e.z * q.y) * n.x + (e.z * q.x - e.x * q.z) * n.y + (e.x * q.y - e.y * q.x) * n.z > -1e-6;
+        };
+        if (inside(a, b) && inside(b, d) && inside(d, a)) return true;
+    }
+    return false;
+}
+
+TEST_CASE("the far version of a tower of many panes leaves no side open") {
+    for (const double turn : {0.0, 0.5}) {
+        INFO("turned by " << turn);
+        NativeScene scene = paneTower(turn);
+        NativeFarBake bake;
+        const long long triangles = makeNativeFarMesh(scene, nullptr, shapingOf(128), &bake);
+        REQUIRE(bake.done);
+        CHECK(triangles > 0);
+        CHECK(triangles <= 1000);
+        const NativeMesh& made = scene.meshes.back();
+        const double c = std::cos(turn);
+        const double s = std::sin(turn);
+        int open = 0;
+        for (int front = 0; front < 4; ++front) {
+            for (double u = 0.5; u < 12.0; u += 1.0) {
+                for (double z = 0.5; z < 40.0; z += 1.0) {
+                    const double x = front == 0 ? u : front == 1 ? 12.0 : front == 2 ? 12.0 - u : 0.0;
+                    const double y = front == 0 ? 0.0 : front == 1 ? u : front == 2 ? 12.0 : 12.0 - u;
+                    const double nx = front == 1 ? 1.0 : front == 3 ? -1.0 : 0.0;
+                    const double ny = front == 0 ? -1.0 : front == 2 ? 1.0 : 0.0;
+                    if (!covers(made, {x * c - y * s, x * s + y * c, z}, {nx * c - ny * s, nx * s + ny * c, 0}, 0.3)) ++open;
+                }
+            }
+        }
+        CHECK(open == 0);
+    }
+}
+
+TEST_CASE("see-through glass is dark in the far version, or shows its rooms when it has their pictures") {
+    // The brightest pixel of the glass, which is the only blue in the picture.
+    const auto glassOf = [](const NativeFarImage& image) {
+        Pixel found{0, 0, 0};
+        for (int y = 0; y < image.size; ++y) {
+            for (int x = 0; x < image.size; ++x) {
+                const Pixel p = at(image, x, y);
+                if (p.b > p.r && p.b > found.b) found = p;
+            }
+        }
+        return found;
+    };
+    const auto make = [](bool seeThrough) {
+        NativeScene scene = boxWithWindow();
+        if (seeThrough) scene.materials[1].alpha = NativeAlpha::Blend;
+        NativeFarBake bake;
+        makeNativeFarMesh(scene, nullptr, shapingOf(256), &bake);
+        REQUIRE(bake.done);
+        return bake.colour;
+    };
+    CHECK(near(glassOf(make(false)), 89, 124, 243, 4));
+    // 0.05 of the glass colour and the dark shade, as the opaque glass Unreal shows nearer by.
+    CHECK(near(glassOf(make(true)), 35, 43, 66, 4));
+    nativeexport::State state;
+    state.roomColour = std::array<float, 3>{0.2f, 0.3f, 0.5f};
+    const nativeexport::Scope scope(state);
+    state.fakeInteriors = true;
+    CHECK(near(glassOf(make(true)), 124, 149, 188, 4));
+    // Rooms behind clear glass are seen through its tint.
+    state.fakeInteriors = false;
+    CHECK(near(glassOf(make(true)), 39, 70, 180, 4));
+}
+
+TEST_CASE("the kept list of seen triangles gives the same far version after new paint and a new shape") {
+    const fs::path file = scratch("seen") / "far_seen.bin";
+    const auto repainted = [] {
+        NativeScene scene = boxWithWindow();
+        // Two sides of the box get a slot of their own, which puts the triangles in another order.
+        NativeMesh& box = scene.meshes[0];
+        std::rotate(box.indices.begin(), box.indices.begin() + 12, box.indices.end());
+        const auto count = static_cast<std::uint32_t>(box.indices.size());
+        NativeSubmesh painted = box.submeshes[0];
+        painted.slot = "Glass";
+        painted.firstIndex = count - 12;
+        painted.indexCount = 12;
+        box.submeshes[0].indexCount = count - 12;
+        box.submeshes.push_back(painted);
+        return scene;
+    };
+    const auto taller = [] {
+        NativeScene scene = boxWithWindow();
+        for (Float3& p : scene.meshes[0].positions) p.z *= 1.5f;
+        return scene;
+    };
+    const auto same = [&](NativeScene with, NativeScene without) {
+        NativeFarBake kept;
+        kept.seenFile = file;
+        NativeFarBake plain;
+        REQUIRE(makeNativeFarMesh(with, nullptr, shapingOf(128), &kept) == makeNativeFarMesh(without, nullptr, shapingOf(128), &plain));
+        REQUIRE(kept.done);
+        REQUIRE(kept.colour.rgb == plain.colour.rgb);
+        REQUIRE(kept.glow.rgb == plain.glow.rgb);
+    };
+    same(boxWithWindow(), boxWithWindow());
+    REQUIRE(fs::exists(file));
+    const auto written = fs::last_write_time(file);
+    same(repainted(), repainted());
+    REQUIRE(fs::last_write_time(file) == written);
+    same(taller(), taller());
+    REQUIRE(fs::last_write_time(file) != written);
+}
+
 TEST_CASE("the far baker puts the base colour where the surfaces are and glow only on the window") {
     NativeScene scene = boxWithWindow();
     NativeFarBake bake;
