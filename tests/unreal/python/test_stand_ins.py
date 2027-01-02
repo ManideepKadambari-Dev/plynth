@@ -391,19 +391,31 @@ class StandInTests(unittest.TestCase):
         stand_ins.clear([SOFA, DOOR])
         self.assertEqual([slot.props["material_interface"] for slot in mesh.props["static_materials"]], [None, mine])
 
-    def test_the_level_closes_while_real_meshes_are_built_only_when_memory_is_short(self):
-        self.deliver(self.send())
-        opened = []
-        for memory, calls in ((True, []), (False, ["/Game/L"])):
-            self.plugin.memory = memory
-            self.plugin.asked = []
-            with mock.patch.object(starter_level, "close_level", lambda: "/Game/L"), \
-                    mock.patch.object(starter_level, "open_level", opened.append), \
-                    mock.patch.object(link_bundle, "release_memory", lambda path: ""):
-                with stand_ins.room(self.send(quick=False)):
-                    self.assertEqual(opened, [])
-            self.assertEqual(self.plugin.asked, [20_000_000 * stand_ins.HELD_BYTES])
-            self.assertEqual(opened, calls)
+    def test_the_level_is_closed_from_the_first_material_to_the_last_mesh_only_when_boxes_are_replaced(self):
+        calls = []
+        with mock.patch.object(starter_level, "close_level", lambda: calls.append("close") or "/Game/L"), \
+                mock.patch.object(starter_level, "open_level", calls.append), \
+                mock.patch.object(link_bundle, "release_memory", lambda path: ""):
+            first = self.deliver(self.send())
+            self.entry("furniture_room").run(first)
+            self.assertEqual(calls, [], "the boxes this job made stay in view")
+            second = self.send(quick=False)
+            shown = self.entry("furniture_shown")
+            self.assertFalse(shown.applies(second))
+            self.entry("furniture_room").run(second)
+            self.assertEqual(calls, ["close"])
+            self.assertTrue(shown.applies(second))
+            self.deliver(second)
+            shown.run(second)
+            self.assertEqual(calls, ["close", "/Game/L"])
+            stand_ins.show_again(second)
+            self.assertEqual(calls, ["close", "/Game/L"], "it opens once")
+            self.entry("furniture_room").run(self.send(quick=False))
+            self.assertEqual(calls, ["close", "/Game/L"], "nothing is a box any more")
+        names = [entry.name for entry in registry.STEPS.ordered()]
+        self.assertLess(names.index("furniture_room"), names.index("library_textures"))
+        self.assertLess(names.index("library_instances"), names.index("furniture_shown"))
+        self.assertLess(names.index("furniture_shown"), names.index("blueprint"))
 
     # What the job and its answer say.
 

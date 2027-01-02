@@ -31,7 +31,7 @@ def run(job_path):
 
 # Runs every delivery step in order, then the self checks and the picture when the job asks for them.
 def deliver(job, result, result_file, started):
-    from . import checks, facts, link_bundle, steps, ue
+    from . import checks, facts, link_bundle, stand_ins, steps, ue
     from .context import Context
     from .registry import CHECKS, STEPS, discover
 
@@ -51,6 +51,7 @@ def deliver(job, result, result_file, started):
         return deliver_steps(ctx, job, result, result_file, started)
     finally:
         facts.end()
+        stand_ins.show_again(ctx)
         steps.starter_level.put_back(ctx)
         if was_on:
             switch(True)

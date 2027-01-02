@@ -1,4 +1,3 @@
-import contextlib
 import json
 import math
 import os
@@ -21,8 +20,6 @@ MILLION_TRIANGLES_SECONDS = 1.1
 WORTH_SECONDS = 10.0
 # No side of a box is thinner than this, in metres, or its faces would fall together.
 THINNEST = 0.001
-# The memory a mesh shown in the open level keeps while it is built, for each triangle.
-HELD_BYTES = 256
 
 
 # Returns the package paths of the library meshes that are boxes in this send.
@@ -263,27 +260,22 @@ def is_plain(material):
     return material is not None and ue.package_path(material.get_path_name()) == MATERIAL
 
 
-# Closes the open level while real meshes take the place of boxes, when this PC lacks the memory to hold them all at once:
-# a mesh the level shows cannot be let go after it is built. A level with unsaved changes stays open. It opens again after.
-@contextlib.contextmanager
-def room(ctx):
+# True when this job builds real meshes in place of boxes that are in the project.
+def replaces_boxes(ctx):
+    bundle_file = link_bundle.bundle_path(ctx)
+    if bundle_file is None or ctx.job["library"] is None:
+        return False
+    bundle = link_bundle.read_bundle(ctx, bundle_file) or {}
+    library = library_manifest.read(ctx.source(ctx.job["library"]["manifest_file"]))
+    paths_of = (link_bundle.library_path(ctx, mesh) for _, _, mesh in link_bundle.library_meshes(ctx, bundle, library["assets"]))
+    return any(path not in paths(ctx) and is_stand_in(path) for path in paths_of)
+
+
+# Opens the level again that was closed while the furniture was built.
+def show_again(ctx):
     from .steps import starter_level
 
-    left = None
-    bundle_file = link_bundle.bundle_path(ctx)
-    library = link_bundle.plugin_library()
-    if bundle_file is not None and library is not None and ctx.library is not None:
-        bundle = link_bundle.read_bundle(ctx, bundle_file) or {}
-        boxes = [mesh for _, _, mesh in link_bundle.library_meshes(ctx, bundle, ctx.library["assets"])
-                 if link_bundle.library_path(ctx, mesh) not in paths(ctx) and is_stand_in(link_bundle.library_path(ctx, mesh))]
-        triangles = sum(int(mesh.get("triangles") or 0) for mesh in boxes)
-        if boxes and not library.wait_for_memory(triangles * HELD_BYTES):
-            left = starter_level.close_level()
-            if left:
-                ue.log("closed %s while the furniture is built, as the memory is short" % left)
-                link_bundle.release_memory("/Game/Plynth")
-    try:
-        yield
-    finally:
-        if left:
-            starter_level.open_level(left)
+    left = getattr(ctx, "furniture_level", None)
+    ctx.furniture_level = None
+    if left:
+        starter_level.open_level(left)

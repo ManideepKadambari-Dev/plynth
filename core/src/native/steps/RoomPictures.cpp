@@ -298,18 +298,39 @@ constexpr int kColourCell = 32;
 // and leaves through it again. Measured in Unreal against the see-through glass.
 constexpr float kThroughGlass = 0.45f;
 
+// The building without its furniture and set dressing, which cost much time to picture and change the mean colour little.
+NativeScene emptyRooms(const NativeScene& scene)
+{
+    NativeScene out;
+    out.building = scene.building;
+    out.materials = scene.materials;
+    out.floors = scene.floors;
+    out.others = scene.others;
+    out.lighting = scene.lighting;
+    std::map<std::size_t, std::size_t> places;
+    for (const NativeInstance& inst : scene.instances) {
+        if (inst.kind == "item" || inst.kind == "dressing" || inst.mesh >= scene.meshes.size()) continue;
+        const auto [place, fresh] = places.emplace(inst.mesh, out.meshes.size());
+        if (fresh) out.meshes.push_back(scene.meshes[inst.mesh]);
+        out.instances.push_back(inst);
+        out.instances.back().mesh = place->second;
+    }
+    return out;
+}
+
 // Finds the mean colour of the largest rooms, without writing a picture.
 Status findRoomColour(const NativeBuildContext& context, nativeexport::State& state)
 {
     std::vector<Picture> cells;
     std::vector<RoomView> views;
     double pixel = 1e300;
-    for (const RoomBox& room : pickRooms(roomBoxes(context.scene))) {
+    const NativeScene scene = emptyRooms(context.scene);
+    for (const RoomBox& room : pickRooms(roomBoxes(scene))) {
         views.push_back(viewOf(room));
         pixel = std::min(pixel, std::max(views.back().width, views.back().height) / kColourCell);
     }
     if (views.empty()) return {};
-    const RoomRenderer renderer(context.scene, pixel);
+    const RoomRenderer renderer(scene, pixel);
     for (const RoomView& view : views) {
         const Picture picture = renderer.render(view, kColourCell, context.stop);
         if (picture.rgb.empty()) return fail(ErrorCode::Cancelled, "The export was stopped.");

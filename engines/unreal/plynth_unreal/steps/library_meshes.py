@@ -29,8 +29,7 @@ def run(ctx):
         for entry in item["meshes"]:
             ctx.library_meshes[(item["id"], item["variant"], entry["name"])] = folder + "/" + entry["name"]
         bundled.append(item)
-    with stand_ins.room(ctx):
-        link_bundle.prepare(ctx, [], bundled)
+    link_bundle.prepare(ctx, [], bundled)
     take_built(ctx, bundled)
     done = []
     for item in bundled:
