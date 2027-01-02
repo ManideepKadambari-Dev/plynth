@@ -326,6 +326,13 @@ def image_files():
     return found
 
 
+# Lets go of the pixels Blender holds for its pictures. Five 8K maps take 5 GB, and the files are read again when needed.
+def free_pixels():
+    for image in bpy.data.images:
+        if image.source == "FILE" and image.packed_file is None and not image.is_dirty:
+            image.buffers_free()
+
+
 # Reads a GLB into its JSON document and its binary chunk.
 def read_glb(path):
     with open(path, "rb") as handle:
@@ -839,6 +846,7 @@ def run(ctx):
     progress(STEPS[2][0], 3, len(STEPS), STEPS[2][1])
     raw = os.path.join(output, "_raw.glb")
     glb_exporter.export(parts, raw, "RELATIVE")
+    free_pixels()
     document, blob = read_glb(raw)
     os.remove(raw)
     asset_folder = os.path.abspath(params["asset_folder"])
