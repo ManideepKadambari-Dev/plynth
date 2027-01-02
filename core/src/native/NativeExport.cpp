@@ -1138,11 +1138,13 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
             parkedAll = parkedAll && park(previous.report.kit.file);
             if (previous.report.interiors) parkedAll = parkedAll && park(previous.report.interiors->file);
         }
-        // An engine reads the one room pictures file of the link's own folder, so none of an earlier name or switch stays.
+        // An engine reads the one room pictures file and the one openings file of the link's own folder, so none of an
+        // earlier name or switch stays, also when this export has nothing that opens.
         std::vector<fs::path> older;
         std::error_code listing;
         for (fs::directory_iterator it(exportDir, listing), end; link && !listing && it != end; it.increment(listing)) {
-            if (pathToUtf8(it->path().filename()).ends_with(kInteriorsFileSuffix)) older.push_back(it->path());
+            const std::string name = pathToUtf8(it->path().filename());
+            if (name.ends_with(kInteriorsFileSuffix) || name.ends_with(kMovingPiecesFileSuffix)) older.push_back(it->path());
         }
         for (const fs::path& file : older) parkedAll = parkedAll && park(file);
         for (const fs::path& file : state.facts.stale) parkedAll = parkedAll && park(file);

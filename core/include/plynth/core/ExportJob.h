@@ -245,6 +245,7 @@ struct ExportInteriorSplit {
 
 // The end of the name of the file that says how an engine reads the room pictures of the fake interiors (issue 257).
 inline constexpr std::string_view kInteriorsFileSuffix = "_interiors.json";
+inline constexpr std::string_view kMovingPiecesFileSuffix = "_openings.json";
 
 // The room pictures of the fake interiors, made only when the export asked for them. rooms is 0 and atlas empty when the
 // building has no room large enough to picture.

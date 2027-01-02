@@ -1,6 +1,7 @@
 #include "NativeTestScene.h"
 #include "StepTestSupport.h"
 
+#include "native/CheckShapes.h"
 #include "native/steps/BuildingGlass.h"
 #include "native/steps/ExportState.h"
 
@@ -191,6 +192,17 @@ TEST_CASE("a sash of glass alone has no still copy, and a building in two halves
     CHECK(scene.meshes[outside->mesh].name == "SM_T_Glass");
     CHECK(scene.meshes[inside->mesh].name == "SM_T_Glass_Inside");
     CHECK(scene.meshes[inside->mesh].uvs[1][0].x == 1.0f);
+}
+
+TEST_CASE("a fixed pane with its front alone gets a closed collision box", "[core][native][glass]") {
+    NativeScene scene = twoWindows();
+    scene.meshes[scene.instances[2].mesh].collision = AssemblyCollision::Box;
+    nativeglass::joinBuildingGlass(scene, nativefar::roomTableOf(scene));
+    const NativeMesh* glass = meshNamed(scene, "SM_T_Glass");
+    REQUIRE(glass != nullptr);
+    REQUIRE(glass->hulls.size() == 1);
+    CHECK_FALSE(hullIsFlat(glass->hulls[0]));
+    for (const Float3& p : glass->hulls[0]) CHECK(std::abs(p.x - 4.0f) < 0.006f);
 }
 
 TEST_CASE("decals and library assets keep their own see-through meshes", "[core][native][glass]") {

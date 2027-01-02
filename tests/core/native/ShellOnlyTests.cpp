@@ -465,9 +465,16 @@ TEST_CASE("a shell only export writes the outside with the rooms in its windows 
     for (const ExportProfile profile : {ExportProfile::Plain, ExportProfile::Unreal}) {
         INFO(static_cast<int>(profile));
         ShellExport f("shell-only-export");
+        // What a send of the whole building left, which an engine would still read.
+        const fs::path leftover = f.request(profile, true).outputFolder / "Sample_openings.json";
+        if (profile == ExportProfile::Unreal) {
+            fs::create_directories(leftover.parent_path());
+            std::ofstream(leftover) << "{}";
+        }
         const ExportReport report = runExport(f.request(profile, true));
         requireOk(report.status);
         REQUIRE(report.exported);
+        if (profile == ExportProfile::Unreal) CHECK_FALSE(fs::exists(leftover));
         REQUIRE(report.shellOnly.has_value());
         CHECK(report.shellOnly->backPlanes == 1);
         CHECK(report.shellOnly->triangles > 0);

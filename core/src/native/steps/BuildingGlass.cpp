@@ -129,16 +129,26 @@ void addGlass(Glass& out, const NativeScene& scene, const SceneMaterials& shown,
     }
 }
 
+// The least depth of a pane's box, in metres: a pane left with its front alone still stops a player.
+constexpr float kLeastPaneDepth = 0.01f;
+
 // Adds the collision of a pane that never moves, as the closed shapes it had, or its box.
 void addCollision(Glass& out, const NativeMesh& mesh, const NativeMatrix& matrix)
 {
     if (mesh.collision == AssemblyCollision::None) return;
     std::vector<std::vector<Float3>> hulls = mesh.hulls;
     if (hulls.empty()) {
+        Float3 low = mesh.boundsMin;
+        Float3 high = mesh.boundsMax;
+        for (float Float3::*axis : {&Float3::x, &Float3::y, &Float3::z}) {
+            if (high.*axis - low.*axis >= 1e-4f) continue;
+            low.*axis -= kLeastPaneDepth / 2.0f;
+            high.*axis += kLeastPaneDepth / 2.0f;
+        }
         std::vector<Float3> box;
-        for (const float z : {mesh.boundsMin.z, mesh.boundsMax.z}) {
-            for (const float y : {mesh.boundsMin.y, mesh.boundsMax.y}) {
-                for (const float x : {mesh.boundsMin.x, mesh.boundsMax.x}) box.push_back(Float3{x, y, z});
+        for (const float z : {low.z, high.z}) {
+            for (const float y : {low.y, high.y}) {
+                for (const float x : {low.x, high.x}) box.push_back(Float3{x, y, z});
             }
         }
         hulls.push_back(std::move(box));
