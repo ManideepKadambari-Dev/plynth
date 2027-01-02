@@ -113,7 +113,7 @@ signals:
 private:
     void sendLive();
     void warmLive();
-    void liveDone(const plynth::LiveReport& report);
+    void liveDone(const plynth::LiveReport& report, bool edited);
     void rebuild();
     void clear();
     void addHeading();
@@ -148,6 +148,7 @@ private:
     void readOptions();
     void readReport();
     std::vector<plynth::EngineEditor> openEditors() const;
+    bool linkedEditorOpen() const;
     std::optional<plynth::EngineEditor> chosenEditor() const;
     bool needsPicker() const;
 
@@ -170,7 +171,9 @@ private:
     std::optional<plynth::EngineLinkReport> fresh_;  // the last send of this session, with its quality checks
     QString progress_;
     QString error_;                      // why the last switch, send or unlink did not work
-    QString syncLine_;                   // what the sync after the last build did
+    QString syncLine_;                   // what the sync after the last build or the last live change did
+    bool liveLine_ = false;              // syncLine_ tells of a live change
+    bool liveMissed_ = false;            // an edit did not reach Unreal, because it was closed or busy
     bool syncRefusal_ = false;
     bool locked_ = false;
     bool shownBusy_ = false;

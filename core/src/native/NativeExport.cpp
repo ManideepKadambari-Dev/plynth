@@ -251,8 +251,9 @@ std::string exportStamp(const ExportRequest& request, const fs::path& glbFile, c
     number(h.fakeInteriorsCell);
     text(h.collision);
     text(h.fakeInteriorsFolder);
-    // The room pictures of the user's own folder, so a changed picture makes the atlas again.
-    if (h.fakeInteriors && !h.fakeInteriorsFolder.empty()) {
+    // The room pictures of the user's own folder, so a changed picture makes the atlas again. A shell only export uses
+    // them with the switch off too.
+    if (!h.fakeInteriorsFolder.empty()) {
         std::set<std::string> pictures;
         for (fs::directory_iterator it(pathFromUtf8(h.fakeInteriorsFolder), ec), end; !ec && it != end; it.increment(ec)) {
             std::error_code one;
@@ -1138,13 +1139,13 @@ ExportReport runExport(const ExportRequest& request, const std::function<void(co
             parkedAll = parkedAll && park(previous.report.kit.file);
             if (previous.report.interiors) parkedAll = parkedAll && park(previous.report.interiors->file);
         }
-        // An engine reads the one room pictures file and the one openings file of the link's own folder, so none of an
+        // An engine reads the one room pictures, openings and library file of the link's own folder, so none of an
         // earlier name or switch stays, also when this export has nothing that opens.
         std::vector<fs::path> older;
         std::error_code listing;
         for (fs::directory_iterator it(exportDir, listing), end; link && !listing && it != end; it.increment(listing)) {
             const std::string name = pathToUtf8(it->path().filename());
-            if (name.ends_with(kInteriorsFileSuffix) || name.ends_with(kMovingPiecesFileSuffix)) older.push_back(it->path());
+            if (name.ends_with(kInteriorsFileSuffix) || name.ends_with(kMovingPiecesFileSuffix) || name.ends_with(kLibraryManifestSuffix)) older.push_back(it->path());
         }
         for (const fs::path& file : older) parkedAll = parkedAll && park(file);
         for (const fs::path& file : state.facts.stale) parkedAll = parkedAll && park(file);

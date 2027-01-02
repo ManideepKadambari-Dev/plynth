@@ -4,7 +4,7 @@ import os
 import struct
 from array import array
 
-from . import assembly, blueprint_plan, facts, library_manifest, link_bundle, ue
+from . import assembly, blueprint_plan, facts, library_manifest, link_bundle, ue, usage
 
 # The first send of a building shows it before the furniture is made: each library mesh that is not in the project yet is
 # a plain box of the real one's size, at the real one's path, and the job right after this one builds the real mesh in its
@@ -271,11 +271,14 @@ def replaces_boxes(ctx):
     return any(path not in paths(ctx) and is_stand_in(path) for path in paths_of)
 
 
-# Opens the level again that was closed while the furniture was built.
+# Opens the level again that was closed while the furniture was built. Returns False when Unreal did not open it.
 def show_again(ctx):
     from .steps import starter_level
 
     left = getattr(ctx, "furniture_level", None)
-    ctx.furniture_level = None
     if left:
         starter_level.open_level(left)
+        if usage.open_level() != left:
+            return False
+    ctx.furniture_level = None
+    return True

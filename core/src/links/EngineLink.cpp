@@ -691,7 +691,9 @@ EngineLinkReport runEngineLink(const EngineLinkRequest& request, const std::func
         return record();
     }
     report.parts = deliveredParts(delivery.send);
-    keepLiveBase(request.projectFolder, request.link, request.project, report, complete, paint.valid() ? paint.get() : LivePaintFacts{});
+    // A forced send may hand over an older build than the plan, and a live change must not start from that plan.
+    const bool asPlanned = report.exported.buildFingerprint.empty() || report.exported.buildFingerprint == report.exported.planFingerprint;
+    keepLiveBase(request.projectFolder, request.link, request.project, report, complete && asPlanned, paint.valid() ? paint.get() : LivePaintFacts{});
     report.status = storeTarget(request.projectFolder, request.link, chosen->target);
     return record();
 }

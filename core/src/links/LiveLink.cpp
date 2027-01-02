@@ -35,6 +35,7 @@ constexpr std::string_view kLiveParts = "parts.json";
 constexpr std::string_view kLiveBase = "base.json";
 constexpr std::string_view kLivePaint = "paint.json";
 constexpr std::string_view kLiveMessage = "change.json";
+constexpr std::string_view kWaitsVaried = "Variation picks the furniture in this project, so a new piece may become another one with the next build and sync.";
 constexpr std::string_view kWaitsShell = "The building in Unreal is a shell only, so this change shows after the next build and sync.";
 
 // Reads a JSON file. Null when it is missing or broken.
@@ -565,8 +566,14 @@ LiveReport runLiveLink(const fs::path& projectFolder, std::string_view linkId, c
     change.needsBuild = change.needsBuild || base->settings != settingsText(project.settings);
     if (change.needsBuild && base->shellOnly) {
         // The sent building has no inside and its walls are cut, so nothing but paint is known to it piece by piece.
-        change.waits = std::string(kWaitsShell);
+        if (!change.onlyFar) change.waits = std::string(kWaitsShell);
     } else if (change.needsBuild) liveFloors(*base, projectFolder, linkId, project, library, change, stop);
+    if (const VariationSettings& variation = project.settings.variation; !change.copies.empty() && variation.seed != 0 && variation.furniture) {
+        // A build picks the piece by the id of the item, which a copy does not share with the one it was made from.
+        change.needsBuild = true;
+        change.onlyFar = false;
+        if (change.waits.empty()) change.waits = std::string(kWaitsVaried);
+    }
     if (stop.stop_requested()) {
         report.status = fail(ErrorCode::Cancelled, "The live change was stopped.");
         return finish();

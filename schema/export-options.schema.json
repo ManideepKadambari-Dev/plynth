@@ -159,7 +159,7 @@
         "light_scale": { "description": "0.6.0. A fixed multiplier on the real lumens of every light the link sends to Unreal Engine, in place of the rule that follows the level's sun or moon. Written only when set; missing or auto is that rule.", "oneOf": [ { "const": "auto" }, { "type": "number", "exclusiveMinimum": 0, "maximum": 100 } ], "default": "auto" },
         "shadows_per_room": { "description": "0.6.1 (issue 281). How many real lights in one room cast shadows in Unreal Engine, the room's main light first; 0 for none. Written only when not 1.", "type": "integer", "minimum": 0, "maximum": 16, "default": 1 },
         "light_shadows": { "description": "0.6.1 (issue 281). all: every real light casts shadows with no limit, as before 0.6.1. Written only when all.", "enum": ["room", "all"], "default": "room" },
-        "live_sync": { "description": "0.7.0. Show furniture and light changes in the target editor while the plan is edited in the app, without a build, once the building has been sent and while that editor is open. Written only when off.", "type": "boolean", "default": true },
+        "live_sync": { "description": "0.7.0. Show changes of furniture, lights, paint, walls, windows and doors in the target editor while the plan is edited in the app, without a build, once the building has been sent and while that editor is open. Written only when off.", "type": "boolean", "default": true },
         "sync_after_build": { "description": "Update the building in the target editor after every successful build while that editor is open.", "type": "boolean", "default": true },
         "target": {
           "description": "The editor project the building was last delivered into. null before the first delivery.",

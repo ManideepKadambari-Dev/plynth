@@ -9,7 +9,7 @@ sys.path.insert(0, HERE)
 import fake_engine  # noqa: E402
 from fake_engine import (Color, Material, MaterialInstanceConstant, Library, Store, Texture, document, engine,  # noqa: E402
                          material, temp_folder)
-from plynth_unreal import instance_plan, instance_state, library_manifest, ue  # noqa: E402
+from plynth_unreal import instance_plan, instance_state, live_meshes, library_manifest, ue  # noqa: E402
 from plynth_unreal.steps import cleanup, instances, old_parents  # noqa: E402
 
 MATERIALS = "/Game/Plynth/House/Materials"
@@ -281,6 +281,18 @@ class InstanceTests(unittest.TestCase):
         made = instances.build(ctx, room, wanted, self.master, "")
         self.assertEqual(made.path, MATERIALS + "/MI_Rooms")
         self.assertEqual(made.tags[ue.TAG_BUILDING], "House")
+
+    def test_what_a_live_change_made_stays_until_the_whole_building_is_sent(self):
+        wall = self.store.add(Material(MATERIALS + "/SM_Wall_live"))
+        wall.tags.update({ue.TAG_BUILDING: "House", live_meshes.TAG_DONE: "SM_Wall_live"})
+        paint = self.store.add(MaterialInstanceConstant(MATERIALS + "/MI_Plaster_Live"))
+        paint.tags[ue.TAG_BUILDING] = "House"
+        cleanup.run(self.send(send={"shell": False, "openings": False, "props": True}))
+        self.assertIn(wall.path, self.store.assets)
+        self.assertIn(paint.path, self.store.assets)
+        cleanup.run(self.send(send={"shell": True, "openings": True, "props": True}))
+        self.assertNotIn(wall.path, self.store.assets)
+        self.assertNotIn(paint.path, self.store.assets)
 
     def test_the_old_per_slot_instances_of_the_last_release_are_removed(self):
         old = self.store.add(MaterialInstanceConstant(MATERIALS + "/MI_Wall_w1_Left"))

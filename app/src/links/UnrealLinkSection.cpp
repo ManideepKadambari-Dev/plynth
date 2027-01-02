@@ -160,6 +160,7 @@ void UnrealLinkSection::setState(const UnrealSectionState& state)
     if (opened) {
         error_.clear();
         syncLine_.clear();
+        liveLine_ = liveMissed_ = false;
         chosenId_.clear();
         fresh_.reset();
     }
@@ -255,6 +256,15 @@ std::vector<plynth::EngineEditor> UnrealLinkSection::openEditors() const
     return out;
 }
 
+// True while the editor of the linked project is open.
+bool UnrealLinkSection::linkedEditorOpen() const
+{
+    const std::vector<plynth::EngineEditor> open = openEditors();
+    return options_.target && std::any_of(open.begin(), open.end(), [&](const plynth::EngineEditor& editor) {
+        return sameProject(*options_.target, editor.target);
+    });
+}
+
 // The editor a send goes into, chosen the way core chooses: the linked project when it is open, else the only
 // one, else the one picked in the list.
 std::optional<plynth::EngineEditor> UnrealLinkSection::chosenEditor() const
@@ -291,11 +301,15 @@ bool UnrealLinkSection::needsPicker() const
 void UnrealLinkSection::searched(const plynth::EngineEditorSearch& search)
 {
     searchedOnce_ = true;
+    const bool wasOpen = linkedEditorOpen();
     const bool same = search_ && search_->status.code == search.status.code &&
                       search_->status.message == search.status.message && search_->editors == search.editors;
     search_ = search;
     if (!same)
         rebuild();
+    // Edits made while Unreal was closed go over now.
+    if (!wasOpen && liveMissed_ && linkedEditorOpen())
+        planChanged();
 }
 
 // Hides and frees every widget of the section. Deleting later keeps a button that is being clicked alive.
@@ -340,7 +354,7 @@ void UnrealLinkSection::rebuild()
     if (!error_.isEmpty())
         addLine(error_, Tone::Danger, TextRole::Small, tr("Why the last change, send or unlink did not work"));
     if (!syncLine_.isEmpty())
-        addLine(tr("After the last build: %1").arg(syncLine_), syncRefusal_ ? Tone::Warning : Tone::Neutral,
+        addLine(liveLine_ ? syncLine_ : tr("After the last build: %1").arg(syncLine_), syncRefusal_ ? Tone::Warning : Tone::Neutral,
                 TextRole::Small, tr("What the update after the last good build did"));
     addButtons();
     addLastSend();
@@ -1689,6 +1703,10 @@ void UnrealLinkSection::sent(const plynth::EngineLinkReport& report)
     if (reportWritten(report)) {
         fresh_ = report;
         error_.clear();
+        if (report.status.ok()) {
+            syncLine_.clear(); // the last send below says it all
+            liveLine_ = liveMissed_ = false;
+        }
     } else if (!report.status.ok()) {
         error_ = fromCore(report.status.message);
     }
@@ -1804,14 +1822,22 @@ void UnrealLinkSection::sendLive()
             if (edited && options.liveSync && options.target)
                 report = plynth::runLiveLink(context.projectFolder, plynth::kUnrealLinkId, context.project, stop, context.library);
         }
-        QMetaObject::invokeMethod(this, [this, report]() { liveDone(report); }, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(this, [this, report, edited]() { liveDone(report, edited); }, Qt::QueuedConnection);
     });
 }
 
 // Takes the end of a live change, says once what still needs a build, and sends the newest edit when there is one.
-void UnrealLinkSection::liveDone(const plynth::LiveReport& report)
+void UnrealLinkSection::liveDone(const plynth::LiveReport& report, bool edited)
 {
     liveRunning_ = false;
+    if (edited) {
+        liveMissed_ = report.skipped;
+        if (report.skipped && liveLine_) {
+            syncLine_.clear(); // it told of an earlier edit
+            liveLine_ = false;
+            rebuild();
+        }
+    }
     if (!report.skipped) {
         QString text;
         if (!report.status.ok())
@@ -1826,6 +1852,7 @@ void UnrealLinkSection::liveDone(const plynth::LiveReport& report)
             text = tr("Unreal shows your latest changes.");
         if (text != syncLine_) {
             syncLine_ = text;
+            liveLine_ = true;
             syncRefusal_ = !report.status.ok();
             rebuild();
         }
@@ -1863,6 +1890,7 @@ void UnrealLinkSection::synced(const std::vector<plynth::EngineLinkReport>& repo
         if (!report.skipped && reportWritten(report))
             fresh_ = report;
         syncLine_ = text;
+        liveLine_ = false;
         syncRefusal_ = refusal;
         emit message(text, refusal);
     }

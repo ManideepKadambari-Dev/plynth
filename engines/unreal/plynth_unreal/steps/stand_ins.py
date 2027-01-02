@@ -1,4 +1,5 @@
 from .. import link_bundle, screenshot, stand_ins, ue
+from ..errors import LinkError
 from ..registry import step
 from . import starter_level
 
@@ -45,4 +46,6 @@ def make_room(ctx):
 # Opens the level again with the real furniture in it, before a step changes what stands in it.
 @step("furniture_shown", 76, "level_failed", applies=lambda ctx: bool(getattr(ctx, "furniture_level", None)))
 def furniture_shown(ctx):
-    stand_ins.show_again(ctx)
+    if not stand_ins.show_again(ctx):
+        # Going on in the empty level would place the building a second time there.
+        raise LinkError("level_failed", "Unreal could not open %s again. Open it and send again." % ctx.furniture_level)

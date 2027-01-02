@@ -809,7 +809,10 @@ LiveChange floorsChange(const LiveBase& base, const fs::path& liveFolder, const 
         kept.before = std::make_shared<livefloors::FloorsMade>(before.get());
         kept.window = window.made;
     }
-    if (stop.stop_requested()) throw Waits{};
+    if (stop.stop_requested()) {
+        kept.before.reset(); // it may be half made
+        throw Waits{};
+    }
     if (!kept.before->status.ok()) {
         kept.before.reset();
         throw Waits{std::string(kWaitsSent)};

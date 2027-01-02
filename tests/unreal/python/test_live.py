@@ -90,6 +90,48 @@ class LiveTest(unittest.TestCase):
                 live.keep_change("/Game/A", "one", str(number), {})
             self.assertEqual(live.KEPT_CHANGES, len(live.kept_changes("/Game/A", "one")))
 
+    # A part that cannot be written leaves the notes of the ones before it, and is written again by the next send.
+    def test_half_done(self):
+        now = copy.deepcopy(self.base)
+        for item in now:
+            item["values"]["transform"] = live.assembly.unreal_transform(at(5.0))
+        now[1]["values"]["materials"] = ["Red"]
+        parts = {"Sofa": {}, "Chairs": {}}
+        tags, noted = {}, []
+        with mock.patch.object(live, "template_of", lambda path, name: parts.get(name)), \
+                mock.patch.object(live, "placed", lambda path: []), \
+                mock.patch.object(live, "write_places", lambda *rest: None), \
+                mock.patch.object(live, "set_tags", lambda part, found: tags.update({id(part): found})), \
+                mock.patch.object(live.ue, "try_get", lambda part, name, other=None: 1.0), \
+                mock.patch.object(live.ue, "get_tag", lambda asset, name: ""), \
+                mock.patch.object(live.ue, "set_tag", lambda asset, name, text: noted.append(text)), \
+                mock.patch.object(live.live_paint, "write", mock.Mock(side_effect=RuntimeError("gone"))):
+            base = {"blueprint": "/Game/A"}
+            with self.assertRaises(RuntimeError):
+                live.move(None, base, list(zip(self.base, now)), None)
+            self.assertEqual(live.bp.spec_tags(now[0]), tags[id(parts["Sofa"])])
+            self.assertIsNone(live.bp.read_tags(tags[id(parts["Chairs"])])["hash"])
+            self.assertIn("sofa", noted[0])
+            # With a part missing nothing is written at all.
+            del parts["Chairs"]
+            tags.clear()
+            with self.assertRaises(live.NeedsBuild):
+                live.move(None, base, list(zip(self.base, now)), None)
+            self.assertEqual({}, tags)
+
+    # A placed part the user moved, or took an instance from, is left alone.
+    def test_own_place_in_the_level(self):
+        part = mock.Mock()
+        part.get_instance_count.return_value = 3
+        was = self.base[1]["values"]
+        with mock.patch.object(live.components, "engine_transform", lambda place: place):
+            part.get_relative_transform.return_value.is_near_equal.return_value = True
+            self.assertTrue(live.follows(part, was, True))
+            part.get_instance_count.return_value = 2
+            self.assertFalse(live.follows(part, was, True))
+            part.get_relative_transform.return_value.is_near_equal.return_value = False
+            self.assertFalse(live.follows(part, was, False))
+
 
 if __name__ == "__main__":
     unittest.main()

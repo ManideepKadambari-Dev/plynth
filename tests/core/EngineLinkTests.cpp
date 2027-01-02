@@ -7,6 +7,7 @@
 #include <plynth/core/native/GlbReader.h>
 #include <plynth/core/native/GlbWriter.h>
 #include <plynth/core/EngineLink.h>
+#include <plynth/core/LiveLink.h>
 #include <plynth/core/ExportGroups.h>
 #include <plynth/core/ProjectFiles.h>
 #include <plynth/core/UnrealLink.h>
@@ -1123,6 +1124,20 @@ TEST_CASE("a blocked export sends nothing and stores no target", "[core][link]")
     f.request.settings.force = true;
     requireOk(runEngineLink(f.request).status);
     CHECK(f.editor->commands() == 1);
+}
+
+TEST_CASE("a forced send of an older build leaves nothing for live changes to start from", "[core][link][live]")
+{
+    LinkFixture f("link-forced-old", 6953);
+    f.openEditor("Cottage");
+    requireOk(runEngineLink(f.request).status);
+    CHECK(hasLiveBase(f.projectFolder, kUnrealLinkId));
+
+    // The plan went on, but the build did not.
+    f.request.project.plan.floors[0].ceilingHeight += 0.25;
+    f.request.settings.force = true;
+    requireOk(runEngineLink(f.request).status);
+    CHECK_FALSE(hasLiveBase(f.projectFolder, kUnrealLinkId));
 }
 
 TEST_CASE("a second send tells the editor that nothing changed, and a changed mesh is sent again", "[core][link][sync][fingerprint]")

@@ -10,7 +10,7 @@ sys.path.insert(0, HERE)
 
 import fake_engine  # noqa: E402
 from fake_engine import MaterialInterface, StaticMesh, Store, context, engine, temp_folder, write_json  # noqa: E402
-from plynth_unreal import jobfile, library_manifest, link_bundle, registry, stand_ins, ue  # noqa: E402
+from plynth_unreal import jobfile, library_manifest, link_bundle, registry, stand_ins, ue, usage  # noqa: E402
 from plynth_unreal.checks import library as library_check  # noqa: E402
 from plynth_unreal.errors import LinkError  # noqa: E402
 from plynth_unreal.result import Result  # noqa: E402
@@ -395,6 +395,7 @@ class StandInTests(unittest.TestCase):
         calls = []
         with mock.patch.object(starter_level, "close_level", lambda: calls.append("close") or "/Game/L"), \
                 mock.patch.object(starter_level, "open_level", calls.append), \
+                mock.patch.object(usage, "open_level", lambda: calls[-1]), \
                 mock.patch.object(link_bundle, "release_memory", lambda path: ""):
             first = self.deliver(self.send())
             self.entry("furniture_room").run(first)
@@ -416,6 +417,17 @@ class StandInTests(unittest.TestCase):
         self.assertLess(names.index("furniture_room"), names.index("library_textures"))
         self.assertLess(names.index("library_instances"), names.index("furniture_shown"))
         self.assertLess(names.index("furniture_shown"), names.index("blueprint"))
+
+    def test_a_level_that_does_not_open_again_stops_the_send(self):
+        ctx = self.send(quick=False)
+        ctx.furniture_level = "/Game/L"
+        tried = []
+        with mock.patch.object(starter_level, "open_level", tried.append), \
+                mock.patch.object(usage, "open_level", lambda: "/Temp/Untitled"):
+            with self.assertRaises(LinkError):
+                self.entry("furniture_shown").run(ctx)
+            stand_ins.show_again(ctx)
+        self.assertEqual(tried, ["/Game/L", "/Game/L"], "the end of the send tries once more")
 
     # What the job and its answer say.
 

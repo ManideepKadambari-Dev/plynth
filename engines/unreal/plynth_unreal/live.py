@@ -386,11 +386,23 @@ def held(content_path, base, tag):
 def move(blueprint, base, changed, paints):
     record = component_state.parse(ue.get_tag(blueprint, component_state.TAG_VALUES))
     copies = placed(base["blueprint"])
-    kept = {}
-    for was, item in changed:
-        template = template_of(base["blueprint"], item["name"])
+    templates = [template_of(base["blueprint"], item["name"]) for _, item in changed]
+    for (_, item), template in zip(changed, templates):
         if template is None:
             raise NeedsBuild("The part %s is gone from the building's Blueprint." % item["name"])
+    try:
+        return move_parts(templates, changed, copies, record, paints)
+    finally:
+        # Also after a failure, so the next send does not take what was written for the user's own values.
+        text = component_state.dump(record)
+        if ue.get_tag(blueprint, component_state.TAG_VALUES) != text:
+            ue.set_tag(blueprint, component_state.TAG_VALUES, text)
+
+
+# The writing of move, part by part. record is what Plynth noted of each part, and gets the new notes.
+def move_parts(templates, changed, copies, record, paints):
+    kept = {}
+    for (was, item), template in zip(changed, templates):
         last = record.get(item["name"].lower()) or {}
         mine = [name for name in component_state.TRANSFORM if name in last and
                 component_state.fingerprint(ue.try_get(template, name)) != last[name]]
@@ -406,15 +418,29 @@ def move(blueprint, base, changed, paints):
                 last[name] = component_state.fingerprint(ue.try_get(template, name))
             record[item["name"].lower()] = last
         if (item["values"].get("materials") or []) != (was["values"].get("materials") or []):
-            if live_paint.write(template, [copy.get(item["name"]) for copy in copies], item, last, paints):
-                kept.setdefault(item["name"], []).append(live_paint.OVERRIDES)
+            try:
+                if live_paint.write(template, [copy.get(item["name"]) for copy in copies], item, last, paints):
+                    kept.setdefault(item["name"], []).append(live_paint.OVERRIDES)
+            except Exception:
+                # Without its fingerprint the next send writes the part again, whatever the plan is by then.
+                set_tags(template, [tag for tag in bp.spec_tags(item) if not tag.startswith(bp.HASH_PREFIX)])
+                raise
             record[item["name"].lower()] = last
-        with ue.changing_template(quiet=True):
-            ue.try_set(template, "component_tags", [unreal.Name(tag) for tag in bp.spec_tags(item)])
-    text = component_state.dump(record)
-    if ue.get_tag(blueprint, component_state.TAG_VALUES) != text:
-        ue.set_tag(blueprint, component_state.TAG_VALUES, text)
+        set_tags(template, bp.spec_tags(item))
     return kept
+
+
+# Puts Plynth's notes on the Blueprint's own part.
+def set_tags(template, tags):
+    with ue.changing_template(quiet=True):
+        ue.try_set(template, "component_tags", [unreal.Name(tag) for tag in tags])
+
+
+# True while a placed part stands where the Blueprint had it. One the user moved in the level keeps its place.
+def follows(component, values, instanced):
+    if not component.get_relative_transform().is_near_equal(components.engine_transform(values["transform"]), 0.05, 0.001, 0.001):
+        return False
+    return not instanced or component.get_instance_count() == len(values["instances"])
 
 
 # Puts one component, a placed one or the Blueprint's own, where the spec says.
@@ -422,6 +448,8 @@ def write_places(component, was, item, is_placed):
     if component is None:
         return
     values, old = item["values"], was["values"]
+    if is_placed and not follows(component, old, item["kind"] == "instanced"):
+        return
     if values["transform"] != old["transform"]:
         if is_placed:
             component.set_relative_transform(components.engine_transform(values["transform"]), False, True)
