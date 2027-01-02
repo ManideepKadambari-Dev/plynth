@@ -160,6 +160,39 @@ TEST_CASE("few enough assets are in Blender at once for the PC's memory", "[core
     CHECK(blenderConversionsAtOnce(100 * kGigabyte, 2) == 1);
 }
 
+TEST_CASE("an asset with large maps counts for more of the PC's memory", "[core][native][library]") {
+    constexpr long long kGigabyte = 1024LL * 1024 * 1024;
+    Fixture f("lib-need");
+    const fs::path item = f.library.assetItems / "box_one";
+    CHECK(blenderConversionMemory(item) == 4 * kGigabyte);
+    const auto picture = [&](const std::string& name, const cv::Mat& pixels) {
+        const fs::path file = item / "textures" / "maps" / "wood" / name;
+        fs::create_directories(file.parent_path());
+        std::vector<unsigned char> bytes;
+        REQUIRE(cv::imencode(file.extension().string(), pixels, bytes));
+        std::ofstream(file, std::ios::binary).write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    };
+    picture("base_color.png", cv::Mat(20, 30, CV_8UC3, cv::Scalar(1, 2, 3)));
+    CHECK(blenderConversionMemory(item) == 4 * kGigabyte + 600 * 10);
+    picture("roughness.jpg", cv::Mat(10, 40, CV_8UC1, cv::Scalar(9)));
+    CHECK(blenderConversionMemory(item) == 4 * kGigabyte + 1000 * 10);
+    picture("normal.png", cv::Mat(10, 10, CV_16UC3, cv::Scalar(1, 2, 3)));
+    CHECK(blenderConversionMemory(item) == 4 * kGigabyte + 1000 * 10 + 100 * 20);
+    writeText(item / "textures" / "preview" / "small.png", "not a picture");
+    writeText(item / "textures" / "maps" / "notes.txt", "not a picture");
+    CHECK(blenderConversionMemory(item) == 4 * kGigabyte + 1000 * 10 + 100 * 20);
+}
+
+TEST_CASE("a conversion starts only when it fits beside the running ones, and a huge one runs alone", "[core][native][library]") {
+    CHECK_FALSE(nextBlenderConversion({}, 0, 0, 20).has_value());
+    CHECK(nextBlenderConversion({17, 4}, 0, 0, 20) == 0);
+    CHECK(nextBlenderConversion({4, 4}, 17, 1, 20) == std::nullopt);
+    CHECK(nextBlenderConversion({17, 4}, 4, 1, 20) == 1);
+    CHECK(nextBlenderConversion({4}, 16, 4, 20) == 0);
+    CHECK(nextBlenderConversion({40}, 0, 0, 20) == 0);
+    CHECK(nextBlenderConversion({40}, 4, 1, 20) == std::nullopt);
+}
+
 TEST_CASE("several assets convert side by side and each outcome belongs to its id", "[core][native][library]") {
     Fixture f("lib-several");
     std::vector<std::string> ids{"box_one"};

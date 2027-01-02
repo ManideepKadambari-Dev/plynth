@@ -137,11 +137,21 @@ const AssetGlbConverter* findAssetGlbConverter(const std::filesystem::path& sour
 AssetConvertOutcome convertAssetToGlb(const LibraryPaths& library, std::string_view assetId,
                                       const std::optional<BlenderInstall>& blender, std::stop_token stop = {});
 
-// How many assets that need Blender are converted at once on a PC with so much free memory and so many cores: one for
-// every 4 GB and every 4 cores, at least one and at most six. A large asset takes Blender 2 to 3 GB.
+// The most assets that are ever in Blender at once on a PC with so much free memory and so many cores: one for every 4 GB
+// and every 4 cores, at least one and at most six.
 int blenderConversionsAtOnce(long long freeMemoryBytes, unsigned cores);
 
-// Converts several assets, the ones that need Blender a few at once (blenderConversionsAtOnce) and the rest on all cores.
+// About how much memory Blender takes to convert the asset in this folder: 4 GB, and more for every pixel of its maps. One
+// chair with five 8K maps of 16 bits takes 10 GB. Reads only the headers of the pictures.
+long long blenderConversionMemory(const std::filesystem::path& assetFolder);
+
+// Which waiting conversion starts next: the first that fits in the free memory beside the running ones, or the first of all
+// when none runs, so an asset too large for the PC still gets its turn alone. Empty when nothing may start now.
+std::optional<std::size_t> nextBlenderConversion(const std::vector<long long>& waiting, long long usedBytes, int running,
+                                                 long long freeMemoryBytes);
+
+// Converts several assets, the ones that need Blender a few at once, as many as fit in the PC's free memory
+// (blenderConversionsAtOnce, blenderConversionMemory), and the rest on all cores.
 // The outcomes are in the order of the ids; one that a stop kept from starting is Cancelled. onProgress gives done and
 // total, one call at a time but from any thread.
 std::vector<AssetConvertOutcome> convertAssetsToGlb(const LibraryPaths& library, const std::vector<std::string>& ids,
